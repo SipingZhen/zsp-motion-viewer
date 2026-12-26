@@ -1,0 +1,6 @@
+{
+  "fps": 30,
+  "angle_unit": "deg",
+  "joint_names": ["spin"],
+  "joint_pos": [[179],[179],[179],[179],[179]]
+}

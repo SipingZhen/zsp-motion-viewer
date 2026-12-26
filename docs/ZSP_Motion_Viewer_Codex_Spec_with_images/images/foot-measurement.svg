@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101827"/><stop offset="1" stop-color="#1d293b"/></linearGradient>
+  <linearGradient id="blue" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#38bdf8"/></linearGradient>
+  <style>
+    .title{font: bold 30px Arial,sans-serif; fill:#f8fafc}
+    .head{font:bold 22px Arial,sans-serif;fill:#e2e8f0}
+    .txt{font:18px Arial,sans-serif;fill:#cbd5e1}
+    .small{font:15px Arial,sans-serif;fill:#94a3b8}
+    .panel{fill:#172235;stroke:#475569;stroke-width:2}
+    .card{fill:#22334b;stroke:#64748b;stroke-width:1.5}
+    .accent{fill:#1d4ed8;stroke:#60a5fa;stroke-width:1.5}
+    .green{fill:#065f46;stroke:#34d399;stroke-width:1.5}
+    .purple{fill:#4c1d95;stroke:#a78bfa;stroke-width:1.5}
+    .line{stroke:#93c5fd;stroke-width:3;fill:none;marker-end:url(#arrow)}
+  </style>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#93c5fd"/></marker>
+</defs>
+<rect width="1200" height="700" rx="24" fill="url(#bg)"/>
+
+<text x="60" y="65" class="title">Motion Analyzer — Foot Height Measurement Concept</text>
+<path d="M90 560 H1110" stroke="#94a3b8" stroke-width="5"/>
+<text x="1100" y="595" class="small" text-anchor="end">Ground plane</text>
+<rect x="450" y="180" width="120" height="270" rx="25" fill="#64748b" stroke="#cbd5e1" stroke-width="3"/>
+<rect x="430" y="430" width="160" height="35" rx="12" fill="#94a3b8" stroke="#e2e8f0" stroke-width="3"/>
+<circle cx="510" cy="450" r="8" fill="#fbbf24"/>
+<circle cx="510" cy="465" r="8" fill="#34d399"/>
+<path d="M650 450 V560 M640 450 H660 M640 560 H660" stroke="#fbbf24" stroke-width="4" fill="none"/>
+<path d="M760 465 V560 M750 465 H770 M750 560 H770" stroke="#34d399" stroke-width="4" fill="none"/>
+<text x="680" y="490" class="txt">Foot Link Center</text>
+<text x="790" y="510" class="txt">Sole / lowest point</text>
+<text x="680" y="525" class="small">Distance to ground</text>
+<text x="790" y="545" class="small">Clearance to ground</text>
+<path d="M510 450 L650 450" stroke="#fbbf24" stroke-width="2" stroke-dasharray="7 6"/>
+<path d="M510 465 L760 465" stroke="#34d399" stroke-width="2" stroke-dasharray="7 6"/>
+<rect x="90" y="150" width="270" height="145" rx="14" class="panel"/>
+<text x="115" y="190" class="head">Measurement</text>
+<text x="115" y="230" class="txt">Link center height: — m</text>
+<text x="115" y="265" class="txt">Sole clearance: — m</text>
+<text x="90" y="635" class="small">Illustrative schematic only. Actual sole points should come from collision/visual geometry or a user-defined Sole Frame.</text>
+
+</svg>

@@ -1,0 +1,5 @@
+node_modules/
+dist/
+
+# Local source dataset, excluded from redistribution
+references/motions/G1/LAFAN1/

@@ -1,0 +1,4 @@
+{
+  "a": {"joint_names":["left_knee_joint"],"joint_pos":[[0],[0.1]]},
+  "b": {"joint_names":["left_knee_joint"],"joint_pos":[[1],[2],[3]]}
+}

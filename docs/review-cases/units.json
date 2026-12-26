@@ -1,0 +1,5 @@
+{
+  "joint_names": ["left_knee_joint"],
+  "joint_pos": [[10],[20],[30]],
+  "root_pos": [[0,0,75],[0,0,80],[0,0,85]]
+}

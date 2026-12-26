@@ -1,0 +1,2046 @@
+import {
+	useId,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useMemo,
+} from "react";
+import { createRoot } from "react-dom/client";
+import { Quaternion } from "three";
+import {
+	Orbit,
+	FolderOpen,
+	FilePlus2,
+	Scan,
+	Undo2,
+	Redo2,
+	Download,
+	CircleHelp,
+	CircleDot,
+	Box,
+	Bone,
+	Crosshair,
+	Hand,
+	Ruler,
+	Maximize,
+	Minimize,
+	Eye,
+	EyeOff,
+	X,
+	Plus,
+	Activity,
+	ShieldCheck,
+	ChevronRight,
+	Mouse,
+	PanelLeft,
+	PanelRight,
+	Play,
+	LoaderCircle,
+	FileUp,
+	Trash2,
+	RefreshCcw,
+	Languages,
+} from "lucide-react";
+import { dropped, indexFiles, type Files, meshPattern } from "./files";
+import { dispose, g1, mesh, urdf, type Robot } from "./robot";
+import {
+	viewer,
+	links,
+	object,
+	primitive,
+	type Item,
+	type Mark,
+	type MeasureMode,
+	type Stage,
+	apply,
+} from "./view";
+import type { Probe } from "./probe";
+import { type Clip, still, output, validateClip } from "./motion";
+import { demoClips } from "./demo";
+import { MotionSettings } from "./MotionSettings";
+import type { Fields, MotionEntry } from "./motion/adapters";
+import {
+	prepare,
+	sourceOptions,
+	sourceMap,
+	reconfigure,
+	foldersOf,
+	type Folders,
+	type Preferences,
+	type MotionInput,
+} from "./motion/settings";
+import { readMotion } from "./motion/importer";
+import { type Change, edit, defaultBlend, type Blend } from "./motion/editor";
+import { Timeline, usePlayer } from "./Timeline";
+import { Mapping, type Request } from "./Mapping";
+import { Inspector } from "./Inspector";
+import {
+	Display,
+	JointPanel,
+	MeshList,
+	MeshPreview,
+	defaults,
+	type Source,
+} from "./RobotTools";
+import { channels } from "./motion/swap";
+import {
+	bindRobot,
+	bvhView,
+	libraryKey,
+	rigKey,
+	take,
+	type Take,
+	type Library,
+} from "./motion/library";
+import { PlainExports, viewerUnits } from "./motion/units";
+import { parsePythonLimits, type RobotLimitConfig } from "./limits";
+import { loadHeightfieldNpy, loadSdf } from "./terrain";
+import {
+	buildSmplHuman,
+	convertSmplMotion,
+	isSmplHumanData,
+	loadDefaultSmplNeutral,
+	saveSmplNeutral,
+} from "./human";
+import { isOfficialSmplModelFile } from "./humanMesh";
+import { buildBvhDemoText, parseBvh, readBvhSkeleton } from "./motion/bvh";
+import { LangProvider, useLang } from "./i18n";
+import "./style.css";
+
+let sequence = 0;
+type MotionIssue = { id: number; name: string; data?: Fields; error: string };
+function Welcome({
+	open,
+	folder,
+	demo,
+	demoHuman,
+}: {
+	open: () => void;
+	folder: () => void;
+	demo: () => void;
+	demoHuman: () => void;
+}) {
+	const gradient = useId();
+	const { t } = useLang();
+	return (
+		<div className="welcome">
+			<svg
+				className="glyph"
+				viewBox="0 0 180 126"
+				fill="none"
+				aria-hidden="true"
+			>
+				<defs>
+					<linearGradient id={gradient} x2="0.8" y2="1">
+						<stop stopColor="currentColor" stopOpacity=".4" />
+						<stop offset="1" stopColor="currentColor" stopOpacity=".05" />
+					</linearGradient>
+				</defs>
+				<g stroke="currentColor" strokeLinejoin="round" strokeWidth="1.5">
+					<path d="M90 10 148 41 90 72 32 41Z" fill={`url(#${gradient})`} />
+					<path
+						d="M32 41V79L90 111 148 79V41M90 72V111"
+						fill="currentColor"
+						fillOpacity=".09"
+					/>
+					<path
+						d="M32 79 90 48 148 79M90 48V10"
+						strokeDasharray="4 5"
+						opacity=".55"
+					/>
+					<path d="M17 87 90 125 163 87" opacity=".4" />
+					<path
+						d="M90 54V26m-12 12 12-12 12 12"
+						stroke="#e0ebf6"
+						strokeWidth="3"
+						strokeLinecap="round"
+					/>
+				</g>
+			</svg>
+			<h1>{t("Drop a robot or motion")}</h1>
+			<p>{t("Open a robot folder, motion data, or a 3D object.")}</p>
+			<div className="row">
+				<button className="primary" onClick={open}>
+					<FileUp />
+					{t("Open files")}
+				</button>
+				<button className="secondary" onClick={folder}>
+					<FolderOpen />
+					{t("Open folder")}
+				</button>
+			</div>
+			<div className="row example-row">
+				<button className="example" data-testid="try-g1" onClick={demo}>
+					<Play />
+					{t("Try Unitree G1")} <ChevronRight />
+				</button>
+				<button className="example" data-testid="try-human" onClick={demoHuman}>
+					<Play />
+					{t("Try Human (BVH)")} <ChevronRight />
+				</button>
+			</div>
+		</div>
+	);
+}
+function App() {
+	const { lang, setLang, t } = useLang();
+	const [robot, setRobot] = useState<Robot>(),
+		[takes, setTakes] = useState<Take[]>(() => [take(still())]),
+		[current, switchTo] = useState(0),
+		[extras, setExtras] = useState<Item[]>([]);
+	const [tab, setTab] = useState("Robot"),
+		[selected, choose] = useState<Item>(),
+		[marks, setMarks] = useState<Mark[]>([]),
+		[measure, setMeasure] = useState<MeasureMode>("off"),
+		[poseDrag, setPoseDrag] = useState(false),
+		[probe, setProbe] = useState<Probe>(),
+		[savedProbes, setSavedProbes] = useState<Probe[]>([]),
+		[recordRequest, setRecordRequest] = useState<{
+			key: number;
+			name: string;
+		}>(),
+		[mode, setMode] = useState("Orbit");
+	const [meshFile, previewMesh] = useState<Source>();
+	const [sliders, setSliders] = useState(true);
+	const [notice, message] = useState("");
+	const [skeleton, setSkeleton] = useState<Robot>();
+	const hasBvh = !!(skeleton ?? robot)?.bvhHierarchy;
+	const bvhMode = skeleton ? "skin" : "skeleton";
+	const [libraries, setLibraries] = useState(new Map<string, Library>());
+	const [downloads] = useState(() => new PlainExports());
+	const smplMeshModel = useRef<{ name: string; data: Fields } | undefined>(
+		undefined,
+	);
+	async function createDefaultHuman(signal: AbortSignal) {
+		const model =
+			smplMeshModel.current ?? (await loadDefaultSmplNeutral(signal));
+		signal.throwIfAborted();
+		smplMeshModel.current = model;
+		return buildSmplHuman(model?.name ?? "SMPL Neutral", model?.data);
+	}
+	const [flags, setFlags] = useState(defaults),
+		[wide, expand] = useState(false),
+		[left, showLeft] = useState(innerWidth > 820),
+		[right, showRight] = useState(innerWidth > 990);
+	const [dialog, show] = useState(""),
+		[warnings, warn] = useState<string[]>([]),
+		[busy, loading] = useState(""),
+		[drag, dragOver] = useState(false);
+	const [folders, setFolders] = useState<Folders>(() => new Map());
+	const [issues, setIssues] = useState<MotionIssue[]>([]);
+	const [pending, ask] = useState<Request>(),
+		[robotChoice, pickRobot] = useState<{
+			names: string[];
+			done: (key: string) => void;
+		}>();
+	const [blend, setBlend] = useState<Blend>(defaultBlend),
+		[preview, previewClip] = useState<Clip>(),
+		[compare, original] = useState(false),
+		[revision, refresh] = useState(0),
+		[limitConfig, setLimitConfig] = useState<RobotLimitConfig>(),
+		[rightWidth, setRightWidth] = useState<number>();
+	const file = useRef<HTMLInputElement>(null),
+		folder = useRef<HTMLInputElement>(null),
+		pyFile = useRef<HTMLInputElement>(null),
+		host = useRef<HTMLDivElement>(null),
+		view = useRef<ReturnType<typeof viewer> | null>(null);
+	useEffect(() => {
+		if (!notice) return;
+		const timer = window.setTimeout(() => message(""), 5600);
+		return () => window.clearTimeout(timer);
+	}, [notice]);
+	const job = useRef(0);
+	const controller = useRef(new AbortController());
+	const active = takes[current],
+		clip = compare ? active.original : preview || active.clip;
+	const p = usePlayer(clip);
+	useEffect(() => {
+		if (p.playing) setPoseDrag(false);
+	}, [p.playing]);
+	const robotItems = useMemo(() => (robot ? links(robot) : []), [robot]);
+	const items = useMemo(
+		() => [...robotItems, ...active.objects, ...extras],
+		[robotItems, active.objects, extras],
+	);
+	const empty = items.length === 0;
+	const stage: Stage = {
+		items,
+		robot,
+		row: clip.rows[p.frame],
+		selected,
+		marks,
+		flags,
+		mode,
+		measure,
+		poseLocked: current > 0 && !poseDrag,
+		lang,
+		probe,
+		clip,
+	};
+	function select(o?: Item) {
+		p.play(false);
+		choose(o);
+		if (o) setTab(o.link ? "Robot" : "Scene");
+	}
+	function mark(m: Mark) {
+		p.play(false);
+		setMarks((a) => (a.length === 2 ? [m] : [...a, m]));
+	}
+	function placeProbe(m: Mark) {
+		p.play(false);
+		setSliders(false);
+		setProbe((old) => ({
+			id: old?.id ?? ++sequence,
+			name: "Live probe",
+			origin: m,
+			rotation: old?.rotation ?? [0, 0, 0],
+			frame: old?.frame ?? "world",
+			dir: old?.dir ?? "-Z",
+			includeGround: old?.includeGround ?? true,
+			skipOrigin: old?.skipOrigin ?? true,
+		}));
+	}
+	function updateProbe(patch: Partial<Probe>) {
+		setProbe((old) => (old ? { ...old, ...patch } : old));
+	}
+	function recordProbe() {
+		if (!probe) return;
+		const id = ++sequence;
+		const base = probe.origin.item?.name ?? "World";
+		const name = `Ray ${savedProbes.length + 1} · ${base} ${probe.dir}`;
+		const snapshot: Probe = {
+			...probe,
+			id,
+			name,
+			origin: {
+				item: probe.origin.item,
+				local: probe.origin.local.clone(),
+			},
+			rotation: [...probe.rotation] as [number, number, number],
+		};
+		setSavedProbes((list) => [...list, snapshot]);
+		setRecordRequest({ key: id, name });
+	}
+	function patch(part: Partial<Take>) {
+		setTakes((list) =>
+			list.map((v, i) => (i === current ? { ...v, ...part } : v)),
+		);
+	}
+	const lastEdit = useRef<
+		{ result: Clip; frame: number; ops: Change[]; base: Clip } | undefined
+	>(undefined);
+	const previousEdit = lastEdit.current;
+	function commit(c: Clip, ops?: Change[], base = active.clip) {
+		lastEdit.current = ops
+			? { result: c, frame: p.frame, ops, base }
+			: undefined;
+		previewClip(undefined);
+		original(false);
+		patch({
+			clip: c,
+			past: [...active.past.slice(-29), active.clip],
+			future: [],
+		});
+	}
+	function update(o: Item, ops: Change[], finish: boolean) {
+		p.play(false);
+		if (o.index < 0 && !o.link) {
+			for (const op of ops) {
+				if (op.value instanceof Quaternion) o.body.quaternion.copy(op.value);
+				else o.body.position.setComponent(op.index + 1, op.value);
+			}
+			o.body.updateMatrixWorld();
+			refresh((n) => n + 1);
+			return;
+		}
+		if (compare) return;
+		if (o.link?.type === "continuous")
+			ops = ops.map((op) =>
+				op.index === o.index ? { ...op, continuous: true } : op,
+			);
+		const next = edit(active.clip, p.frame, ops, blend);
+		if (finish) {
+			previewClip(undefined);
+			if (
+				next.rows[p.frame].some(
+					(x, i) => Math.abs(x - active.clip.rows[p.frame][i]) > 1e-10,
+				)
+			)
+				commit(next, ops);
+		} else previewClip(next);
+	}
+	function history(back: boolean) {
+		const src = back ? active.past : active.future;
+		const target = src.at(-1);
+		if (!target) return;
+		p.play(false);
+		original(false);
+		previewClip(undefined);
+		patch({
+			clip: target,
+			past: back ? src.slice(0, -1) : [...active.past, active.clip],
+			future: back ? [...active.future, active.clip] : src.slice(0, -1),
+		});
+	}
+	function activate(i: number, at = 0) {
+		lastEdit.current = undefined;
+		setSliders(i === 0);
+		setPoseDrag(false);
+		setBlend((b) => ({ ...b, hold: 0 }));
+		switchTo(i);
+		p.reset(at);
+		previewClip(undefined);
+		original(false);
+		choose(undefined);
+		setMeasuresOff();
+	}
+	function setMeasuresOff() {
+		setMarks([]);
+		setMeasure("off");
+		setProbe(undefined);
+	}
+	function modal(name: string) {
+		p.play(false);
+		show(name);
+	}
+	function changeSettings(scope: string | null, values: Preferences) {
+		if (!robot) return;
+		const next = new Map(folders);
+		if (scope !== null) {
+			if (Object.keys(values).length) next.set(scope, values);
+			else next.delete(scope);
+		}
+		try {
+			const updated = takes.map((t) => {
+				if (scope === null)
+					return t === active ? reconfigure(t, robot, next, values) : t;
+				return t.input && foldersOf(t.input.name).includes(scope)
+					? reconfigure(t, robot, next)
+					: t;
+			});
+			p.play(false);
+			previewClip(undefined);
+			setTakes(updated);
+			setFolders(next);
+		} catch (e) {
+			message(`Settings unchanged · ${String(e)}`);
+		}
+	}
+	function mapFields(name: string, d: Fields, input?: MotionInput) {
+		if (!robot) return;
+		p.play(false);
+		ask({
+			name,
+			d,
+			robot,
+			options: input?.applied ?? sourceOptions(name, d, robot, folders),
+			initialMap: input && sourceMap(input, robot),
+			done: (manual) => {
+				if (manual) {
+					const result = prepare(name, d, robot, folders, manual);
+					const added = take(
+						input ? { ...result.clip, name: `${name} (mapped)` } : result.clip,
+						result.input,
+					);
+					if (skeleton) {
+						// A manually mapped SMPL clip has no inverse BVH retargeting.
+						const groups = sessionGroups();
+						const group =
+							groups.get(rigKey(robot)) ?? bindRobot(robot, undefined, folders);
+						openGroup(
+							groups,
+							{
+								...group,
+								takes: [...group.takes, added],
+								index: group.takes.length,
+								frame: 0,
+							},
+							true,
+						);
+					} else {
+						setTakes((list) => [...list, added]);
+						activate(takes.length);
+					}
+					setIssues((old) => old.filter((issue) => issue.data !== d));
+				}
+				ask(undefined);
+			},
+		});
+	}
+	function sessionGroups() {
+		const groups = new Map(libraries);
+		if (robot) {
+			const activeGroup = {
+				robot,
+				skeleton,
+				takes,
+				index: current,
+				frame: p.frame,
+			};
+			groups.set(libraryKey(activeGroup), activeGroup);
+		}
+		return groups;
+	}
+	function openGroup(
+		groups: Map<string, Library>,
+		group: Library,
+		motionTab: boolean,
+	) {
+		const shelf = new Map(groups);
+		shelf.delete(libraryKey(group));
+		for (const [key, entry] of shelf)
+			if (entry.takes.length < 2) shelf.delete(key);
+		const index = Math.min(group.index, group.takes.length - 1);
+		const list = group.takes.map((t) =>
+			t.input ? reconfigure(t, group.robot, folders) : t,
+		);
+		setLibraries(shelf);
+		setSkeleton(group.skeleton);
+		if (robot !== group.robot) {
+			setRobot(group.robot);
+			setLimitConfig(undefined);
+			setSavedProbes([]);
+			expand(false);
+			setMode("Orbit");
+			warn(group.robot.warnings);
+		}
+		setTakes(list);
+		activate(index, Math.min(group.frame, list[index].clip.rows.length - 1));
+		setTab(motionTab ? "Motion" : "Robot");
+		message("");
+	}
+	function openMesh(src: Source) {
+		p.play(false);
+		previewMesh(src);
+	}
+	function toggle(layer: string) {
+		setFlags((old) =>
+			old.includes(layer) ? old.filter((k) => k !== layer) : [...old, layer],
+		);
+	}
+	function beginJob() {
+		const token = ++job.current;
+		controller.current.abort();
+		controller.current = new AbortController();
+		p.play(false);
+		return { token, signal: controller.current.signal };
+	}
+	function cancelJob() {
+		job.current++;
+		controller.current.abort();
+		loading("");
+	}
+	async function switchBvhMode(nextMode: "skeleton" | "skin") {
+		if (nextMode === bvhMode || !hasBvh || !robot || busy) return;
+		const { token, signal } = beginJob();
+		loading(
+			nextMode === "skin"
+				? "Retargeting BVH to skinned human"
+				: "Switching to BVH skeleton",
+		);
+		const source = skeleton ?? robot;
+		let skin: Robot | undefined;
+		try {
+			if (nextMode === "skin") skin = await createDefaultHuman(signal);
+			signal.throwIfAborted();
+			const target = skin ?? source;
+			const converted: Take[] = [];
+			for (const t of takes) {
+				converted.push(await bvhView(t, source, skin, signal));
+				// Let the Cancel button run between clips in a long conversion.
+				if (converted.length < takes.length)
+					await new Promise((r) => setTimeout(r, 0));
+				signal.throwIfAborted();
+			}
+			const index = Math.max(
+				0,
+				converted.findIndex((t) => t.id === active.id),
+			);
+			openGroup(
+				sessionGroups(),
+				{
+					robot: target,
+					skeleton: skin ? source : undefined,
+					takes: converted,
+					index,
+					frame: p.frame,
+				},
+				tab === "Motion",
+			);
+		} catch (e) {
+			if (skin) dispose(skin.root);
+			if (token === job.current) show(`BVH switch failed · ${String(e)}`);
+		} finally {
+			if (token === job.current) loading("");
+		}
+	}
+	function reset() {
+		downloads.clear();
+		for (const library of sessionGroups().values())
+			for (const t of library.takes)
+				for (const obj of t.objects) dispose(obj.body);
+		setLibraries(new Map());
+		setSkeleton(undefined);
+		setRobot(undefined);
+		setLimitConfig(undefined);
+		setSavedProbes([]);
+		warn([]);
+		message("");
+		setTab("Robot");
+		setTakes([take(still())]);
+		activate(0);
+		setFolders(new Map());
+		setIssues([]);
+		for (const e of extras) dispose(e.body);
+		setExtras([]);
+		expand(false);
+		setMode("Orbit");
+		p.speedTo(1);
+		p.repeat(true);
+		setFlags(defaults);
+		show("");
+		setBlend(defaultBlend);
+	}
+	const callbacks = useRef({
+		select,
+		mark,
+		drag: update,
+		placeProbe,
+		updateProbe,
+	});
+	callbacks.current = { select, mark, drag: update, placeProbe, updateProbe };
+	useLayoutEffect(() => {
+		if (!host.current) return;
+		try {
+			view.current = viewer(host.current, {
+				select: (x) => callbacks.current.select(x),
+				mark: (m) => callbacks.current.mark(m),
+				drag: (...args) => callbacks.current.drag(...args),
+				placeProbe: (m) => callbacks.current.placeProbe(m),
+				updateProbe: (patch) => callbacks.current.updateProbe(patch),
+			});
+		} catch (e) {
+			show(`WebGL unavailable · ${String(e)}`);
+		}
+		return () => view.current?.dispose();
+	}, []);
+	useLayoutEffect(() => {
+		view.current?.update(stage);
+	});
+	const retained = useRef(new Set<Robot>());
+	useEffect(() => {
+		const models = new Set<Robot>();
+		if (robot) models.add(robot);
+		if (skeleton) models.add(skeleton);
+		for (const entry of libraries.values()) {
+			models.add(entry.robot);
+			if (entry.skeleton) models.add(entry.skeleton);
+		}
+		for (const old of retained.current) if (!models.has(old)) dispose(old.root);
+		retained.current = models;
+	}, [robot, skeleton, libraries]);
+	useEffect(() => {
+		function keys(e: KeyboardEvent) {
+			if (e.key === "Escape") {
+				if (meshFile) previewMesh(undefined);
+				else if (pending) pending.done();
+				else if (robotChoice) robotChoice.done("");
+				else if (busy) cancelJob();
+				else {
+					show("");
+					expand(false);
+					setMeasuresOff();
+				}
+				return;
+			}
+			if (
+				meshFile ||
+				dialog ||
+				pending ||
+				busy ||
+				e.target instanceof HTMLInputElement ||
+				e.target instanceof HTMLSelectElement
+			)
+				return;
+			if (e.code === "Space") {
+				e.preventDefault();
+				p.toggle();
+			}
+			if (!e.shiftKey && e.key === "ArrowLeft") p.seek(p.frame - 1);
+			if (!e.shiftKey && e.key === "ArrowRight") p.seek(p.frame + 1);
+			if (
+				e.key.toLowerCase() === "f" &&
+				!e.ctrlKey &&
+				!e.metaKey &&
+				!e.altKey
+			) {
+				e.preventDefault();
+				view.current?.focus(selected);
+			}
+			if (e.key === "Home" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+				e.preventDefault();
+				view.current?.focus();
+			}
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+				e.preventDefault();
+				history(!e.shiftKey);
+			}
+		}
+		const pause = () => p.play(false);
+		window.addEventListener("keydown", keys);
+		window.addEventListener("blur", pause);
+		return () => {
+			window.removeEventListener("keydown", keys);
+			window.removeEventListener("blur", pause);
+		};
+	});
+	const open = () => file.current?.click(),
+		openFolder = () => folder.current?.click();
+	async function load(files: Files, demo = false) {
+		if (busy) return;
+		const { token, signal } = beginJob();
+		loading("Reading local files");
+		const errors: string[] = [];
+		const groups = sessionGroups();
+		const staged = new Set<Robot>();
+		const added = new Set<string>();
+		let primary: string | undefined;
+		let fallback: string | undefined;
+		function register(model: Robot, replace = false) {
+			staged.add(model);
+			const key = rigKey(model);
+			const saved = groups.get(key);
+			const group =
+				replace || !saved ? bindRobot(model, saved, folders) : saved;
+			groups.set(key, group);
+			fallback ??= key;
+			return group;
+		}
+		async function append(group: Library, motion: Take) {
+			let item = motion;
+			if (group.skeleton)
+				item = await bvhView(motion, group.skeleton, group.robot, signal);
+			validateClip(item.clip, group.robot);
+			const key = libraryKey(group);
+			primary ??= key;
+			const first = !added.has(key);
+			added.add(key);
+			const updated = {
+				...group,
+				takes: [...group.takes, item],
+				index: first ? group.takes.length : group.index,
+				frame: 0,
+			};
+			groups.set(key, updated);
+			return updated;
+		}
+		function publish(group: Library, motionTab: boolean) {
+			signal.throwIfAborted();
+			openGroup(groups, group, motionTab);
+			for (const g of groups.values()) {
+				staged.delete(g.robot);
+				if (g.skeleton) staged.delete(g.skeleton);
+			}
+		}
+		try {
+			const paths = [...files.keys()].sort();
+			const robots = paths.filter((n) => /\.urdf$/i.test(n));
+			let bot = robot;
+			if (robots.length || demo) {
+				const path =
+					robots.length > 1
+						? await new Promise<string>((done) =>
+								pickRobot({ names: robots, done }),
+							)
+						: robots[0];
+				pickRobot(undefined);
+				if (!demo && !path) return;
+				loading("Building robot");
+				bot = demo ? await g1(signal) : await urdf(files, path);
+				staged.add(bot);
+				signal.throwIfAborted();
+				let group = register(bot, true);
+				errors.push(...bot.warnings);
+				if (demo) {
+					for (const { clip, input } of await demoClips(bot, signal, folders))
+						group = await append(group, take(clip, input));
+					publish(group, true);
+					return;
+				}
+			}
+			const heightfields = paths.filter((n) =>
+				/(?:^|\/)[^/]*(?:height|terrain|elevation)[^/]*\.npy$/i.test(n),
+			);
+			const heightSet = new Set(heightfields);
+			const bvhs = paths.filter((n) => /\.bvh$/i.test(n));
+			const motions = paths.filter(
+				(n) =>
+					!heightSet.has(n) &&
+					/\.(npz|npy|csv|json|pkl|pt|pth)$/i.test(n) &&
+					!(
+						/\.json$/i.test(n) &&
+						robots.length &&
+						/(^|\/)(config|package|metadata|.*_config)\.json$/i.test(n)
+					),
+			);
+			const pyConfigs = paths.filter((n) => /\.py$/i.test(n));
+			const sdfs = paths.filter((n) => /\.sdf$/i.test(n));
+			const usedMeshes = new Set<string>(bot?.usedMeshes ?? []);
+			const objects: Item[] = [];
+			for (const path of sdfs) {
+				loading(`Opening ${path}`);
+				try {
+					const geo = await loadSdf(files, path, usedMeshes);
+					if (token !== job.current) return;
+					objects.push(object(path.split("/").pop() || path, geo, -1));
+				} catch (e) {
+					errors.push(`${path} · ${String(e)}`);
+				}
+			}
+			for (const path of heightfields) {
+				loading(`Opening ${path}`);
+				try {
+					const f = files.get(path);
+					if (!f) continue;
+					const geo = await loadHeightfieldNpy(f);
+					if (token !== job.current) return;
+					objects.push(object(path.split("/").pop() || path, geo, -1));
+				} catch (e) {
+					errors.push(`${path} · ${String(e)}`);
+				}
+			}
+			// Load scene/terrain/object meshes not referenced by the robot URDF or SDFs.
+			const assets = paths.filter(
+				(n) => meshPattern.test(n) && !usedMeshes.has(n),
+			);
+			for (const path of assets) {
+				loading(`Opening ${path}`);
+				try {
+					const geo = await mesh(files, path);
+					if (token !== job.current) return;
+					objects.push(object(path, geo, -1, { files, path }));
+				} catch (e) {
+					errors.push(`${path} · ${String(e)}`);
+				}
+			}
+			const failed: MotionIssue[] = [];
+			let robotModel =
+				bot && !bot.bvhHierarchy && bot.path !== "builtin://smpl-human"
+					? bot
+					: undefined;
+			let humanModel = groups.get("builtin://smpl-human")?.robot;
+			let pendingModel:
+				| { name: string; data: Fields; bytes: Uint8Array }
+				| undefined;
+			for (const [i, name] of bvhs.entries()) {
+				signal.throwIfAborted();
+				loading(`BVH ${i + 1} / ${bvhs.length} · ${name}`);
+				try {
+					const f = files.get(name);
+					if (!f) continue;
+					const text = await f.text();
+					signal.throwIfAborted();
+					const parsed = parseBvh(name, text);
+					await append(register(parsed.robot), take(parsed.clip));
+				} catch (e) {
+					failed.push({ id: sequence++, name, error: String(e) });
+				}
+			}
+			for (const [i, path] of motions.entries()) {
+				signal.throwIfAborted();
+				loading(`Motion ${i + 1} / ${motions.length} · ${path}`);
+				const file = files.get(path);
+				if (!file) continue;
+				let entries: MotionEntry[];
+				try {
+					entries = await readMotion(file, signal);
+					if (/\.(csv|npy)$/i.test(path) && (await downloads.matches(file)))
+						for (const { fields } of entries)
+							Object.assign(fields, viewerUnits);
+				} catch (e) {
+					failed.push({ id: sequence++, name: path, error: String(e) });
+					continue;
+				}
+				for (const { fields: d, label, error } of entries) {
+					signal.throwIfAborted();
+					const name = label
+						? path.replace(
+								/\.[^.]+$/,
+								(ext) => ` · ${label.replace(/[\\/]/g, "_")}${ext}`,
+							)
+						: path;
+					if (error) {
+						failed.push({ id: sequence++, name, error });
+						continue;
+					}
+					try {
+						if (isOfficialSmplModelFile(d)) {
+							const modelName = path.split("/").pop() || "SMPL_NEUTRAL";
+							const bytes = new Uint8Array(await file.arrayBuffer());
+							signal.throwIfAborted();
+							humanModel = buildSmplHuman(modelName, d);
+							register(humanModel, true);
+							pendingModel = { name: modelName, data: d, bytes };
+							continue;
+						}
+						const exported = String(d.viewer_format) === "zsp-motion-v1";
+						const nativeHuman = exported && String(d.viewer_model) === "smpl";
+						if (exported && d.bvh_hierarchy) {
+							const structure = String(d.bvh_hierarchy);
+							const native = readBvhSkeleton(name, structure);
+							const group = register(native);
+							const result = prepare(name, d, native, folders);
+							await append(group, take(result.clip));
+						} else if (nativeHuman || isSmplHumanData(d)) {
+							if (!humanModel) {
+								loading("Loading Human Model");
+								humanModel = await createDefaultHuman(signal);
+							}
+							const group = register(humanModel);
+							const clip = nativeHuman
+								? prepare(name, d, humanModel, folders).clip
+								: convertSmplMotion(name, d, humanModel);
+							await append(
+								group,
+								take({ ...clip, order: channels(humanModel) }),
+							);
+						} else {
+							if (!robotModel) {
+								loading("Loading default G1");
+								robotModel = await g1(signal);
+								staged.add(robotModel);
+								signal.throwIfAborted();
+								// An existing compatible robot can have a different traversal order.
+								robotModel = register(robotModel).robot;
+							}
+							const group = register(robotModel);
+							const result = prepare(name, d, group.robot, folders);
+							await append(group, take(result.clip, result.input));
+						}
+					} catch (e) {
+						failed.push({ id: sequence++, name, data: d, error: String(e) });
+					}
+				}
+			}
+			const configs = new Map<string, string>();
+			for (const name of pyConfigs) {
+				const file = files.get(name);
+				if (file) configs.set(name, await file.text());
+				signal.throwIfAborted();
+			}
+			signal.throwIfAborted();
+			const selectedKey =
+				robots.length && bot
+					? rigKey(bot)
+					: (primary ?? (pendingModel ? "builtin://smpl-human" : fallback));
+			const group = selectedKey ? groups.get(selectedKey) : undefined;
+			if (group) {
+				bot = group.robot;
+				publish(group, added.has(libraryKey(group)) || !!failed.length);
+			}
+			if (pendingModel) {
+				const { name, data, bytes } = pendingModel;
+				smplMeshModel.current = { name, data };
+				void saveSmplNeutral(name, bytes);
+				message(`已设为默认 SMPL 无性别模型 · ${name}`);
+			}
+			if (objects.length) {
+				setExtras((list) => [...list, ...objects]);
+				if (!motions.length && !bvhs.length && !robots.length) {
+					choose(objects[0]);
+					setTab("Scene");
+				}
+			}
+			if (failed.length) {
+				setIssues((old) => [...old, ...failed]);
+				setTab("Motion");
+				message(
+					failed.length === 1
+						? `${failed[0].name} · ${failed[0].error}`
+						: `${failed.length} motions need attention in the Motion tab.`,
+				);
+			}
+			if (pyConfigs.length) {
+				if (!bot) {
+					if (!robots.length && !assets.length && !motions.length)
+						errors.push(
+							"Load a robot URDF first, then open an Isaac Lab .py config file to apply joint limits.",
+						);
+				} else {
+					const jointNames = bot.joints.map((j) => j.joint);
+					const merged = new Map<
+						string,
+						import("./limits").JointLimitOverride
+					>();
+					let softFactor: number | undefined;
+					const matchedSources: string[] = [];
+					for (const [name, text] of configs) {
+						const parsed = parsePythonLimits(
+							name.split("/").pop() || name,
+							text,
+							jointNames,
+						);
+						if (!parsed) continue;
+						matchedSources.push(parsed.source);
+						if (parsed.softJointPosLimitFactor !== undefined)
+							softFactor = parsed.softJointPosLimitFactor;
+						for (const [k, v] of parsed.joints) {
+							merged.set(k, { ...merged.get(k), ...v });
+						}
+					}
+					if (token !== job.current) return;
+					if (matchedSources.length) {
+						const applied: RobotLimitConfig = {
+							source: matchedSources.join(", "),
+							softJointPosLimitFactor: softFactor,
+							joints: merged,
+						};
+						setLimitConfig(applied);
+						if (!failed.length) {
+							const detail = [
+								merged.size ? `${merged.size} joints` : "",
+								softFactor !== undefined ? `soft factor ${softFactor}` : "",
+							]
+								.filter(Boolean)
+								.join(" · ");
+							message(`Applied limits from ${applied.source} (${detail})`);
+						}
+					} else if (!robots.length && !assets.length && !motions.length) {
+						message(
+							`No matching joint position/velocity limits found in ${pyConfigs[0].split("/").pop()}.`,
+						);
+					}
+				}
+			}
+			if (
+				!robots.length &&
+				!assets.length &&
+				!sdfs.length &&
+				!heightfields.length &&
+				!bvhs.length &&
+				!motions.length &&
+				!pyConfigs.length
+			)
+				errors.push(
+					"Choose a URDF/SDF folder, STL, OBJ, GLB, GLTF, CSV, JSON, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
+				);
+		} catch (e) {
+			errors.push(String(e));
+		} finally {
+			for (const model of staged)
+				if (!retained.current.has(model)) dispose(model.root);
+			if (token === job.current) {
+				loading("");
+				if (errors.length) {
+					warn(errors);
+					show("Import report");
+				}
+			}
+		}
+	}
+	function save(ext: string) {
+		if (!robot) return;
+		let data: string | Uint8Array;
+		try {
+			data = output(clip, robot, ext);
+		} catch (e) {
+			show(String(e));
+			return;
+		}
+		const blob = new Blob([
+			typeof data === "string" ? data : new Uint8Array(data),
+		]);
+		if (ext === "csv" || ext === "npy") downloads.remember(blob);
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = `${clip.name.replace(/\.[^.]+$/, "")}-edited.${ext}`;
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(url), 60000);
+		show("");
+	}
+	function visibility(o: Item, branch: boolean) {
+		if (o.link && branch) o.link.node.visible = !o.link.node.visible;
+		else {
+			o.geometry.visible = !(o.geometry.visible && o.body.visible);
+			o.body.visible = true;
+		}
+		refresh((n) => n + 1);
+	}
+	function addShape(ball: boolean) {
+		const o = object(
+			(ball ? "Sphere " : "Box ") + (extras.length + 1),
+			primitive(ball),
+		);
+		o.body.position.set(
+			robot?.root.position.x || 0,
+			(robot?.root.position.y || 0) + 0.5,
+			ball ? 0.11 : 0.12,
+		);
+		setExtras([...extras, o]);
+		select(o);
+	}
+	function animate(o: Item) {
+		const index = clip.rows[0].length;
+		const transform = [
+			...o.body.position.toArray(),
+			...o.body.quaternion.toArray(),
+		];
+		const appendTrack = (base: Clip): Clip => ({
+			...base,
+			name: `${base.name} + ${o.name}`,
+			rows: base.rows.map((row) => [...row, ...transform]),
+			tracks: [...base.tracks, { name: o.name, index: base.rows[0].length }],
+		});
+		const copy = take(appendTrack(clip));
+		if (skeleton && active.alternate) {
+			const native = appendTrack(active.alternate.clip);
+			copy.alternate = { clip: native, original: native, past: [], future: [] };
+			copy.projectedFrom = native;
+		}
+		const track = object(o.name, o.geometry, index, o.source);
+		const placeholder = copy.objects.pop();
+		if (placeholder) dispose(placeholder.body);
+		copy.objects.push(track);
+		setTakes([...takes, copy]);
+		setExtras(extras.filter((i) => i !== o));
+		activate(takes.length);
+		select(track);
+	}
+	function remove(o: Item) {
+		setExtras(extras.filter((x) => x !== o));
+		setMeasuresOff();
+		choose(undefined);
+		dispose(o.body);
+	}
+	function itemRow(o: Item) {
+		return (
+			<div
+				className={`asset ${selected === o ? "active" : ""}`}
+				key={o.body.uuid}
+			>
+				<button
+					title={o.link?.joint || o.name}
+					style={{ paddingLeft: 8 + Math.min(6, o.link?.depth || 0) * 9 }}
+					onClick={() => select(o)}
+					onDoubleClick={() => view.current?.focus(o)}
+				>
+					{o.link && o.index >= 0 ? <Bone /> : <Box />}
+					<span>{o.name}</span>
+				</button>
+				<button
+					title={t("Toggle geometry · Shift for branch")}
+					onClick={(e) => visibility(o, e.shiftKey)}
+				>
+					{o.geometry.visible && o.body.visible ? <Eye /> : <EyeOff />}
+				</button>
+				{o.source && (
+					<button
+						title={t("Preview mesh")}
+						onClick={() => {
+							if (o.source) openMesh(o.source);
+						}}
+					>
+						<Scan />
+					</button>
+				)}
+				{!o.link && o.index < 0 && (
+					<button title={t("Remove object")} onClick={() => remove(o)}>
+						<X />
+					</button>
+				)}
+			</div>
+		);
+	}
+	const popup = !!(dialog || busy || pending || robotChoice);
+	if (!empty) apply(stage);
+	return (
+		<main
+			data-revision={revision}
+			onDragOver={(e) => {
+				e.preventDefault();
+				if (!popup && !meshFile) dragOver(true);
+			}}
+			onDragLeave={(e) => {
+				if (!e.relatedTarget) dragOver(false);
+			}}
+			onDrop={async (e) => {
+				e.preventDefault();
+				dragOver(false);
+				if (popup || meshFile) return;
+				try {
+					await load(await dropped(e.dataTransfer));
+				} catch {
+					modal("Cannot read directory. Try Open folder.");
+				}
+			}}
+		>
+			<input
+				hidden
+				type="file"
+				multiple
+				ref={file}
+				onChange={(e) => {
+					if (e.target.files?.length) load(indexFiles([...e.target.files]));
+					e.target.value = "";
+				}}
+			/>
+			<input
+				hidden
+				type="file"
+				accept=".py"
+				multiple
+				ref={pyFile}
+				onChange={(e) => {
+					if (e.target.files?.length) load(indexFiles([...e.target.files]));
+					e.target.value = "";
+				}}
+			/>
+			<input
+				hidden
+				type="file"
+				multiple
+				ref={folder}
+				{...{ webkitdirectory: "" }}
+				onChange={(e) => {
+					if (e.target.files?.length) load(indexFiles([...e.target.files]));
+					e.target.value = "";
+				}}
+			/>
+			<header>
+				<strong className="brand">
+					<svg viewBox="0 0 32 32" aria-hidden="true">
+						<path
+							fill="currentColor"
+							d="M16 3 29 10v12l-13 7-13-7V10L16 3Zm0 3.2L6.5 11.4 16 16.5l9.5-5.1L16 6.2Z"
+						/>
+						<path fill="#e0ebf6" d="M15 17.5h2V26l-2-1.1v-7.4Z" />
+					</svg>
+					Motion <span>Viewer</span>
+				</strong>
+				{!empty && (
+					<>
+						<i />
+						<button
+							title={t("New session")}
+							onClick={() => modal("New session")}
+						>
+							<FilePlus2 />
+							<span>{t("New")}</span>
+						</button>
+						<button title={t("Open files")} onClick={open}>
+							<FileUp />
+							<span>{t("Open")}</span>
+						</button>
+						<button title={t("Open folder")} onClick={openFolder}>
+							<FolderOpen />
+						</button>
+						<i />
+						<button
+							disabled={!active.past.length}
+							title={t("Undo")}
+							onClick={() => history(true)}
+						>
+							<Undo2 />
+						</button>
+						<button
+							title={t("Redo")}
+							disabled={!active.future.length}
+							onClick={() => history(false)}
+						>
+							<Redo2 />
+						</button>
+						{active.past.length > 0 && (
+							<button
+								title={t("Compare original")}
+								aria-pressed={compare}
+								onClick={() => original(!compare)}
+							>
+								{t("Original")}
+							</button>
+						)}
+					</>
+				)}
+				<div className="grow" />
+				{robot && (
+					<span className="workspace-mode">
+						{current ? t("Motion") : t("Robot")} · {robot.name}
+					</span>
+				)}
+				{empty ? (
+					<span className="privacy">
+						<ShieldCheck />
+						{t("Local files only")}
+					</span>
+				) : (
+					<>
+						<button title={t("Assets")} onClick={() => showLeft(!left)}>
+							<PanelLeft />
+						</button>
+						<button title={t("Inspector")} onClick={() => showRight(!right)}>
+							<PanelRight />
+						</button>
+						{robot && (
+							<button
+								className="primary"
+								title={t("Export")}
+								onClick={() => modal("Export copy")}
+							>
+								<Download />
+								<span>{t("Export")}</span>
+							</button>
+						)}
+					</>
+				)}
+				<i />
+				<button
+					title={lang === "zh" ? "Switch to English" : "切换为中文"}
+					onClick={() => setLang(lang === "zh" ? "en" : "zh")}
+				>
+					<Languages />
+					<span>{lang === "zh" ? "EN" : "中文"}</span>
+				</button>
+				<button title={t("Help")} onClick={() => modal("Help")}>
+					<CircleHelp />
+					<span>{t("Help")}</span>
+				</button>
+			</header>
+			<div
+				className={
+					current ? "workspace motion-workspace" : "workspace robot-workspace"
+				}
+			>
+				{!empty && !wide && left && (
+					<aside>
+						<div className="tabs">
+							{(["Robot", "Motion", "Scene"] as const).map((item) => (
+								<button
+									key={item}
+									aria-pressed={tab === item}
+									onClick={() => setTab(item)}
+								>
+									{t(item)}
+								</button>
+							))}
+						</div>
+						{tab === "Robot" &&
+							(robot ? (
+								<>
+									<section>
+										<h3>
+											<Box />
+											{robot.name}
+										</h3>
+										<small>
+											{robot.links.length} {lang === "zh" ? "个 Link" : "links"}
+											　·　
+											{robot.joints.length} DoF
+										</small>
+										<div className="between limit-bar">
+											<small title={limitConfig ? limitConfig.source : "URDF"}>
+												{t("Limits")} ·{" "}
+												{limitConfig ? limitConfig.source : "URDF"}
+											</small>
+											<div className="row">
+												<button
+													title={t("Load Isaac Lab .py limit config")}
+													onClick={() => pyFile.current?.click()}
+												>
+													.py
+												</button>
+												{limitConfig && (
+													<button
+														title={t("Clear .py limits and restore URDF")}
+														onClick={() => setLimitConfig(undefined)}
+													>
+														<X />
+													</button>
+												)}
+											</div>
+										</div>
+										{hasBvh && (
+											<div className="between limit-bar">
+												<small>{t("BVH display")}</small>
+												<div className="row">
+													<button
+														title={t("Switch BVH to skeleton")}
+														aria-pressed={bvhMode === "skeleton"}
+														onClick={() => void switchBvhMode("skeleton")}
+													>
+														{t("Skeleton")}
+													</button>
+													<button
+														title={t("Switch BVH to SMPL skinned human")}
+														aria-pressed={bvhMode === "skin"}
+														onClick={() => void switchBvhMode("skin")}
+													>
+														{t("SMPL Skin")}
+													</button>
+												</div>
+											</div>
+										)}
+										{robot.warnings.length > 0 && (
+											<button
+												className="warning"
+												onClick={() => {
+													warn(robot.warnings);
+													show("Import report");
+												}}
+											>
+												{robot.warnings.length} {t("warnings")}
+											</button>
+										)}
+									</section>
+									<MeshList key={robot.path} robot={robot} preview={openMesh} />
+									<div className="structure-label">{t("Structure")}</div>
+									<div className="list">{robotItems.map(itemRow)}</div>
+								</>
+							) : (
+								<button onClick={openFolder}>
+									<FolderOpen />
+									{t("Robot folder")}
+								</button>
+							))}
+						{tab === "Motion" && (
+							<>
+								<section className="between">
+									<h3>{t("Clips")}</h3>
+									<button title={t("Add motion")} onClick={open}>
+										<Plus />
+									</button>
+								</section>
+								<div className="list clip-list">
+									{[...libraries.values()].map((entry) => (
+										<button
+											className="parked"
+											key={libraryKey(entry)}
+											title={entry.robot.name}
+											onClick={() => openGroup(sessionGroups(), entry, true)}
+										>
+											{lang === "zh" ? "切换到" : "Switch to"}{" "}
+											{entry.robot.name} · {entry.takes.length - 1}
+										</button>
+									))}
+									{takes.map((v, i) => (
+										<div
+											key={v.id}
+											className={`asset ${i === current ? "active" : ""}`}
+										>
+											<button title={v.clip.name} onClick={() => activate(i)}>
+												<Activity />
+												<span>
+													{v.clip.name === "Rest pose" && lang === "zh"
+														? "初始姿态 (Rest pose)"
+														: v.clip.name}
+													{v.past.length ? " *" : ""}
+												</span>
+											</button>
+											{i > 0 && (
+												<button
+													title={t("Delete motion")}
+													onClick={() => {
+														for (const o of v.objects) dispose(o.body);
+														setTakes(takes.filter((x) => x !== v));
+														activate(
+															current === i
+																? 0
+																: current > i
+																	? current - 1
+																	: current,
+														);
+													}}
+												>
+													<X />
+												</button>
+											)}
+										</div>
+									))}
+								</div>
+								{active.input && (
+									<MotionSettings
+										key={active.id}
+										input={active.input}
+										fps={clip.fps}
+										folders={folders}
+										update={changeSettings}
+										map={() => {
+											if (active.input)
+												mapFields(
+													active.input.name,
+													active.input.data,
+													active.input,
+												);
+										}}
+									/>
+								)}
+								{issues.length > 0 && (
+									<section>
+										<h4>
+											{t("Could not load")} · {issues.length}
+										</h4>
+										{issues.map((issue) => (
+											<div key={issue.id}>
+												<div className="between">
+													<strong>{issue.name}</strong>
+													<button
+														title={t("Dismiss")}
+														onClick={() =>
+															setIssues((old) => old.filter((i) => i !== issue))
+														}
+													>
+														<X />
+													</button>
+												</div>
+												<small className="warning">{issue.error}</small>
+												{issue.data && robot && (
+													<button
+														onClick={() => {
+															if (issue.data) mapFields(issue.name, issue.data);
+														}}
+													>
+														{t("Map fields…")}
+													</button>
+												)}
+											</div>
+										))}
+									</section>
+								)}
+								<section>
+									<h4>{t("Motion data")}</h4>
+									<p>
+										{clip.rows.length} {t("frames")} · {+clip.fps.toFixed(3)}{" "}
+										FPS
+									</p>
+									<p>Z-up · m · rad · xyzw</p>
+									<small>{clip.source}</small>
+									<h4>Root XYZ · m</h4>
+									<code data-testid="root-xyz">
+										{stage.row
+											.slice(0, 3)
+											.map((v) => v.toFixed(3))
+											.join("   ")}
+									</code>
+									{mode === "Follow" && (
+										<small>
+											{t(
+												"Camera follows the base. Switch to Orbit to see world travel.",
+											)}
+										</small>
+									)}
+									{active.past.length > 0 && (
+										<button onClick={() => commit(active.original)}>
+											<RefreshCcw />
+											{t("Restore original")}
+										</button>
+									)}
+								</section>
+							</>
+						)}
+						{tab === "Scene" && (
+							<>
+								<section className="row">
+									<button onClick={() => addShape(false)}>
+										<Plus />
+										{t("Box")}
+									</button>
+									<button onClick={() => addShape(true)}>
+										<Plus />
+										{t("Sphere")}
+									</button>
+								</section>
+								<div className="list">
+									{[...active.objects, ...extras].map(itemRow)}
+								</div>
+								{selected &&
+									!selected.link &&
+									selected.index < 0 &&
+									clip.rows.length > 1 && (
+										<section>
+											<button
+												className="secondary"
+												onClick={() => animate(selected)}
+											>
+												{t("Animate in a copy")}
+											</button>
+											{active.objects.length > 0 && (
+												<h4>{t("Replace tracked shape")}</h4>
+											)}
+											{active.objects.map((o) => (
+												<button
+													key={o.body.uuid}
+													onClick={() => {
+														dispose(o.body);
+														const replacement = object(
+															o.name,
+															selected.geometry,
+															o.index,
+															selected.source,
+														);
+														patch({
+															objects: active.objects.map((t) =>
+																t === o ? replacement : t,
+															),
+														});
+														setExtras(extras.filter((i) => i !== selected));
+														choose(replacement);
+														setMeasuresOff();
+													}}
+												>
+													{t("Bind to")} {o.name}
+												</button>
+											))}
+										</section>
+									)}
+								<button onClick={open}>
+									<FolderOpen />
+									{t("Import mesh")}
+								</button>
+							</>
+						)}
+					</aside>
+				)}
+				<article className={empty ? "empty" : ""}>
+					<div className="canvas" ref={host} />
+					{empty ? (
+						<Welcome
+							open={open}
+							folder={openFolder}
+							demo={() => load(new Map(), true)}
+							demoHuman={() => {
+								const name = "walk_demo.bvh";
+								void load(
+									new Map([[name, new File([buildBvhDemoText()], name)]]),
+								);
+							}}
+						/>
+					) : (
+						<>
+							<div className="dock">
+								<select
+									aria-label={t("Camera")}
+									value={mode}
+									onChange={(e) => setMode(e.target.value)}
+								>
+									<option value="Orbit">{t("Orbit")}</option>
+									<option value="Follow">{t("Follow")}</option>
+									<option value="Locked">{t("Locked")}</option>
+								</select>
+								<button
+									title={t("Reset View")}
+									onClick={() => view.current?.focus()}
+								>
+									<Scan />
+								</button>
+								<i />
+								<Display stage={stage} toggle={toggle} />
+								{robot && (
+									<button
+										title={t("Highlight ground, object, and self contacts")}
+										aria-pressed={flags.includes("Contacts")}
+										onClick={() => toggle("Contacts")}
+									>
+										<CircleDot />
+										{t("Contact")}
+									</button>
+								)}
+								{hasBvh && (
+									<>
+										<button
+											title={t("Switch BVH to skeleton")}
+											aria-pressed={bvhMode === "skeleton"}
+											onClick={() => void switchBvhMode("skeleton")}
+										>
+											<Bone />
+											{t("Skeleton")}
+										</button>
+										<button
+											title={t("Switch BVH to SMPL skinned human")}
+											aria-pressed={bvhMode === "skin"}
+											onClick={() => void switchBvhMode("skin")}
+										>
+											{t("SMPL Skin")}
+										</button>
+									</>
+								)}
+								{current > 0 ? (
+									<button
+										title={t("Allow dragging robot joints in 3D")}
+										aria-pressed={poseDrag && measure === "off"}
+										disabled={measure !== "off" || compare}
+										onClick={() => setPoseDrag(!poseDrag)}
+									>
+										<Hand />
+										{t("Drag pose")}
+									</button>
+								) : (
+									<button
+										title={t("Orbit over links")}
+										aria-pressed={flags.includes("Orbit drag")}
+										disabled={measure !== "off" || mode === "Locked"}
+										onClick={() => toggle("Orbit drag")}
+									>
+										<Orbit />
+									</button>
+								)}
+								<select
+									aria-label={t("View direction")}
+									value=""
+									onChange={(e) => view.current?.orient(e.target.value)}
+								>
+									<option disabled value="">
+										{t("View")}
+									</option>
+									{(
+										["Front", "Back", "Left", "Right", "Top", "Bottom"] as const
+									).map((n) => (
+										<option key={n} value={n}>
+											{t(n)}
+										</option>
+									))}
+								</select>
+								<i />
+								<button
+									title={t("Measure two points")}
+									aria-pressed={measure === "points"}
+									onClick={() => {
+										p.play(false);
+										const next = measure === "points" ? "off" : "points";
+										setMeasure(next);
+										if (next !== "off") setPoseDrag(false);
+										setMarks([]);
+									}}
+								>
+									<Ruler />
+								</button>
+								<button
+									title={t("Ray distance probe")}
+									aria-pressed={measure === "ray"}
+									onClick={() => {
+										p.play(false);
+										const next = measure === "ray" ? "off" : "ray";
+										setMeasure(next);
+										if (next === "ray") {
+											setPoseDrag(false);
+											setSliders(false);
+										}
+									}}
+								>
+									<Crosshair />
+								</button>
+								<button title={t("Expand")} onClick={() => expand(!wide)}>
+									{wide ? <Minimize /> : <Maximize />}
+								</button>
+							</div>
+							{!p.playing && (
+								<div className="hint">
+									{measure === "points"
+										? t("Pick two surfaces or the ground")
+										: measure === "ray"
+											? probe
+												? t(
+														"Drag rings to rotate · Click an axis to aim · Click elsewhere to move origin",
+													)
+												: t("Click a surface or ground to place spatial axes")
+											: compare
+												? t("Original · read only")
+												: current > 0 && !poseDrag
+													? t(
+															"Pose drag locked · Drag to orbit · Click Drag pose to edit in 3D",
+														)
+													: flags.includes("Orbit drag") && mode !== "Locked"
+														? t(
+																"Drag anywhere to orbit · Turn off orbit over links to pose",
+															)
+														: t(
+																"Drag a joint to pose　·　Shift + drag base to lift",
+															)}
+								</div>
+							)}
+						</>
+					)}
+					{notice && (
+						<button className="notice" onClick={() => message("")}>
+							{notice}
+							<X />
+						</button>
+					)}
+				</article>
+				{!empty && !wide && right && (
+					<>
+						<button
+							type="button"
+							className="panel-resize"
+							aria-label="Resize right panel"
+							title="Drag to resize · Double-click to reset"
+							onDoubleClick={() => setRightWidth(undefined)}
+							onKeyDown={(e) => {
+								if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+									e.preventDefault();
+									const base =
+										rightWidth ??
+										(
+											e.currentTarget.nextElementSibling as HTMLElement | null
+										)?.getBoundingClientRect().width ??
+										300;
+									const delta = e.key === "ArrowLeft" ? 24 : -24;
+									setRightWidth(
+										Math.round(
+											Math.max(
+												260,
+												Math.min(window.innerWidth - 260, base + delta),
+											),
+										),
+									);
+								}
+							}}
+							onPointerDown={(e) => {
+								if (e.button !== 0) return;
+								const target = e.currentTarget;
+								const aside = target.nextElementSibling as HTMLElement | null;
+								const startX = e.clientX;
+								const startW =
+									aside?.getBoundingClientRect().width ?? rightWidth ?? 300;
+								target.setPointerCapture(e.pointerId);
+								target.classList.add("resizing");
+								const move = (ev: PointerEvent) => {
+									const maxW = Math.max(360, window.innerWidth - 260);
+									const next = Math.round(
+										Math.max(
+											260,
+											Math.min(maxW, startW + (startX - ev.clientX)),
+										),
+									);
+									setRightWidth(next);
+								};
+								const stop = () => {
+									target.classList.remove("resizing");
+									target.removeEventListener("pointermove", move);
+									target.removeEventListener("pointerup", stop);
+									target.removeEventListener("pointercancel", stop);
+								};
+								target.addEventListener("pointermove", move);
+								target.addEventListener("pointerup", stop);
+								target.addEventListener("pointercancel", stop);
+							}}
+						/>
+						{sliders &&
+						robot &&
+						robot.joints.length > 0 &&
+						(!selected || selected.link) &&
+						measure === "off" &&
+						!compare ? (
+							<JointPanel
+								key={robot.root.uuid}
+								stage={stage}
+								width={rightWidth}
+								select={select}
+								edit={update}
+								details={() => setSliders(false)}
+								reset={() => {
+									p.play(false);
+									const ops = robot.joints.map((j) => ({
+										index: j.index,
+										value: robot.rest[j.index],
+										min: j.min,
+										max: j.max,
+									}));
+									const next = edit(active.clip, p.frame, ops, blend);
+									if (
+										next.rows[p.frame].some(
+											(x, i) =>
+												Math.abs(x - active.clip.rows[p.frame][i]) > 1e-10,
+										)
+									)
+										commit(next, ops);
+								}}
+							/>
+						) : (
+							<Inspector
+								key={active.id}
+								width={rightWidth}
+								limitConfig={limitConfig}
+								loadLimits={() => pyFile.current?.click()}
+								clearLimits={
+									limitConfig ? () => setLimitConfig(undefined) : undefined
+								}
+								joints={
+									robot?.joints.length && measure === "off" && !compare
+										? () => {
+												if (selected && !selected.link) choose(undefined);
+												setSliders(true);
+											}
+										: undefined
+								}
+								stage={stage}
+								pause={() => p.play(false)}
+								frame={p.frame}
+								seek={p.seek}
+								update={update}
+								blend={blend}
+								setBlend={setBlend}
+								reapply={
+									previousEdit &&
+									previousEdit.result === clip &&
+									previousEdit.frame === p.frame
+										? () => {
+												p.play(false);
+												const { base, ops } = previousEdit;
+												commit(edit(base, p.frame, ops, blend), ops, base);
+											}
+										: undefined
+								}
+								mark={mark}
+								clear={setMeasuresOff}
+								setMeasure={(m) => {
+									setMeasure(m);
+									if (m !== "off") setPoseDrag(false);
+								}}
+								placeProbe={placeProbe}
+								updateProbe={updateProbe}
+								clearProbe={() => {
+									setProbe(undefined);
+									if (measure === "ray") setMeasure("off");
+								}}
+								savedProbes={savedProbes}
+								recordProbe={recordProbe}
+								removeSavedProbe={(id) =>
+									setSavedProbes((list) => list.filter((x) => x.id !== id))
+								}
+								recordRequest={recordRequest}
+								focus={() => view.current?.focus(selected)}
+								select={select}
+							/>
+						)}
+					</>
+				)}
+			</div>
+			{!empty && current > 0 ? (
+				<Timeline p={p} />
+			) : (
+				<div className="status">
+					<span>
+						<Mouse />
+						{t("Drag to orbit　 ·　 Right drag to pan　 ·　 Scroll to zoom")}
+					</span>
+					<span>
+						{empty
+							? "URDF　 SDF　 STL　 OBJ　 GLB　 CSV　 JSON　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
+							: t("Z-up　 ·　 metres")}
+					</span>
+				</div>
+			)}
+			{drag && <div className="shade drop">{t("Release to open locally")}</div>}
+			{meshFile && (
+				<MeshPreview source={meshFile} close={() => previewMesh(undefined)} />
+			)}
+			{popup && (
+				<div className="shade">
+					<div className="modal">
+						{pending ? (
+							<Mapping request={pending} key={pending.name} />
+						) : robotChoice ? (
+							<>
+								<h2>{t("Select robot")}</h2>
+								{robotChoice.names.map((n) => (
+									<button key={n} onClick={() => robotChoice.done(n)}>
+										{n}
+									</button>
+								))}
+								<button onClick={() => robotChoice.done("")}>
+									{t("Cancel")}
+								</button>
+							</>
+						) : busy ? (
+							<>
+								<h3>
+									<LoaderCircle className="spin" />
+									{busy}
+								</h3>
+								<button onClick={cancelJob}>{t("Cancel")}</button>
+							</>
+						) : (
+							<>
+								<button
+									className="close"
+									title={t("Close")}
+									onClick={() => show("")}
+								>
+									<X />
+								</button>
+								<h2>
+									{dialog === "Help" ||
+									dialog === "Import report" ||
+									dialog === "New session" ||
+									dialog === "Export copy"
+										? t(dialog)
+										: dialog}
+								</h2>
+								{dialog === "Help" && (
+									<>
+										<p>{t("help:1")}</p>
+										<p>{t("help:2")}</p>
+										<p>{t("help:3")}</p>
+										<p>{t("help:4")}</p>
+										<p>{t("help:5")}</p>
+										<small>
+											{t(
+												"Files stay in this tab. Refreshing clears the session.",
+											)}
+										</small>
+									</>
+								)}
+								{dialog === "Import report" &&
+									[...new Set(warnings)].map((w) => <p key={w}>{w}</p>)}
+								{dialog === "New session" && (
+									<>
+										<p>
+											{t("Remove all assets and unsaved edits from this tab?")}
+										</p>
+										<button className="primary" onClick={reset}>
+											<Trash2 />
+											{t("Clear session")}
+										</button>
+									</>
+								)}
+								{dialog === "Export copy" && (
+									<>
+										<p>
+											{t(
+												"Export the displayed pose sequence in metres, radians and XYZW, Z up. JSON and NPZ include joint names, times and object tracks. CSV loses object names. NPY stores only root + joints, without timing.",
+											)}
+										</p>
+										<p>
+											{t(
+												"Extra source fields, meshes, efforts and velocities are omitted.",
+											)}
+										</p>
+										<div className="row">
+											{["json", "npz", "csv", "npy"].map((x) => (
+												<button
+													className="secondary"
+													disabled={x === "npy" && !!clip.tracks.length}
+													key={x}
+													onClick={() => save(x)}
+												>
+													{x.toUpperCase()}
+												</button>
+											))}
+										</div>
+									</>
+								)}
+							</>
+						)}
+					</div>
+				</div>
+			)}
+		</main>
+	);
+}
+const root = document.getElementById("root");
+if (root)
+	createRoot(root).render(
+		<LangProvider>
+			<App />
+		</LangProvider>,
+	);

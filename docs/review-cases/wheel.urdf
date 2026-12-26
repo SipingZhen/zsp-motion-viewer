@@ -1,0 +1,13 @@
+<robot name="wheel">
+  <link name="base">
+    <visual><geometry><box size="1 1 1"/></geometry></visual>
+  </link>
+  <link name="wheel">
+    <visual><geometry><sphere radius=".2"/></geometry></visual>
+  </link>
+  <joint name="spin" type="continuous">
+    <parent link="base"/>
+    <child link="wheel"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+</robot>

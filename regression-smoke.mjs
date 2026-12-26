@@ -1,0 +1,194 @@
+// Run against the dev server or a production preview. See README for both locales.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright-core";
+import { ui, text } from "./smoke-ui.mjs";
+
+const browser = await chromium.launch({
+	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
+	args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
+});
+const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+p.setDefaultTimeout(12000);
+const { title, btn, label, start, frame } = ui(p);
+const errors = [];
+p.on("pageerror", (error) => errors.push(error));
+const open = p.locator("input[type=file]").first();
+const active = p.locator("footer .name strong");
+const mode = p.locator(".workspace-mode");
+const input = p.locator(".inspector input").first();
+const idle = () => p.locator(".shade").waitFor({ state: "hidden" });
+const sample = (name) => "docs/review-cases/" + name;
+async function load(files, result) {
+	await open.setInputFiles(files);
+	await active.filter({ hasText: result }).waitFor();
+	await idle();
+	assert.equal(await frame.inputValue(), "0");
+}
+async function reset() {
+	await title("New session").click();
+	await btn("Clear session").click();
+	await p.getByTestId("try-g1").waitFor();
+}
+async function edit(value) {
+	await input.fill(String(value));
+	await input.press("Enter");
+}
+async function download(format = "JSON") {
+	await title("Export").click();
+	const event = p.waitForEvent("download");
+	await btn(format).click();
+	return readFile(await (await event).path());
+}
+async function exported() {
+	const data = JSON.parse(await download());
+	assert(
+		data.joint_pos.every(
+			(row) =>
+				row.length === data.joint_names.length && row.every(Number.isFinite),
+		),
+	);
+	return data;
+}
+const skin = p
+	.locator(".dock")
+	.getByTitle(text("Switch BVH to SMPL skinned human"));
+const bones = p.locator(".dock").getByTitle(text("Switch BVH to skeleton"));
+const content = (name, buffer) => ({
+	name,
+	mimeType: "application/octet-stream",
+	buffer,
+});
+
+try {
+	await start();
+	// Sort robot first, then human first. Both remain independently editable.
+	for (const reverse of [false, true]) {
+		const robotName = reverse ? "zRobot.json" : "aRobot.json";
+		const humanName = "bHuman.json";
+		await load(
+			[
+				content(robotName, await readFile(sample("aRobot.json"))),
+				content(humanName, await readFile(sample(humanName))),
+			],
+			reverse ? humanName : robotName,
+		);
+		for (const human of [reverse, !reverse]) {
+			assert.match(await mode.innerText(), human ? /SMPL/ : /Unitree G1/);
+			const data = await exported();
+			assert.equal(data.joint_names.length, human ? 69 : 29);
+			assert.equal(data.joint_pos.length, human ? 3 : 4);
+			await p.locator(".clip-list .parked").click();
+		}
+		await reset();
+	}
+	await load(sample("two_in_one.json"), "two_in_one · a");
+	assert.equal((await exported()).joint_pos.length, 2);
+	await title("two_in_one · b.json").click();
+	assert.equal((await exported()).joint_pos.length, 3);
+	await reset();
+
+	await load(sample("units.json"), "units.json");
+	await btn("Folder").click();
+	await p.getByText(text("Units & orientation")).click();
+	await label("Length", { exact: true }).selectOption("0.01");
+	await label("Angles", { exact: true }).selectOption("deg");
+	for (const ext of ["JSON", "NPZ", "CSV", "NPY"]) {
+		await title("units.json").click();
+		const name = "renamed." + ext.toLowerCase();
+		await load(content(name, await download(ext)), name);
+		const data = await exported();
+		assert.equal(data.root_pos[0][2], 0.75);
+		assert(
+			Math.abs(
+				data.joint_pos[0][data.joint_names.indexOf("left_knee_joint")] -
+					Math.PI / 18,
+			) < 1e-9,
+		);
+	}
+	await reset();
+	await load([sample("turn.json"), sample("wheel.urdf")], "turn.json");
+	await frame.fill("2");
+	await btn("Robot").click();
+	await title("spin").click();
+	await edit(-179);
+	assert.deepEqual(
+		(await exported()).joint_pos.map(([v]) => Math.round((v * 180) / Math.PI)),
+		[179, 180, 181, 180, 179],
+	);
+	await reset();
+
+	await load(sample("timestamp.json"), "timestamp.json");
+	await label("Loop end").fill("2");
+	await title("Reverse").click();
+	await title("Loop").click();
+	await title("Play").click();
+	await p.waitForTimeout(350);
+	assert.equal(await frame.inputValue(), "2");
+	await title("Pause").click();
+	await reset();
+
+	await p.reload();
+	await p.getByTestId("try-human").click();
+	await frame.waitFor();
+	await edit(0.7);
+	const edited = await download();
+	// Keep the fetch in flight until Cancel has been clicked.
+	let unblock;
+	const gate = new Promise((resolve) => {
+		unblock = resolve;
+	});
+	const url = "**/human/neutral_human.npz";
+	await p.route(
+		url,
+		async (route) => {
+			await gate;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	const fetching = p.waitForRequest(url);
+	await skin.click();
+	await fetching;
+	await btn("Cancel").click();
+	unblock();
+	await idle();
+	await p.waitForTimeout(400);
+	assert.match(await mode.innerText(), /BVH Human/);
+	assert.equal(await input.inputValue(), "0.7");
+	await skin.click();
+	await idle();
+	assert.match(await mode.innerText(), /SMPL/);
+	await edit(0.45);
+	await bones.click();
+	await idle();
+	assert.equal(await input.inputValue(), "0.7");
+	await title("Undo").click();
+	assert.equal(await input.inputValue(), "0.018");
+	await title("Redo").click();
+	await skin.click();
+	await idle();
+	assert.equal(await input.inputValue(), "0.45");
+	await bones.click();
+	await idle();
+	await load(content("edited.json", edited), "edited.json");
+	assert.match(await mode.innerText(), /BVH Human/);
+	assert.equal(await input.inputValue(), "0.7");
+	await reset();
+
+	await load([sample("one.bvh"), sample("two.bvh")], "one.bvh");
+	await title("Delete motion").first().click();
+	await title("two.bvh").click();
+	await frame.fill("5");
+	for (const button of [skin, bones]) {
+		await button.click();
+		await idle();
+		assert.equal(await frame.inputValue(), "5");
+		assert.equal(await active.innerText(), "two.bvh");
+		assert.equal(await title("one.bvh").count(), 0);
+	}
+	assert.deepEqual(errors, []);
+	console.log("Motion regressions passed");
+} finally {
+	await browser.close();
+}

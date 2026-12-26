@@ -1,0 +1,619 @@
+import { Quaternion, Vector3, Euler } from "three";
+import type { Robot } from "./robot";
+import { type Fields, rootHeader } from "./motion/adapters";
+import { viewerUnits } from "./motion/units";
+import { channels } from "./motion/swap";
+import { archive, encodeNpy } from "./motion/numpy";
+export type Track = { name: string; index: number };
+export type ContactTrack = { names: string[]; values: number[][] };
+export type Clip = {
+	name: string;
+	rows: number[][];
+	fps: number;
+	times: number[];
+	tracks: Track[];
+	source: string;
+	order?: string[];
+	effort?: number[][];
+	velocity?: number[][];
+	contacts?: ContactTrack;
+};
+export const identity = [0, 0, 0, 0, 0, 0, 1];
+export function still(robot?: Robot): Clip {
+	return {
+		name: "Rest pose",
+		rows: [[...(robot?.rest || identity)]],
+		fps: 60,
+		times: [0],
+		tracks: [],
+		source: "Static pose",
+		order: robot && channels(robot),
+	};
+}
+export function matrix(value: unknown): number[][] {
+	if (!Array.isArray(value) || !value.length) return [];
+	const rows = Array.isArray(value[0]) ? value : value.map((x) => [x]);
+	if (
+		!rows.every(
+			(r) =>
+				Array.isArray(r) &&
+				r.length === rows[0].length &&
+				r.every(Number.isFinite),
+		)
+	)
+		return [];
+	return rows;
+}
+export function recordedRate(d: Fields) {
+	for (const key of [
+		"fps",
+		"FPS",
+		"frame_rate",
+		"framerate",
+		"frameRate",
+		"mocap_framerate",
+		"mocap_frame_rate",
+		"sample_rate",
+		"sampling_rate",
+		"dt",
+		"frame_time",
+		"timestep",
+		"time_step",
+	]) {
+		const raw = d[key];
+		if (
+			typeof raw !== "number" &&
+			typeof raw !== "string" &&
+			!Array.isArray(raw)
+		)
+			continue;
+		const value = Number(raw);
+		const fps = ["dt", "frame_time", "timestep", "time_step"].includes(key)
+			? 1 / value
+			: value;
+		if (Number.isFinite(fps) && fps > 0 && fps <= 10000) return { fps, key };
+	}
+}
+function unitQuatScore(rows: number[][], start: number) {
+	if (!rows.length || rows[0].length < start + 4) return 0;
+	const step = Math.max(1, Math.floor(rows.length / 24));
+	let ok = 0,
+		total = 0;
+	for (let i = 0; i < rows.length; i += step) {
+		const r = rows[i];
+		const n = Math.hypot(r[start], r[start + 1], r[start + 2], r[start + 3]);
+		if (Math.abs(n - 1) < 0.08) ok++;
+		total++;
+	}
+	return total ? ok / total : 0;
+}
+
+export function inspect(d: Fields, robot: Robot) {
+	const keys = Object.keys(d).filter((k) => matrix(d[k]).length);
+	const pick = (...list: string[]) => keys.find((k) => list.includes(k)) || "";
+	const fps = recordedRate(d)?.fps ?? 60;
+	const pos = pick(
+		"root_pos",
+		"root_position",
+		"root_pos_w",
+		"root_trans_offset",
+		"transl",
+		"root_positions",
+		"root_translation",
+		"root_trans",
+		"base_pos",
+		"base_position",
+		"pelvis_pos",
+		"body_pos_w",
+		"trans",
+		"rootPos",
+		"global_trans",
+		"robot_root_pos",
+	);
+	const rot = pick(
+		"root_quat",
+		"root_quat_w",
+		"root_rot",
+		"root_rotation",
+		"root_rotations",
+		"base_quat",
+		"base_rot",
+		"pelvis_quat",
+		"pelvis_rot",
+		"body_quat_w",
+		"rootQuat",
+		"root_rpy",
+		"root_euler",
+		"root_rot_aa",
+		"root_aa",
+		"root_axis_angle",
+		"global_orient",
+		"root_orient",
+		"robot_root_rot",
+	);
+	const joint = pick(
+		"joint_pos",
+		"joint_positions",
+		"joint_angles",
+		"dof_pos",
+		"dof_positions",
+		"dof",
+		"joints",
+		"jointPos",
+		"qpos",
+		"q_pos",
+		"joint_q",
+		"motor_pos",
+		"robot_dof_pos",
+		"motion",
+		"q",
+		"actions",
+		"poses",
+		"frames",
+	);
+	const time = pick("time", "times", "timestamp", "timestamps");
+	const obj = pick(
+		"object_pos",
+		"obj_pos",
+		"object_position",
+		"object_positions",
+		"obj_trans",
+		"object_trans",
+		"obj_pos_w",
+		"object_pos_w",
+		"item_pos",
+	);
+	const objRot = pick(
+		"object_quat",
+		"object_rot",
+		"obj_rot",
+		"obj_quat",
+		"object_rotation",
+		"obj_quat_w",
+		"object_quat_w",
+		"object_rot_aa",
+		"obj_rot_aa",
+	);
+	const length = String(d.length_unit ?? "m").toLowerCase();
+	const unit = String(d.angle_unit ?? d.units ?? d.unit ?? "")
+		.toLowerCase()
+		.startsWith("deg")
+		? "deg"
+		: "rad";
+	const jointRows = joint ? matrix(d[joint]) : [];
+	const jointCols = jointRows[0]?.length || 0;
+	const extraCols = jointCols - (robot.joints.length + 7);
+	const packed =
+		!!joint &&
+		!pos &&
+		extraCols >= 0 &&
+		extraCols % 7 === 0 &&
+		extraCols <= 7 * 16;
+	const quatFirst =
+		packed &&
+		unitQuatScore(jointRows, 0) >= 0.9 &&
+		unitQuatScore(jointRows, 3) < 0.9;
+	const packedOrder: "pos-quat" | "quat-pos" =
+		String(d.packed_order) === "quat-pos" || (!d.packed_order && quatFirst)
+			? "quat-pos"
+			: "pos-quat";
+	const isRotvec = [
+		"root_rot_aa",
+		"root_aa",
+		"root_axis_angle",
+		"global_orient",
+		"root_orient",
+	].includes(rot);
+	return {
+		keys,
+		joint,
+		time,
+		pos,
+		rot,
+		obj,
+		objRot,
+		fps,
+		unit,
+		scale: length === "cm" ? 0.01 : length === "mm" ? 0.001 : 1,
+		up: String(d.up_axis || "Z").toUpperCase(),
+		order: String(
+			rot === "root_rpy" || rot === "root_euler"
+				? "rpy"
+				: isRotvec
+					? "rotvec"
+					: d.quat_order ||
+						(packedOrder === "quat-pos" ||
+						joint === "qpos" ||
+						rot === "body_quat_w" ||
+						rot === "root_quat_w"
+							? "wxyz"
+							: "xyzw"),
+		).toLowerCase(),
+		left: /^left/i.test(String(d.handedness ?? d.coordinates ?? "")),
+		packed,
+		packedOrder,
+	};
+}
+export type Options = ReturnType<typeof inspect>;
+export function mapping(d: Fields, robot: Robot, opt: Options) {
+	const src = d.joint_names ?? d.dof_names ?? d.jointNames;
+	const rawCols = matrix(d[opt.joint])[0]?.length || 0;
+	const extraObjCols =
+		opt.packed &&
+		rawCols >= robot.joints.length + 7 &&
+		(rawCols - robot.joints.length - 7) % 7 === 0
+			? rawCols - robot.joints.length - 7
+			: 0;
+	const count = rawCols - (opt.packed ? 7 + extraObjCols : 0);
+	const labels = Array.from(
+		{ length: Math.min(1024, Math.max(0, count)) },
+		(_, i) => (Array.isArray(src) ? String(src[i]) : `Column ${i + 1}`),
+	);
+	const normalize = (v: string) => v.toLowerCase().replace(/_joint$/, "");
+	const map = robot.joints.map((j, i) =>
+		Array.isArray(src)
+			? labels.findIndex((n) => normalize(n) === normalize(j.joint))
+			: count === robot.joints.length
+				? i
+				: -1,
+	);
+	return { map, labels };
+}
+export function convert(
+	name: string,
+	d: Fields,
+	robot: Robot,
+	o: Options,
+	map: number[],
+): Clip {
+	const joint = matrix(d[o.joint]),
+		positions = matrix(d[o.pos]),
+		rotations = matrix(d[o.rot]),
+		time = matrix(d[o.time]);
+	if (
+		!["xyzw", "wxyz", "rpy", "rotvec"].includes(o.order) ||
+		!["Z", "Y"].includes(o.up)
+	)
+		throw Error("Choose a supported orientation and up axis.");
+	if (
+		o.packed &&
+		(!joint.length ||
+			joint[0].length < 7 ||
+			o.order === "rpy" ||
+			o.order === "rotvec")
+	)
+		throw Error(
+			"Packed motion needs a joint field with XYZ and four quaternion values.",
+		);
+	if (time.length && time[0].length !== 1)
+		throw Error("Time requires exactly one column");
+	if (positions.length && positions[0].length % 3)
+		throw Error("Expected XYZ root positions");
+	const rotStride = o.order === "rpy" || o.order === "rotvec" ? 3 : 4;
+	if (rotations.length && rotations[0].length % rotStride)
+		throw Error("Check root rotation size and quaternion order");
+	if (joint[0]?.length > 1024)
+		throw Error("At most 1024 joint columns are supported");
+	const packedObjCount =
+		o.packed &&
+		joint.length &&
+		joint[0].length > robot.joints.length + 7 &&
+		(joint[0].length - robot.joints.length - 7) % 7 === 0
+			? (joint[0].length - robot.joints.length - 7) / 7
+			: 0;
+	const packedJointCols =
+		joint[0]?.length - (o.packed ? 7 + packedObjCount * 7 : 0);
+	if (
+		d.joint_names &&
+		Array.isArray(d.joint_names) &&
+		joint.length &&
+		d.joint_names.length !== packedJointCols
+	)
+		throw Error("joint_names and joint positions have different lengths");
+	if (o.objRot && !o.obj)
+		throw Error("Choose object positions alongside rotations");
+	const n = joint.length || positions.length || rotations.length;
+	if (!n || n > 250000)
+		throw Error("Select a numeric joint or root field (1–250,000 frames).");
+	if (!Number.isFinite(o.fps) || o.fps <= 0 || o.fps > 10000)
+		throw Error("Invalid FPS");
+	const used = map.filter((i) => i >= 0);
+	if (
+		joint.length &&
+		(!used.length ||
+			new Set(used).size !== used.length ||
+			used.some((i) => i >= packedJointCols))
+	)
+		throw Error("Map one or more unique joint columns.");
+	const times = Array.from({ length: n }, (_, i) =>
+		time.length ? time[i]?.[0] - time[0][0] : i / o.fps,
+	);
+	if (
+		times.some((x, i) => !Number.isFinite(x) || (i && x <= times[i - 1])) ||
+		(time.length && time.length !== n)
+	)
+		throw Error("Time must increase strictly in seconds, one value per frame.");
+	const fps = time.length && n > 1 ? (n - 1) / times[n - 1] : o.fps;
+	const objects: { pos: number[][]; rot: number[][]; name: string }[] = [];
+	function add(key: string, q: string) {
+		const p = matrix(d[key]),
+			r = matrix(d[q]);
+		if (!p.length) return;
+		if (p[0].length > 96) throw Error("At most 32 objects per field");
+		if (p[0].length % 3 || (r.length && r[0].length !== (p[0].length / 3) * 4))
+			throw Error("Object position must have 3 coordinates per object");
+		for (let j = 0; j < p[0].length / 3; j++) {
+			const i = objects.length;
+			objects.push({
+				pos: p.map((a) => a.slice(j * 3, j * 3 + 3)),
+				rot: r.map((a) => a.slice(j * 4, j * 4 + 4)),
+				name: String(
+					(d.object_names as string[])?.[i] ??
+						(d.objects as { name: string }[])?.[i]?.name ??
+						`Object ${i + 1}`,
+				),
+			});
+		}
+	}
+	add(o.obj, o.objRot);
+	for (const k of Object.keys(d))
+		if (/^object\d+_pos$/.test(k) && k !== o.obj)
+			add(k, k.replace("_pos", "_quat"));
+	// Extract trailing 7D object poses packed into qpos (e.g. OmniRetarget 43D).
+	if (packedObjCount > 0) {
+		const quatFirst = o.packedOrder === "quat-pos";
+		const baseOffset = 7 + robot.joints.length;
+		for (let j = 0; j < packedObjCount; j++) {
+			const off = baseOffset + j * 7;
+			const pOff = quatFirst ? off + 4 : off;
+			const qOff = quatFirst ? off : off + 3;
+			const i = objects.length;
+			const singleName =
+				packedObjCount === 1 && typeof d.object_name === "string"
+					? d.object_name
+					: undefined;
+			objects.push({
+				pos: joint.map((r) => r.slice(pOff, pOff + 3)),
+				rot: joint.map((r) => r.slice(qOff, qOff + 4)),
+				name: String(
+					(d.object_names as string[])?.[i] ?? singleName ?? `Object ${i + 1}`,
+				),
+			});
+		}
+	}
+	for (const arr of [
+		positions,
+		rotations,
+		...objects.flatMap((t) => [t.pos, t.rot]),
+	])
+		if (arr.length && arr.length !== n)
+			throw Error("Root and object arrays need one sample per frame");
+	function transform(
+		p: number[] | undefined,
+		q: number[] | undefined,
+		base: number[],
+	) {
+		const out = base.slice(0, 7);
+		if (p) {
+			if (p.length < 3) throw Error("Position needs XYZ");
+			const v = new Vector3().fromArray(p).multiplyScalar(o.scale);
+			if (o.left) v.x *= -1;
+			if (o.up === "Y") v.set(v.x, -v.z, v.y);
+			v.toArray(out);
+		}
+		if (q) {
+			if (o.order === "rpy" && q.length === 3) {
+				const scale = o.unit === "deg" ? Math.PI / 180 : 1;
+				q = new Quaternion()
+					.setFromEuler(
+						new Euler(q[0] * scale, q[1] * scale, q[2] * scale, "ZYX"),
+					)
+					.toArray();
+			} else if (o.order === "rotvec" && q.length === 3) {
+				const scale = o.unit === "deg" ? Math.PI / 180 : 1;
+				const ax = new Vector3(q[0] * scale, q[1] * scale, q[2] * scale);
+				const angle = ax.length();
+				q = (
+					angle > 1e-10
+						? new Quaternion().setFromAxisAngle(ax.divideScalar(angle), angle)
+						: new Quaternion()
+				).toArray();
+			}
+			if (q.length < 4) throw Error("Rotation needs a quaternion");
+			const [a, b, c, w] = q;
+			const rot =
+				o.order === "wxyz"
+					? new Quaternion(b, c, w, a)
+					: new Quaternion(a, b, c, w);
+			if (!rot.lengthSq()) throw Error("Zero quaternion");
+			if (o.left) {
+				rot.y *= -1;
+				rot.z *= -1;
+			}
+			if (o.up === "Y") rot.set(rot.x, -rot.z, rot.y, rot.w);
+			rot.normalize().toArray(out, 3);
+		}
+		return out;
+	}
+	const quatFirst = o.packed && o.packedOrder === "quat-pos";
+	const rows = times.map((_, i) => {
+		const a = joint[i];
+		const row = transform(
+			o.packed ? (quatFirst ? a?.slice(4, 7) : a?.slice(0, 3)) : positions[i],
+			o.packed ? (quatFirst ? a?.slice(0, 4) : a?.slice(3, 7)) : rotations[i],
+			robot.rest,
+		);
+		robot.joints.forEach((j, k) => {
+			row.push(
+				a && map[k] >= 0
+					? a[map[k] + (o.packed ? 7 : 0)] *
+							(j.type === "prismatic"
+								? o.scale
+								: o.unit === "deg"
+									? Math.PI / 180
+									: 1)
+					: robot.rest[j.index],
+			);
+		});
+		for (const t of objects)
+			row.push(...transform(t.pos[i], t.rot[i], identity));
+		return row;
+	});
+	function extractContacts(): ContactTrack | undefined {
+		for (const key of [
+			"contacts",
+			"foot_contact",
+			"foot_contacts",
+			"contact_states",
+			"contact_mask",
+			"body_contacts",
+			"contact",
+		]) {
+			const arr = matrix(d[key]);
+			if (arr.length === n && arr[0].length > 0 && arr[0].length <= 64) {
+				const rawNames = d.contact_names ?? d.contact_bodies;
+				const cols = arr[0].length;
+				const names = Array.from({ length: cols }, (_, i) => {
+					if (Array.isArray(rawNames) && rawNames[i])
+						return String(rawNames[i]);
+					if (cols === 2 && /foot/i.test(key))
+						return i === 0 ? "Left foot" : "Right foot";
+					return `Contact ${i + 1}`;
+				});
+				return { names, values: arr };
+			}
+		}
+		return undefined;
+	}
+	function aux(v: unknown, velocity = false) {
+		const a = matrix(v);
+		if (a.length !== n || map.some((i) => i < 0 || i >= a[0].length)) return;
+		return a.map((r) =>
+			map.map(
+				(k, i) =>
+					r[k] *
+					(!velocity
+						? 1
+						: robot.joints[i].type === "prismatic"
+							? o.scale
+							: o.unit === "deg"
+								? Math.PI / 180
+								: 1),
+			),
+		);
+	}
+	return {
+		name,
+		rows,
+		fps,
+		times,
+		order: channels(robot),
+		source: [
+			o.joint,
+			...(o.packed
+				? ["XYZ + quaternion"]
+				: [o.pos || "No root translation", o.rot]),
+			o.time,
+			o.obj,
+		]
+			.filter(Boolean)
+			.join(" · "),
+		tracks: objects.map(({ name }, i) => ({
+			name,
+			index: robot.rest.length + 7 * i,
+		})),
+		velocity: aux(d.joint_vel ?? d.dof_vel, true),
+		effort: aux(d.joint_effort ?? d.torques),
+		contacts: extractContacts(),
+	};
+}
+export function validateClip(clip: Clip, robot: Robot) {
+	const { rows, tracks, times, fps, order } = clip;
+	const actual = channels(robot);
+	const offset = 7 + actual.length;
+	if (
+		order &&
+		(order.length !== actual.length ||
+			order.some((key, i) => key !== actual[i]))
+	)
+		throw Error("Motion joint order does not match the current model");
+	if (
+		!rows.length ||
+		rows.length !== times.length ||
+		!Number.isFinite(fps) ||
+		fps <= 0 ||
+		times.some((t, i) => !Number.isFinite(t) || (i && t <= times[i - 1]))
+	)
+		throw Error("Invalid motion timestamps");
+	if (
+		tracks.some((track, i) => track.index !== offset + i * 7) ||
+		rows.some(
+			(row) =>
+				row.length !== offset + tracks.length * 7 ||
+				!row.every(Number.isFinite),
+		)
+	)
+		throw Error("Invalid motion data or joint count for the current model");
+}
+
+export function output(clip: Clip, robot: Robot, ext: string) {
+	validateClip(clip, robot);
+	const { rows, tracks, times, fps } = clip;
+	const names = robot.joints.map((j) => j.joint);
+	if (ext === "npy") return encodeNpy(rows);
+	if (ext === "csv") {
+		const headers = [
+			"time",
+			...rootHeader,
+			...names,
+			...tracks.flatMap((_, i) =>
+				rootHeader.map((s) => s.replace("root", `object${i}`)),
+			),
+		];
+		return [
+			headers.join(","),
+			...rows.map((r, i) => `${times[i]},${r.join(",")}`),
+		].join("\n");
+	}
+	const fields: Record<string, number[][] | string[]> = {
+		root_pos: rows.map((r) => r.slice(0, 3)),
+		root_quat: rows.map((r) => r.slice(3, 7)),
+		joint_pos: rows.map((r) => r.slice(7, 7 + names.length)),
+		joint_names: names,
+		time: times.map((t) => [t]),
+		fps: [[fps]],
+	};
+	if (tracks.length) {
+		fields.object_names = tracks.map((t) => t.name);
+		fields.object_pos = rows.map((r) =>
+			tracks.flatMap((t) => r.slice(t.index, t.index + 3)),
+		);
+		fields.object_quat = rows.map((r) =>
+			tracks.flatMap((t) => r.slice(t.index + 3, t.index + 7)),
+		);
+	}
+	const metadata: Record<string, string> = {
+		...viewerUnits,
+		viewer_format: "zsp-motion-v1",
+	};
+	if (robot.bvhHierarchy) metadata.bvh_hierarchy = robot.bvhHierarchy;
+	else if (robot.path === "builtin://smpl-human")
+		metadata.viewer_model = "smpl";
+	if (ext === "npz") {
+		for (const [key, value] of Object.entries(metadata)) fields[key] = [value];
+		return archive(fields);
+	}
+	return JSON.stringify({
+		...fields,
+		fps,
+		time: times,
+		...metadata,
+	});
+}
+export function rpy(row: number[], i: number) {
+	const e = new Euler().setFromQuaternion(
+		new Quaternion().fromArray(row, i + 3),
+		"ZYX",
+	);
+	return [e.x, e.y, e.z];
+}

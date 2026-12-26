@@ -1,0 +1,170 @@
+import { Quaternion } from "three";
+import { type Clip, still, validateClip } from "../motion";
+import type { Robot } from "../robot";
+import { object, primitive, type Item } from "../view";
+import { retargetBvhToSmpl } from "./bvh";
+import { channels, signature, remapper } from "./swap";
+import { reconfigure, type Folders, type MotionInput } from "./settings";
+
+type History = {
+	clip: Clip;
+	original: Clip;
+	past: Clip[];
+	future: Clip[];
+	input?: MotionInput;
+};
+export type Take = History & {
+	id: number;
+	objects: Item[];
+	alternate?: History;
+	projectedFrom?: Clip;
+};
+export type Library = {
+	robot: Robot;
+	// A skinned BVH stays in its original library, separate from native SMPL.
+	skeleton?: Robot;
+	takes: Take[];
+	index: number;
+	frame: number;
+};
+
+let nextId = 0;
+export function take(c: Clip, input?: MotionInput): Take {
+	return {
+		id: ++nextId,
+		input,
+		clip: c,
+		original: c,
+		past: [],
+		future: [],
+		objects: c.tracks.map((t) => object(t.name, primitive(), t.index)),
+	};
+}
+
+export function rigKey(robot: Robot) {
+	if (robot.bvhHierarchy) return `bvh:${robot.bvhHierarchy}`;
+	if (robot.path === "builtin://smpl-human") return robot.path;
+	return signature(channels(robot));
+}
+
+export function libraryKey(group: Library) {
+	return rigKey(group.skeleton ?? group.robot);
+}
+
+function mapHistory(h: History, map: (c: Clip) => Clip): History {
+	return {
+		clip: map(h.clip),
+		original: map(h.original),
+		past: h.past.map(map),
+		future: h.future.map(map),
+		input: h.input,
+	};
+}
+
+export function bindRobot(
+	robot: Robot,
+	saved: Library | undefined,
+	folders: Folders,
+): Library {
+	if (saved && libraryKey(saved) !== rigKey(robot))
+		throw Error("Incompatible motion library");
+	const order = channels(robot);
+	const restore = remapper(saved ? channels(saved.robot) : order, order);
+	const motions =
+		saved?.takes
+			.slice(1)
+			.map((t) =>
+				reconfigure({ ...t, ...mapHistory(t, restore) }, robot, folders),
+			) ?? [];
+	return {
+		robot,
+		takes: [take(still(robot)), ...motions],
+		index: saved?.index ?? 0,
+		frame: saved?.frame ?? 0,
+	};
+}
+
+// Keep skin-only edits and their undo history when a later BVH edit changes
+// the projected pose. Unchanged rows share the new projection.
+function rebaseSkin(history: History, next: Clip): History {
+	const old = history.original;
+	const cache = new Map<Clip, Clip>([[old, next]]);
+	return mapHistory(history, (clip) => {
+		const cached = cache.get(clip);
+		if (cached) return cached;
+		const rows = clip.rows.map((row, i) => {
+			const before = old.rows[i],
+				after = next.rows[i];
+			if (row === before) return after;
+			const result = after.map((x, k) => x + (row[k] - before[k]));
+			for (const start of [3, ...clip.tracks.map((t) => t.index + 3)]) {
+				new Quaternion()
+					.fromArray(row, start)
+					.multiply(new Quaternion().fromArray(before, start).invert())
+					.multiply(new Quaternion().fromArray(after, start))
+					.normalize()
+					.toArray(result, start);
+			}
+			return result;
+		});
+		const updated = { ...next, rows };
+		cache.set(clip, updated);
+		return updated;
+	});
+}
+
+async function project(
+	skeleton: Robot,
+	clip: Clip,
+	skin: Robot,
+	signal: AbortSignal,
+) {
+	// Long sequences must yield to the browser so Cancel can run mid-clip.
+	const chunk = 256;
+	if (clip.rows.length <= chunk) return retargetBvhToSmpl(skeleton, clip, skin);
+	const rows: number[][] = [];
+	let result: Clip = clip;
+	for (let i = 0; i < clip.rows.length; i += chunk) {
+		if (i) await new Promise((r) => setTimeout(r, 0));
+		signal.throwIfAborted();
+		result = retargetBvhToSmpl(
+			skeleton,
+			{ ...clip, rows: clip.rows.slice(i, i + chunk) },
+			skin,
+		);
+		rows.push(...result.rows);
+	}
+	return { ...result, rows };
+}
+
+export async function bvhView(
+	t: Take,
+	skeleton: Robot,
+	skin: Robot | undefined,
+	signal: AbortSignal,
+): Promise<Take> {
+	signal.throwIfAborted();
+	const { clip, original, past, future, input } = t;
+	const alternate = { clip, original, past, future, input };
+	let target = t.alternate;
+	if (skin && (!target || t.projectedFrom !== clip)) {
+		const projection = await project(skeleton, clip, skin, signal);
+		signal.throwIfAborted();
+		target = target
+			? rebaseSkin(target, projection)
+			: { clip: projection, original: projection, past: [], future: [] };
+	}
+	if (!target) throw Error("Missing BVH source");
+	validateClip(target.clip, skin ?? skeleton);
+	return {
+		...t,
+		...target,
+		input: target.input,
+		alternate,
+		projectedFrom: skin ? clip : t.projectedFrom,
+		objects: t.objects.map((o, i) => ({
+			...o,
+			index: target.clip.tracks[i].index,
+		})),
+	};
+}

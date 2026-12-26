@@ -1,0 +1,30 @@
+{
+	"name": "zsp-motion-viewer",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "tsc && vite build",
+		"typecheck": "tsc",
+		"test": "vitest run",
+		"test:browser": "node smoke.mjs && node robot-smoke.mjs && node analysis-smoke.mjs && node regression-smoke.mjs",
+		"lint": "biome lint src"
+	},
+	"dependencies": {
+		"fflate": "^0.8.4",
+		"lucide-react": "0.544.0",
+		"react": "^19.1.0",
+		"react-dom": "^19.1.0",
+		"three": "0.180.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.2.4",
+		"@types/react": "^19",
+		"@types/react-dom": "^19",
+		"@types/three": "0.180.0",
+		"playwright-core": "1.55.0",
+		"typescript": "~5.9.2",
+		"vite": "^7.1.0",
+		"vitest": "^3.2.4"
+	}
+}

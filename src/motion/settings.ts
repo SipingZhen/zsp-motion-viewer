@@ -1,0 +1,219 @@
+import {
+	convert,
+	inspect,
+	mapping,
+	recordedRate,
+	type Clip,
+	type Options,
+} from "../motion";
+import type { Fields } from "./adapters";
+import type { Robot } from "../robot";
+
+const properties = [
+	"fps",
+	"unit",
+	"scale",
+	"order",
+	"up",
+	"left",
+	"packedOrder",
+] as const;
+export type Preferences = Partial<Pick<Options, (typeof properties)[number]>>;
+export type Folders = Map<string, Preferences>;
+export type MotionInput = {
+	name: string;
+	data: Fields;
+	base: Options;
+	applied: Options;
+	columns: Map<string, number>;
+	overrides: Preferences;
+	rateSource: string;
+};
+
+// The file picker exposes relative paths only for directory imports.
+export function foldersOf(name: string) {
+	const parts = name.split("/").slice(0, -1);
+	return parts.length
+		? parts.map((_, i) => parts.slice(0, i + 1).join("/"))
+		: [""];
+}
+function defaults(
+	name: string,
+	data: Fields,
+	base: Options,
+	folders: Folders,
+	overrides: Preferences,
+) {
+	const rate = recordedRate(data);
+	const lafan =
+		base.packed &&
+		/\.csv$/i.test(name) &&
+		(/(^|\/)LAFAN1\//i.test(name) ||
+			/(^|\/)(dance1_subject1|fight1_subject2|jumps1_subject1|walk1_subject1)\.csv$/i.test(
+				name,
+			));
+	const folder: Preferences = {};
+	for (const key of foldersOf(name)) Object.assign(folder, folders.get(key));
+	const applied: Options = {
+		...base,
+		fps: rate?.fps ?? folder.fps ?? (lafan ? 30 : base.fps),
+		unit: /^(deg|rad)/i.test(String(data.angle_unit ?? data.units ?? data.unit))
+			? base.unit
+			: (folder.unit ?? base.unit),
+		scale: data.length_unit ? base.scale : (folder.scale ?? base.scale),
+		up: data.up_axis ? base.up : (folder.up ?? base.up),
+		order:
+			data.quat_order || base.order === "rpy" || base.order === "rotvec"
+				? base.order
+				: (folder.order ?? base.order),
+		left:
+			data.handedness || data.coordinates
+				? base.left
+				: (folder.left ?? base.left),
+		packedOrder: data.packed_order
+			? base.packedOrder
+			: (folder.packedOrder ?? base.packedOrder),
+		...overrides,
+	};
+	if (overrides.fps !== undefined) applied.time = "";
+	const rateSource =
+		overrides.fps !== undefined
+			? "File override"
+			: applied.time
+				? "Timestamps"
+				: rate
+					? `File · ${rate.key}`
+					: folder.fps
+						? "Folder"
+						: lafan
+							? "LAFAN1"
+							: "Default";
+	return { applied, rateSource };
+}
+export function sourceOptions(
+	name: string,
+	data: Fields,
+	robot: Robot,
+	folders: Folders,
+) {
+	return defaults(name, data, inspect(data, robot), folders, {}).applied;
+}
+export function prepare(
+	name: string,
+	data: Fields,
+	robot: Robot,
+	folders: Folders,
+	manual?: { options: Options; map: number[] },
+) {
+	const base = inspect(data, robot);
+	const overrides: Preferences = {};
+	if (manual) {
+		const { options } = manual;
+		const detected = defaults(name, data, base, folders, {}).applied;
+		for (const key of properties)
+			if (options[key] !== detected[key] && !(key === "fps" && options.time))
+				Object.assign(overrides, { [key]: options[key] });
+		const { joint, pos, rot, obj, objRot, time, packed } = options;
+		Object.assign(base, { joint, pos, rot, obj, objRot, time, packed });
+	}
+	const config = defaults(name, data, base, folders, overrides);
+	const map = manual?.map ?? mapping(data, robot, config.applied).map;
+	const columns = new Map(
+		robot.joints.map((joint, i) => [joint.joint, map[i]]),
+	);
+	const input: MotionInput = {
+		name,
+		data,
+		base,
+		overrides,
+		columns,
+		...config,
+	};
+	return { input, clip: convert(name, data, robot, config.applied, map) };
+}
+export function sourceMap(input: MotionInput, robot: Robot) {
+	return robot.joints.map((j) => input.columns.get(j.joint) ?? -1);
+}
+
+type History = {
+	original: Clip;
+	clip: Clip;
+	past: Clip[];
+	future: Clip[];
+	input?: MotionInput;
+};
+export function reconfigure<T extends History>(
+	take: T,
+	robot: Robot,
+	folders: Folders,
+	overrides = take.input?.overrides,
+): T {
+	const source = take.input;
+	if (!source || !overrides) return take;
+	const { name, data, base } = source;
+	const input = {
+		...source,
+		overrides,
+		...defaults(name, data, base, folders, overrides),
+	};
+	const next = input.applied;
+	if (!Number.isFinite(next.fps) || next.fps <= 0 || next.fps > 10000)
+		throw Error("Invalid FPS");
+	const previous = source.applied;
+	const spatial = properties.some(
+		(k) => k !== "fps" && previous[k] !== next[k],
+	);
+	const timing = next.fps !== previous.fps || next.time !== previous.time;
+	if (!spatial && !timing) return { ...take, input };
+	const old = take.original;
+	// FPS changes need only a new clock. Preserve row references across undo/redo.
+	const original =
+		spatial || next.time
+			? convert(old.name, data, robot, next, sourceMap(source, robot))
+			: {
+					...old,
+					fps: next.fps,
+					times: old.rows.map((_, i) => i / next.fps),
+					source: old.source
+						.split(" · ")
+						.filter((s) => s !== previous.time)
+						.join(" · "),
+				};
+	const cache = new Map([[old, original]]);
+	function revise(clip: Clip): Clip {
+		const known = cache.get(clip);
+		if (known) return known;
+		// Keep absolute edits in viewer units, including all four quaternion components.
+		const rows = !spatial
+			? clip.rows
+			: clip.rows.map((row, i) => {
+					const before = old.rows[i],
+						after = original.rows[i];
+					if (row === before) return after;
+					const result = row.map((v, k) => (v === before[k] ? after[k] : v));
+					for (const start of [3, ...clip.tracks.map((t) => t.index + 3)]) {
+						const q = row.slice(start, start + 4);
+						if (q.some((v, k) => v !== before[start + k]))
+							result.splice(start, 4, ...q);
+					}
+					return result;
+				});
+		const updated = {
+			...clip,
+			rows,
+			fps: original.fps,
+			times: original.times,
+			source: original.source,
+		};
+		cache.set(clip, updated);
+		return updated;
+	}
+	return {
+		...take,
+		input,
+		original,
+		clip: revise(take.clip),
+		past: take.past.map(revise),
+		future: take.future.map(revise),
+	};
+}

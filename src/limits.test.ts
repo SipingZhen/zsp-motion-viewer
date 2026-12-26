@@ -1,0 +1,127 @@
+import { expect, it } from "vitest";
+import { effectiveJointLimits, parsePythonLimits } from "./limits";
+import type { Robot } from "./robot";
+
+const joints = [
+	"left_hip_pitch_joint",
+	"right_hip_pitch_joint",
+	"left_knee_joint",
+	"right_knee_joint",
+	"left_ankle_pitch_joint",
+	"left_shoulder_pitch_joint",
+];
+
+it("parses Isaac Lab ArticulationCfg actuators and soft_joint_pos_limit_factor", () => {
+	const py = `
+import math
+from isaaclab.actuators import ImplicitActuatorCfg
+from isaaclab.assets.articulation import ArticulationCfg
+
+ARM_VEL = 37.0
+
+G1_CFG = ArticulationCfg(
+    soft_joint_pos_limit_factor=0.9,
+    actuators={
+        "legs": ImplicitActuatorCfg(
+            joint_names_expr=[".*_hip_pitch_joint", ".*_knee_joint"],
+            effort_limit_sim={".*_hip_pitch_joint": 88.0, ".*_knee_joint": 139.0},
+            velocity_limit_sim={".*_hip_pitch_joint": 32.0, ".*_knee_joint": 20.0},
+        ),
+        "feet": ImplicitActuatorCfg(
+            joint_names_expr=[".*_ankle_.*"],
+            velocity_limit=30.0,
+            effort_limit=35.0,
+        ),
+        "arms": ImplicitActuatorCfg(
+            joint_names_expr=[".*_shoulder_.*"],
+            velocity_limit_sim=ARM_VEL,
+        ),
+    },
+)
+`;
+	const parsed = parsePythonLimits("g1.py", py, joints);
+	expect(parsed).toBeDefined();
+	expect(parsed?.softJointPosLimitFactor).toBe(0.9);
+	expect(parsed?.joints.get("left_knee_joint")).toEqual({
+		velMin: -20,
+		velMax: 20,
+		effortLimit: 139,
+	});
+	expect(parsed?.joints.get("left_ankle_pitch_joint")).toEqual({
+		velMin: -30,
+		velMax: 30,
+		effortLimit: 35,
+	});
+	expect(parsed?.joints.get("left_shoulder_pitch_joint")).toEqual({
+		velMin: -37,
+		velMax: 37,
+	});
+});
+
+it("parses explicit position and velocity limit dictionaries with expressions", () => {
+	const py = `
+import math
+joint_pos_limits = {
+    ".*_knee_joint": (-0.1, math.pi * 0.9),
+    "left_hip_pitch_joint": [-2.0, 2.5],
+}
+joint_vel_limits = {
+    ".*_knee_joint": 18.5,
+}
+`;
+	const parsed = parsePythonLimits("limits.py", py, joints);
+	expect(parsed?.joints.get("left_knee_joint")?.min).toBeCloseTo(-0.1);
+	expect(parsed?.joints.get("left_knee_joint")?.max).toBeCloseTo(Math.PI * 0.9);
+	expect(parsed?.joints.get("left_knee_joint")?.velMax).toBe(18.5);
+	expect(parsed?.joints.get("right_knee_joint")?.velMin).toBe(-18.5);
+	expect(parsed?.joints.get("left_hip_pitch_joint")).toEqual({
+		min: -2,
+		max: 2.5,
+	});
+});
+
+it("combines URDF limits with Python soft factor and overrides", () => {
+	const bot = {
+		joints: [
+			{
+				joint: "left_knee_joint",
+				min: 0,
+				max: 2,
+				velocityLimit: 25,
+				effortLimit: 100,
+			},
+		],
+	} as unknown as Robot;
+	expect(effectiveJointLimits(bot, "left_knee_joint")).toEqual({
+		min: 0,
+		max: 2,
+		velMin: -25,
+		velMax: 25,
+		effortLimit: 100,
+	});
+	const cfg = parsePythonLimits(
+		"g1.py",
+		`
+G1 = ArticulationCfg(
+    soft_joint_pos_limit_factor=0.8,
+    actuators={
+        "knee": ImplicitActuatorCfg(
+            joint_names_expr=[".*_knee_joint"],
+            velocity_limit_sim=15.0,
+        ),
+    },
+)
+`,
+		["left_knee_joint"],
+	);
+	const eff = effectiveJointLimits(bot, "left_knee_joint", cfg);
+	expect(eff.min).toBeCloseTo(0.2);
+	expect(eff.max).toBeCloseTo(1.8);
+	expect(eff.velMin).toBe(-15);
+	expect(eff.velMax).toBe(15);
+	expect(eff.effortLimit).toBe(100);
+});
+
+it("ignores unrelated Python scripts without limit definitions", () => {
+	expect(parsePythonLimits("train.py", "print('hello')\nx = 1 + 2\n", joints)).toBeUndefined();
+});
