@@ -1,3 +1,4 @@
+import { jointBounds } from "./limits";
 import { useEffect, useRef, useState } from "react";
 import {
 	Box,
@@ -368,18 +369,15 @@ export function JointPanel({
 						factor = linear || !degrees ? 1 : 180 / Math.PI;
 					const suffix = linear ? "m" : degrees ? "°" : " rad";
 					const value = s.row[j.index] * factor;
-					const lo = Number.isFinite(j.min)
-						? j.min * factor
+					const { min, max } = jointBounds(s.robot, j, s.limits);
+					const lo = Number.isFinite(min)
+						? min * factor
 						: Math.min(value, linear ? -1 : -Math.PI * factor);
-					const hi = Number.isFinite(j.max)
-						? j.max * factor
+					const hi = Number.isFinite(max)
+						? max * factor
 						: Math.max(value, linear ? 1 : Math.PI * factor);
 					const change = (v: number, end: boolean) =>
-						edit(
-							o,
-							[{ index: j.index, value: v / factor, min: j.min, max: j.max }],
-							end,
-						);
+						edit(o, [{ index: j.index, value: v / factor, min, max }], end);
 					function finish(e: React.PointerEvent<HTMLInputElement>) {
 						if (!dragging.current) return;
 						dragging.current = false;

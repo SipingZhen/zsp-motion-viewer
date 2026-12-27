@@ -283,6 +283,10 @@ export function mirror(c: Clip, robot: Robot): Clip {
 				ct && order
 					? {
 							...ct,
+							// Paired columns trade samples; an unpaired label trades sides.
+							names: ct.names.map((name, i) =>
+								order[i] === i ? opposite(name) : name,
+							),
 							values: ct.values.map((r) => order.map((k) => r[k])),
 						}
 					: undefined,

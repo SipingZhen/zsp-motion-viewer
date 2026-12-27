@@ -1,3 +1,4 @@
+import { validateBounds, type RobotLimitConfig } from "../limits";
 import { Quaternion } from "three";
 import { type Clip, still, validateClip } from "../motion";
 import type { Robot } from "../robot";
@@ -22,6 +23,9 @@ export type Take = History & {
 	projectedFrom?: Clip;
 };
 export type Library = {
+	limits?: RobotLimitConfig;
+	// BVH skeleton and projected skin have distinct joint names.
+	alternateLimits?: RobotLimitConfig;
 	robot: Robot;
 	// A skinned BVH stays in its original library, separate from native SMPL.
 	skeleton?: Robot;
@@ -70,6 +74,7 @@ export function bindRobot(
 ): Library {
 	if (saved && libraryKey(saved) !== rigKey(robot))
 		throw Error("Incompatible motion library");
+	validateBounds(robot, saved?.limits);
 	const order = channels(robot);
 	const restore = remapper(saved ? channels(saved.robot) : order, order);
 	const motions =
@@ -80,6 +85,7 @@ export function bindRobot(
 			) ?? [];
 	return {
 		robot,
+		limits: saved?.limits,
 		takes: [take(still(robot)), ...motions],
 		index: saved?.index ?? 0,
 		frame: saved?.frame ?? 0,

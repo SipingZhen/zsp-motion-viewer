@@ -63,16 +63,20 @@ export function edit(
 			if (typeof value === "number") {
 				const center = c.rows[frame][k];
 				let delta = Math.min(max, Math.max(min, value)) - center;
+				// A narrower configured range can exclude the wrap-around path.
+				const wrap = periodic && min <= -Math.PI && max >= Math.PI;
 				// An angle within the principal interval describes a pose. Larger
 				// targets explicitly specify a turn count and must stay unwrapped.
 				if (
 					continuous &&
 					Math.abs(value) <= Math.PI &&
 					Math.abs(delta) > Math.PI
-				)
-					delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+				) {
+					const arc = Math.atan2(Math.sin(delta), Math.cos(delta));
+					if (wrap || (center + arc >= min && center + arc <= max)) delta = arc;
+				}
 				if (!delta) continue;
-				if (periodic) {
+				if (wrap) {
 					const v = r[k] + delta * w;
 					r[k] = Math.atan2(Math.sin(v), Math.cos(v));
 					continue;

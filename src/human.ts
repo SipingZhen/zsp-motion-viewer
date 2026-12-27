@@ -381,6 +381,20 @@ function isMotionX322(d: Fields) {
 	return m.length > 0 && m[0].length === 322 && !d.joint_names && !d.dof_names;
 }
 
+const smplTranslationKeys = [
+	...new Set([
+		"trans",
+		"transl",
+		"root_pos",
+		"root_trans",
+		"smpl_trans",
+		"pred_cam_t",
+		"trans_world",
+		"root_translation",
+		...seriesKeys.pos.filter((key) => key !== "body_pos_w"),
+	]),
+];
+
 export function isSmplHumanData(d: Fields): boolean {
 	if (isMotionX322(d)) return true;
 	if (findJointPositionField(d)) return true;
@@ -419,11 +433,7 @@ export function isSmplHumanData(d: Fields): boolean {
 				207, 216,
 			].includes(cols) &&
 			([156, 165].includes(cols) ||
-				d.trans !== undefined ||
-				d.transl !== undefined ||
-				d.root_pos !== undefined ||
-				d.root_translation !== undefined ||
-				matrix(d.pred_cam_t).length === poses.length ||
+				smplTranslationKeys.some((key) => d[key] !== undefined) ||
 				d.gender !== undefined ||
 				d.mocap_framerate !== undefined ||
 				d.mocap_frame_rate !== undefined)
@@ -609,7 +619,7 @@ function withHumanTracks(
 			([k]) =>
 				seriesKeys.obj.includes(k) ||
 				seriesKeys.objRot.includes(k) ||
-				/^object\d+_(pos|quat)$/.test(k),
+				/^object\d+_(pos|quat|quat_order)$/.test(k),
 		),
 	);
 	if (!Object.keys(objects).length) return clip;
@@ -619,6 +629,7 @@ function withHumanTracks(
 		object_names: d.object_names,
 		root_pos: clip.rows.map(() => [0, 0, 0]),
 		quat_order: d.quat_order,
+		object_quat_order: d.object_quat_order,
 		angle_unit: d.angle_unit,
 	};
 	const options = inspect(fields, human);
@@ -846,23 +857,14 @@ export function convertSmplMotion(name: string, d: Fields, human: Robot): Clip {
 	];
 	const bodyKeys = ["pose_body", "body_pose"];
 	const orientKeys = ["root_orient", "global_orient"];
-	const transKeys = [
-		"trans",
-		"transl",
-		"root_pos",
-		"root_trans",
-		"smpl_trans",
-		"pred_cam_t",
-		"trans_world",
-		"root_translation",
-	];
+
 	const posesFull = stream(...fullKeys);
 	const bodyPose = stream(...bodyKeys);
 	const rootOrient = stream(...orientKeys);
-	const rawTrans = stream(...transKeys);
+	const rawTrans = stream(...smplTranslationKeys);
 	const n = posesFull.length || bodyPose.length || rootOrient.length;
 	if (!n) throw Error("No SMPL pose frames found");
-	for (const keys of [fullKeys, bodyKeys, orientKeys, transKeys]) {
+	for (const keys of [fullKeys, bodyKeys, orientKeys, smplTranslationKeys]) {
 		const key = keys.find((k) => d[k] !== undefined);
 		if (!key) continue;
 		const rows = d[key] as unknown[];

@@ -9,7 +9,7 @@ import type { Folders } from "../motion/settings";
 import { type Robot, urdf, g1, mesh, dispose } from "../robot";
 import { type Item, object } from "../view";
 import { axisDirs, type Probe } from "../probe";
-import type { RobotLimitConfig } from "../limits";
+import { validateBounds, type RobotLimitConfig } from "../limits";
 import type { Blend } from "../motion/editor";
 import { thresholds, type Thresholds } from "./quality";
 import { withoutOwners } from "./ghost";
@@ -202,6 +202,8 @@ export async function pack(session: Session, signal: AbortSignal) {
 			name: model.name,
 			hierarchy: model.bvhHierarchy,
 			skin: !!skeleton,
+			limits: saveLimits(group.limits),
+			alternateLimits: saveLimits(group.alternateLimits),
 			index: group.index,
 			frame: group.frame,
 			takes: saved,
@@ -226,7 +228,30 @@ export async function pack(session: Session, signal: AbortSignal) {
 		type: "application/zip",
 	});
 }
+type SavedLimits = ReturnType<typeof saveLimits>;
+function saveLimits(config?: RobotLimitConfig) {
+	return config && { ...config, joints: [...config.joints] };
+}
+function loadLimits(config: SavedLimits) {
+	if (!config) return;
+	if (
+		typeof config.source !== "string" ||
+		!Array.isArray(config.joints) ||
+		(config.softJointPosLimitFactor !== undefined &&
+			!Number.isFinite(config.softJointPosLimitFactor)) ||
+		config.joints.some(
+			([name, bounds]) =>
+				typeof name !== "string" ||
+				!bounds ||
+				!Object.values(bounds).every(Number.isFinite),
+		)
+	)
+		throw Error("Invalid project joint limits");
+	return { ...config, joints: new Map(config.joints) };
+}
 type PackedGroup = {
+	limits?: SavedLimits;
+	alternateLimits?: SavedLimits;
 	kind: string;
 	files: [string, string][];
 	path: string;
@@ -384,12 +409,15 @@ export async function unpack(
 			const robot = g.skin ? await createHuman(signal) : model;
 			if (g.skin) owned.push(robot.root);
 			const group: Library = {
+				limits: loadLimits(g.limits ?? (g.active ? project.limits : undefined)),
+				alternateLimits: loadLimits(g.alternateLimits),
 				robot,
 				skeleton: g.skin ? model : undefined,
 				index: g.index,
 				frame: g.frame,
 				takes: [],
 			};
+			validateBounds(robot, group.limits);
 			for (const t of g.takes) {
 				signal.throwIfAborted();
 				const clips = t.clips.map((c) => ({
@@ -499,8 +527,7 @@ export async function unpack(
 		signal.throwIfAborted();
 		const group = groups.get(current);
 		if (!group) throw Error("Missing active group");
-		const { flags, mode, camera, start, end, speed, loop, blend, limits } =
-			project;
+		const { flags, mode, camera, start, end, speed, loop, blend } = project;
 		const last = group.takes[group.index].clip.rows.length - 1;
 		const itemCount =
 			group.robot.links.length +
@@ -545,7 +572,7 @@ export async function unpack(
 			speed,
 			loop,
 			blend,
-			limits: limits && { ...limits, joints: new Map(limits.joints) },
+			limits: group.limits,
 			groups,
 			current,
 			curves,

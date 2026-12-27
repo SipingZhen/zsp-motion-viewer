@@ -103,17 +103,28 @@ function unpackPose7(d: Fields) {
 			continue;
 		const rows = raw as number[][];
 		const count = rows[0].length / 7;
-		const quatFirst = isUnitNorm4(rows, 0) && !isUnitNorm4(rows, 3);
+		if (!rows.every((row) => isNumericRow(row) && row.length === count * 7))
+			throw Error("Invalid packed object pose");
+		const layout = d.object_packed_order;
+		if (layout && !["pos-quat", "quat-pos"].includes(String(layout)))
+			throw Error("Invalid object pose layout");
+		const quatFirst = layout
+			? String(layout) === "quat-pos"
+			: isUnitNorm4(rows, 0) && !isUnitNorm4(rows, 3);
 		for (let j = 0; j < count; j++) {
 			const off = j * 7;
 			const pOff = quatFirst ? off + 4 : off;
 			const qOff = quatFirst ? off : off + 3;
-			if (!d[`object${j}_pos`])
-				d[`object${j}_pos`] = rows.map((r) => r.slice(pOff, pOff + 3));
-			if (!d[`object${j}_quat`])
-				d[`object${j}_quat`] = rows.map((r) => r.slice(qOff, qOff + 4));
+			const prefix = `object${j}`;
+			d[`${prefix}_pos`] ??= rows.map((r) => r.slice(pOff, pOff + 3));
+			const qKey = `${prefix}_quat`;
+			if (!d[qKey]) {
+				d[qKey] = rows.map((r) => r.slice(qOff, qOff + 4));
+				// Inference from an object's packed layout applies to that track alone.
+				if (quatFirst && !d.quat_order && !d.object_quat_order)
+					d[`${qKey}_order`] ??= "wxyz";
+			}
 		}
-		if (quatFirst && !d.quat_order) d.quat_order = "wxyz";
 	}
 }
 
@@ -243,21 +254,36 @@ export function normalizeFields(raw: unknown): Fields {
 		const rows = d.frames;
 		delete d.frames;
 		if (Array.isArray(rows[0])) d.motion = rows;
-		else
-			for (const key of Object.keys((rows[0] as Fields) || {})) {
-				const first = rows[0] as Fields;
-				if (
-					key === "joints" &&
-					first.joints &&
-					typeof first.joints === "object" &&
-					!Array.isArray(first.joints)
-				) {
-					const names = Object.keys(first.joints as Fields);
+		else {
+			const first = rows[0] as Fields;
+			const keys = new Set(Object.keys(first ?? {}));
+			const namedJoints = rows.some((r) => record(r?.joints));
+			if (namedJoints) keys.add("joints");
+			for (const key of keys) {
+				if (key === "joints" && namedJoints) {
+					const starts = new Map<string, number>();
+					for (const [i, row] of rows.entries()) {
+						if (row.joints === undefined) continue;
+						if (!record(row.joints))
+							throw Error(`Expected named joints at frame ${i}`);
+						for (const k of Object.keys(row.joints))
+							if (!starts.has(k)) starts.set(k, i);
+					}
+					const names = [...starts.keys()];
+					if (names.length > 1024)
+						throw Error("At most 1024 joint columns are supported");
 					d.joint_names = names;
-					d.joint_pos = rows.map((r) =>
-						names.map((k) => {
-							const v = ((r as Fields).joints as Fields)?.[k];
-							return typeof v === "string" && v.trim() ? Number(v) : v;
+					d.__jointStarts = [...starts.values()];
+					// Sparse frames hold the last sample. The converter supplies rest
+					// values in viewer units up to the first actual sample per joint.
+					const previous: unknown[] = names.map(() => 0);
+					d.joint_pos = rows.map(({ joints }) =>
+						names.map((k, i) => {
+							if (joints && Object.hasOwn(joints, k)) {
+								const v = joints[k];
+								previous[i] = typeof v === "string" && v.trim() ? Number(v) : v;
+							}
+							return previous[i];
 						}),
 					);
 				} else if (key === "root" && record(first.root)) {
@@ -310,6 +336,7 @@ export function normalizeFields(raw: unknown): Fields {
 					d[key] = first[key];
 				} else d[key] = rows.map((r) => (r as Fields)[key]);
 			}
+		}
 	}
 
 	// Numeric JSON tensors follow NumPy's layout: keep time, flatten the

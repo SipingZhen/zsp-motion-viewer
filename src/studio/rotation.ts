@@ -2,10 +2,13 @@ import { Euler, Quaternion, Vector3 } from "three";
 import type { Robot } from "../robot";
 
 // BVH channel order has already been converted to intrinsic ZYX by the parser.
-export function readRotation(row: number[], k: number) {
-	return new Quaternion().setFromEuler(
-		new Euler(row[k + 2], row[k + 1], row[k], "ZYX"),
-	);
+export function readRotation(
+	row: number[],
+	k: number,
+	out = new Quaternion(),
+	euler = new Euler(),
+) {
+	return out.setFromEuler(euler.set(row[k + 2], row[k + 1], row[k], "ZYX"));
 }
 export function writeRotation(row: number[], k: number, q: Quaternion) {
 	const e = new Euler().setFromQuaternion(q, "ZYX");

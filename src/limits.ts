@@ -1,4 +1,4 @@
-import type { Robot } from "./robot";
+import type { Link, Robot } from "./robot";
 
 export type JointLimitOverride = {
 	min?: number;
@@ -659,5 +659,24 @@ export function effectiveJointLimits(
 		if (over.velMax !== undefined) velMax = over.velMax;
 		if (over.effortLimit !== undefined) effortLimit = over.effortLimit;
 	}
+	if (min !== undefined) min = Math.max(j.min, min);
+	if (max !== undefined) max = Math.min(j.max, max);
 	return { min, max, velMin, velMax, effortLimit };
+}
+
+// Editing respects the model's hard stops as well as the active configuration.
+export function jointBounds(
+	robot: Robot | undefined,
+	j: Link,
+	config?: RobotLimitConfig,
+) {
+	const limits = config ? effectiveJointLimits(robot, j.joint, config) : {};
+	return { min: limits.min ?? j.min, max: limits.max ?? j.max };
+}
+export function validateBounds(robot: Robot, config?: RobotLimitConfig) {
+	if (!config) return;
+	for (const j of robot.joints) {
+		const { min, max } = jointBounds(robot, j, config);
+		if (!(min <= max)) throw Error(`Incompatible limits for ${j.joint}`);
+	}
 }

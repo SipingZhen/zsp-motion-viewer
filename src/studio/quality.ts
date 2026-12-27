@@ -1,5 +1,6 @@
 import { selfChecker } from "../contact";
-import { Vector3, Matrix4, Mesh, Box3 } from "three";
+import { readRotation } from "./rotation";
+import { Vector3, Matrix4, Mesh, Box3, Euler, Quaternion } from "three";
 import { ConvexHull } from "three/examples/jsm/math/ConvexHull.js";
 import { effectiveJointLimits, type RobotLimitConfig } from "../limits";
 import type { Clip } from "../motion";
@@ -386,6 +387,9 @@ export async function scan(
 		record(ev);
 	}
 	const pt = new Vector3();
+	const fromQ = new Quaternion(),
+		toQ = new Quaternion(),
+		euler = new Euler();
 	let i = 0;
 	let lastCollision = -1;
 	function onCollision(pair: string) {
@@ -445,7 +449,21 @@ export async function scan(
 						v,
 						!!j.eulerAxis || j.type === "continuous",
 					);
-					if (Math.abs(d) * s > (linear ? opt.distance : opt.angle))
+					// One physical rotation per generated ZYX triplet. Near gimbal
+					// lock large changes of X and Z can almost completely cancel.
+					if (j.eulerAxis === "z") {
+						const angle =
+							(readRotation(prev, j.index, fromQ, euler).angleTo(
+								readRotation(row, j.index, toQ, euler),
+							) *
+								180) /
+							Math.PI;
+						if (angle > opt.angle)
+							flag("jump", robot.joints[k + 2].name, i, angle, "°");
+					} else if (
+						!j.eulerAxis &&
+						Math.abs(d) * s > (linear ? opt.distance : opt.angle)
+					)
 						flag("jump", j.joint, i, Math.abs(d) * s, unit);
 					const speed = d / dt;
 					if (

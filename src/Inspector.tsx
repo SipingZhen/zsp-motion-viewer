@@ -13,7 +13,11 @@ import {
 import { rpy } from "./motion";
 import { transitionRange, type Blend, type Change } from "./motion/editor";
 import { Analysis } from "./Analysis";
-import { effectiveJointLimits, type RobotLimitConfig } from "./limits";
+import {
+	jointBounds,
+	effectiveJointLimits,
+	type RobotLimitConfig,
+} from "./limits";
 import { axisDirs, castProbe, type Probe } from "./probe";
 import { lowest } from "./robot";
 import { point, type Item, type Mark, type MeasureMode, type Stage } from "./view";
@@ -119,6 +123,7 @@ export function Inspector({
 	const jointLimits = joint
 		? effectiveJointLimits(s.robot, joint.joint, limitConfig)
 		: undefined;
+	const bounds = joint ? jointBounds(s.robot, joint, limitConfig) : undefined;
 	const k = joint?.index ?? (target?.link ? 2 : target?.index + 2);
 	const angle = joint && joint.type !== "prismatic";
 	const scale = angle ? deg : 1,
@@ -135,11 +140,7 @@ export function Inspector({
 	);
 	function adjust(value: number, finish = true) {
 		if (joint)
-			update(
-				target,
-				[{ index: k, value: value / scale, min: joint.min, max: joint.max }],
-				finish,
-			);
+			update(target, [{ index: k, value: value / scale, ...bounds }], finish);
 	}
 	return (
 		<aside
@@ -251,8 +252,16 @@ export function Inspector({
 							<input
 								aria-label={t("Joint position")}
 								type="range"
-								min={Number.isFinite(joint.min) ? joint.min * scale : -360}
-								max={Number.isFinite(joint.max) ? joint.max * scale : 360}
+								min={
+									bounds && Number.isFinite(bounds.min)
+										? bounds.min * scale
+										: -360
+								}
+								max={
+									bounds && Number.isFinite(bounds.max)
+										? bounds.max * scale
+										: 360
+								}
 								step="any"
 								value={row[k] * scale}
 								onChange={(e) => adjust(+e.target.value, false)}

@@ -449,6 +449,7 @@ export function useStudio({
 				p.start,
 				p.end,
 				job.signal,
+				limits,
 			);
 			if (!job.signal.aborted) {
 				commit(result.clip);

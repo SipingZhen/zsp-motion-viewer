@@ -544,3 +544,40 @@ it("counts the union of toe and foot labels once for each foot", async () => {
 	expect(report.feet[0].stance).toBeCloseTo(0.25);
 	expect(report.feet[1].stance).toBeCloseTo(0.25);
 });
+
+it("moves a single contact channel to the other foot when mirroring", async () => {
+	const r = rig("revolute", true),
+		c = motion(r);
+	c.contacts = { names: ["left_foot"], values: [[1], [0], [1]] };
+	const m = mirror(c, r);
+	expect(m.contacts).toEqual({ ...c.contacts, names: ["right_foot"] });
+	const { feet } = await scan(m, r, undefined, thresholds, signal());
+	expect(feet.filter((f) => f.recorded).map((f) => f.name)).toEqual([
+		"right_foot",
+	]);
+	expect(mirror(m, r).contacts).toEqual(c.contacts);
+});
+
+it("enforces loaded joint limits for IK and foot locking, even on early exit", async () => {
+	const limits = {
+		source: "check.py",
+		joints: new Map([["left_joint", { min: -0.1, max: 0.1 }]]),
+	};
+	const r = rig(),
+		point = [new T.Vector3(1, 0, 0)],
+		goal = [new T.Vector3(0, 1, 0)];
+	expect(
+		solve(r, r.rest, r.links[0], point, goal, 20, limits).row[7],
+	).toBeCloseTo(0.1);
+	const out = [...r.rest];
+	out[7] = 1;
+	expect(solve(r, out, r.links[0], point, goal, 0, limits).row[7]).toBeCloseTo(
+		0.1,
+	);
+	const s = rig("prismatic"),
+		c = motion(s);
+	const locked = await lockFoot(s, c, s.links[0], 1, 1, 2, signal(), limits);
+	expect(locked.clip.rows[2][7]).toBeCloseTo(-0.1);
+	expect(locked.peak).toBeCloseTo(0.05);
+	expect(c.rows[2][7]).toBe(0);
+});

@@ -297,6 +297,28 @@ try {
 		await restore(await save());
 		assert.equal(await p.locator("footer .name strong").textContent(), name);
 	}
+	// A parked robot keeps its limits even when a different rig is active at save time.
+	await title("New session").click();
+	await btn("Clear session").click();
+	await p.getByTestId("try-g1").waitFor();
+	await load("docs/examples/ball.json");
+	await frame.waitFor();
+	await load({
+		name: "check.py",
+		mimeType: "text/plain",
+		buffer: Buffer.from('joint_pos_limits = {"left_knee_joint": [0.0, 0.1]}\n'),
+	});
+	await btn("Robot").click();
+	const limits = p.locator(".limit-bar").filter({ hasText: "check.py" });
+	await limits.waitFor();
+	const parked = p.locator(".parked").filter({ hasText: "Unitree G1" });
+	await load("docs/viewer-audit/cases/standard.json");
+	await parked.waitFor();
+	await tools();
+	await restore(await save());
+	await parked.click();
+	await btn("Robot").click();
+	await limits.waitFor();
 	assert.deepEqual(errors, []);
 	console.log("Motion tools passed");
 } finally {

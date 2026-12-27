@@ -170,6 +170,24 @@ it("uses a short continuous arc without wrapping bounded joints or explicit mult
 	expect(run(-179)).toEqual([179, 180, 181, 180, 179]);
 	expect(run(-179, false)).toEqual([179, 0, -179, 0, 179]);
 	expect(run(539)).toEqual([179, 359, 539, 359, 179]);
+	const bounded = edit(
+		c,
+		2,
+		[
+			{
+				index: 0,
+				value: -179 * rad,
+				continuous: true,
+				periodic: true,
+				min: -179 * rad,
+				max: 179 * rad,
+			},
+		],
+		defaultBlend,
+	);
+	expect(bounded.rows.map((r) => Math.round(r[0] / rad))).toEqual([
+		179, 0, -179, 0, 179,
+	]);
 });
 
 it("retains both BVH histories and reprojects new skeleton edits without losing skin offsets", async () => {

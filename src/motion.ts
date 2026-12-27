@@ -117,6 +117,7 @@ function unitQuatScore(rows: number[][], start: number) {
 
 export function inspect(d: Fields, robot: Robot) {
 	const keys = Object.keys(d).filter((k) => {
+		if (k === "__jointStarts") return false;
 		// Scalar counts such as "dof" are metadata, not arrays of samples.
 		if (["dof", "frames"].includes(k) && typeof d[k] === "number") return false;
 		if (
@@ -340,13 +341,18 @@ export function convert(
 		if (p[0].length > 96) throw Error("At most 32 objects per field");
 		if (p[0].length % 3)
 			throw Error("Object position must have 3 coordinates per object");
+		const objectOrder = d[`${q}_order`] ?? d.object_quat_order;
 		const order = q.endsWith("_rot_aa")
 			? "rotvec"
 			: q.endsWith("_quat_w")
 				? "wxyz"
-				: o.order === "rpy" || o.order === "rotvec"
-					? String(d.quat_order ?? "xyzw").toLowerCase()
-					: o.order;
+				: objectOrder
+					? String(objectOrder).toLowerCase()
+					: o.order === "rpy" || o.order === "rotvec"
+						? String(d.quat_order ?? "xyzw").toLowerCase()
+						: o.order;
+		if (!["xyzw", "wxyz", "rotvec"].includes(order))
+			throw Error("Invalid object quaternion order");
 		const stride = order === "rotvec" ? 3 : 4;
 		if (r.length && r[0].length !== (p[0].length / 3) * stride)
 			throw Error(`${q} requires ${stride} rotation components per object`);
@@ -445,6 +451,10 @@ export function convert(
 		}
 		return out;
 	}
+	const firstSample =
+		o.joint === "joint_pos" && Array.isArray(d.__jointStarts)
+			? d.__jointStarts
+			: undefined;
 	const quatFirst = o.packed && o.packedOrder === "quat-pos";
 	const rows = times.map((_, i) => {
 		const a = joint[i];
@@ -455,7 +465,7 @@ export function convert(
 		);
 		robot.joints.forEach((j, k) => {
 			row.push(
-				a && map[k] >= 0
+				a && map[k] >= 0 && i >= (firstSample?.[map[k]] ?? 0)
 					? a[map[k] + (o.packed ? 7 : 0)] *
 							(j.type === "prismatic"
 								? o.scale

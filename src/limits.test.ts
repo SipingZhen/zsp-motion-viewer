@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { effectiveJointLimits, parsePythonLimits } from "./limits";
+import { effectiveJointLimits, jointBounds, parsePythonLimits, validateBounds } from "./limits";
 import type { Robot } from "./robot";
 
 const joints = [
@@ -124,4 +124,16 @@ G1 = ArticulationCfg(
 
 it("ignores unrelated Python scripts without limit definitions", () => {
 	expect(parsePythonLimits("train.py", "print('hello')\nx = 1 + 2\n", joints)).toBeUndefined();
+});
+
+it("intersects overrides with hard stops and rejects incompatible ranges", () => {
+	const bot = { joints: [{ joint: "knee", min: 0, max: 2 }] } as Robot;
+	const config = {
+		source: "limits.py",
+		joints: new Map([["knee", { min: -1, max: 0.8 }]]),
+	};
+	expect(jointBounds(bot, bot.joints[0], config)).toEqual({ min: 0, max: 0.8 });
+	expect(effectiveJointLimits(bot, "knee", config)).toMatchObject({ min: 0, max: 0.8 });
+	config.joints.set("knee", { min: 3, max: 4 });
+	expect(() => validateBounds(bot, config)).toThrow(/knee/);
 });

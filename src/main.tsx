@@ -95,7 +95,12 @@ import {
 	type Library,
 } from "./motion/library";
 import { PlainExports, viewerUnits } from "./motion/units";
-import { parsePythonLimits, type RobotLimitConfig } from "./limits";
+import {
+	jointBounds,
+	validateBounds,
+	parsePythonLimits,
+	type RobotLimitConfig,
+} from "./limits";
 import { loadHeightfieldNpy, loadSdf } from "./terrain";
 import {
 	buildSmplHuman,
@@ -258,6 +263,7 @@ function App() {
 		[compare, original] = useState(false),
 		[revision, refresh] = useState(0),
 		[limitConfig, setLimitConfig] = useState<RobotLimitConfig>(),
+		[alternateLimits, setAlternateLimits] = useState<RobotLimitConfig>(),
 		[rightWidth, setRightWidth] = useState<number>();
 	const file = useRef<HTMLInputElement>(null),
 		folder = useRef<HTMLInputElement>(null),
@@ -308,6 +314,7 @@ function App() {
 		[flags, current],
 	);
 	const stage: Stage = {
+		limits: limitConfig,
 		curves: curveState,
 		items,
 		robot,
@@ -523,6 +530,8 @@ function App() {
 		const groups = new Map(libraries);
 		if (robot) {
 			const activeGroup = {
+				limits: limitConfig,
+				alternateLimits,
 				robot,
 				skeleton,
 				takes,
@@ -549,9 +558,10 @@ function App() {
 		);
 		setLibraries(shelf);
 		setSkeleton(group.skeleton);
+		setLimitConfig(group.limits);
+		setAlternateLimits(group.alternateLimits);
 		if (robot !== group.robot) {
 			setRobot(group.robot);
-			setLimitConfig(undefined);
 			setSavedProbes([]);
 			expand(false);
 			setMode("Orbit");
@@ -597,6 +607,7 @@ function App() {
 			if (nextMode === "skin") skin = await createDefaultHuman(signal);
 			signal.throwIfAborted();
 			const target = skin ?? source;
+			validateBounds(target, alternateLimits);
 			const converted: Take[] = [];
 			for (const t of takes) {
 				converted.push(await bvhView(t, source, skin, signal));
@@ -613,6 +624,8 @@ function App() {
 				sessionGroups(),
 				{
 					robot: target,
+					limits: alternateLimits,
+					alternateLimits: limitConfig,
 					skeleton: skin ? source : undefined,
 					takes: converted,
 					index,
@@ -639,6 +652,7 @@ function App() {
 		setSkeleton(undefined);
 		setRobot(undefined);
 		setLimitConfig(undefined);
+		setAlternateLimits(undefined);
 		setSavedProbes([]);
 		warn([]);
 		message("");
@@ -1092,6 +1106,7 @@ function App() {
 							softJointPosLimitFactor: softFactor,
 							joints: merged,
 						};
+						validateBounds(bot, applied);
 						setLimitConfig(applied);
 						if (!failed.length) {
 							const detail = [
@@ -1344,7 +1359,6 @@ function App() {
 			setFolders(saved.folders);
 			setExtras(saved.extras);
 			openGroup(saved.groups, group, group.index > 0, true);
-			setLimitConfig(saved.limits);
 			setFlags(saved.flags);
 			setMode(saved.mode);
 			setBlend(saved.blend);
@@ -2142,8 +2156,7 @@ function App() {
 									const ops = robot.joints.map((j) => ({
 										index: j.index,
 										value: robot.rest[j.index],
-										min: j.min,
-										max: j.max,
+										...jointBounds(robot, j, limitConfig),
 									}));
 									const next = edit(active.clip, p.frame, ops, blend);
 									if (

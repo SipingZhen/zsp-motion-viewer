@@ -1,3 +1,4 @@
+import { jointBounds, type RobotLimitConfig } from "../limits";
 import { editedContacts } from "../motion/editor";
 import { Vector3 } from "three";
 import { pose, type Robot, type Link } from "../robot";
@@ -24,9 +25,18 @@ export function solve(
 	local: Vector3[],
 	targets: Vector3[],
 	iterations = 20,
+	limits?: RobotLimitConfig,
 ) {
 	const out = row.slice(),
-		chain = chainFor(robot, link);
+		chain = chainFor(robot, link).map((j) => ({
+			j,
+			...jointBounds(robot, j, limits),
+		}));
+	// Project the initial pose before early convergence and residual checks.
+	for (const { j, min, max } of chain) {
+		if (min > max) throw Error(`Incompatible limits for ${j.joint}`);
+		out[j.index] = Math.max(min, Math.min(max, out[j.index]));
+	}
 	const origin = new Vector3(),
 		axis = new Vector3(),
 		u = new Vector3(),
@@ -43,7 +53,7 @@ export function solve(
 		});
 		error = Math.sqrt(cost / points.length);
 		if (error < 0.0005 || pass === iterations) break;
-		for (const j of chain) {
+		for (const { j, min, max } of chain) {
 			axis.copy(j.axis).transformDirection(j.node.matrixWorld);
 			origin.setFromMatrixPosition(j.node.matrixWorld);
 			const linear = j.type === "prismatic";
@@ -66,8 +76,8 @@ export function solve(
 			const start = out[j.index];
 			const amount =
 				Math.min(
-					j.max,
-					Math.max(j.min, start + Math.max(-0.35, Math.min(0.35, step))),
+					max,
+					Math.max(min, start + Math.max(-0.35, Math.min(0.35, step))),
 				) - start;
 			if (Math.abs(amount) < 1e-9) continue;
 			out[j.index] += amount;
@@ -88,6 +98,7 @@ export async function lockFoot(
 	start: number,
 	end: number,
 	signal: AbortSignal,
+	limits?: RobotLimitConfig,
 ) {
 	const local = [
 		new Vector3(),
@@ -110,7 +121,7 @@ export async function lockFoot(
 			begin = performance.now();
 		try {
 			do {
-				const result = solve(robot, rows[i], foot, local, targets, 30);
+				const result = solve(robot, rows[i], foot, local, targets, 30, limits);
 				peak = Math.max(peak, result.error);
 				rows[i++] = result.row;
 			} while (i <= end && performance.now() - begin < 14);

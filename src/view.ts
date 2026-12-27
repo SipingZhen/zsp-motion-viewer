@@ -1,3 +1,4 @@
+import { jointBounds, type RobotLimitConfig } from "./limits";
 import { ghost } from "./studio/ghost";
 import { chainFor, solve } from "./studio/ik";
 import { preservePose } from "./studio/quality";
@@ -62,6 +63,7 @@ export function links(robot: Robot): Item[] {
 	}));
 }
 export type Stage = {
+	limits?: RobotLimitConfig;
 	robot?: Robot;
 	items: Item[];
 	selected?: Item;
@@ -614,14 +616,21 @@ export function viewer(
 							ray.ray.intersectPlane(plane, new T.Vector3()) ?? hit.point;
 						const restore = preservePose(robot);
 						try {
-							const { row } = solve(robot, initial, effector, [local], [point]);
+							const { row } = solve(
+								robot,
+								initial,
+								effector,
+								[local],
+								[point],
+								20,
+								s.limits,
+							);
 							actions.drag(
 								item,
 								chain.map((j) => ({
 									index: j.index,
 									value: row[j.index],
-									min: j.min,
-									max: j.max,
+									...jointBounds(robot, j, s.limits),
 									continuous: j.type === "continuous",
 								})),
 								finish,
@@ -697,8 +706,7 @@ export function viewer(
 							{
 								index: joint.index,
 								value: start + dx * gain.x + dy * gain.y,
-								min: joint.min,
-								max: joint.max,
+								...jointBounds(s.robot, joint, s.limits),
 							},
 						],
 						finish,

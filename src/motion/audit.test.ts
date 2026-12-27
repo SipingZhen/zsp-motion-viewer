@@ -5,7 +5,7 @@ import standard from "../../docs/viewer-audit/cases/standard.json?raw";
 import redundant from "../../docs/viewer-audit/cases/redundant-root.json?raw";
 import short from "../../docs/viewer-audit/cases/short.json?raw";
 import one from "../../docs/review-cases/one.bvh?raw";
-import { buildSmplHuman, convertSmplMotion } from "../human";
+import { buildSmplHuman, convertSmplMotion, isSmplHumanData } from "../human";
 import { output, validateClip } from "../motion";
 import { pose, type Robot } from "../robot";
 import { indexFiles } from "../files";
@@ -242,4 +242,77 @@ it("matches interaction objects by name across per-frame JSON records", () => {
 	expect(c.rows[1][0]).toBe(1);
 	expect(c.rows[1][c.tracks[0].index]).toBe(1);
 	expect(c.rows[1][c.tracks[1].index]).toBe(3);
+});
+
+it("keeps packed object quaternion order independent from the root", () => {
+	const base = { root_pos: [[1, 2, 0.9]], root_quat: [[0, 0, 0, 1]] };
+	for (const input of [
+		{ object_pose: [[1, 0, 0, 0, 3, 0, 0]] },
+		{ object_pose: [[1, 0, 0, 0, 1, 0, 0]], object_packed_order: "quat-pos" },
+		{ object_pose: [[3, 0, 0, 1, 0, 0, 0]], object_quat_order: "wxyz" },
+	]) {
+		const c = load(normalizeFields({ ...base, ...input }));
+		expect(c.rows[0].slice(0, 7)).toEqual(load(base).rows[0].slice(0, 7));
+		expect(c.rows[0].slice(-4)).toEqual([0, 0, 0, 1]);
+		expect(c.rows[0].at(-7)).toBe(input.object_packed_order ? 1 : 3);
+	}
+});
+
+it("uses model rest until the first named joint sample then holds the last supplied value", () => {
+	const d = normalizeFields({
+		frames: [
+			{},
+			{ joints: { a: 0.1 } },
+			{ joints: { b: "0.9" } },
+			{ joints: { a: 0.3 } },
+		],
+	});
+	const r = { ...bot, rest: [...bot.rest.slice(0, 7), 0.4, -0.2] };
+	const c = prepare("a.json", d, r, new Map()).clip;
+	expect(c.rows.map((row) => row.slice(7))).toEqual([
+		[0.4, -0.2],
+		[0.1, -0.2],
+		[0.1, 0.9],
+		[0.3, 0.9],
+	]);
+	expect(() =>
+		load(
+			normalizeFields({
+				frames: [{ joints: { a: 1 } }, { joints: { a: null } }],
+			}),
+		),
+	).toThrow();
+});
+
+it("detects SMPL translation aliases and retains them through conversion", () => {
+	const poses = [0, 1].map(() => [Math.PI / 2, ...Array(71).fill(0)]);
+	const xyz = [
+		[1, 2, 0.9],
+		[2, 2, 0.9],
+	];
+	for (const key of ["rootPosition", "base_pos", "root_xyz"]) {
+		const d = normalizeFields({ poses, [key]: xyz });
+		expect(isSmplHumanData(d)).toBe(true);
+		expect(
+			convertSmplMotion("a.json", d, human).rows.map((row) => row.slice(0, 3)),
+		).toEqual(xyz);
+	}
+});
+
+it("flags one jump per bone and ignores compensating rotations near gimbal lock", async () => {
+	const { robot, clip } = parseBvh("one.bvh", one);
+	const c = trim(clip, 0, 1);
+	[
+		[175.47842, -89.776191, 2.78352],
+		[-141.602813, -89.716761, -40.153801],
+	].forEach((angles, i) => {
+		c.rows[i].splice(7, 3, ...angles.map((x) => (x * Math.PI) / 180));
+	});
+	const jumps = async () =>
+		(await scan(c, robot, undefined, thresholds, signal())).events.filter(
+			(e) => e.kind === "jump",
+		);
+	expect(await jumps()).toEqual([]);
+	c.rows[1][7] += Math.PI / 2;
+	expect(await jumps()).toMatchObject([{ name: "Head", frame: 1 }]);
 });
