@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { Clip } from "./motion";
 import { pose, type Robot } from "./robot";
-import { point, type Item, type Mark } from "./view";
+import { point, type Item, type Mark } from "./scene";
 
 export type AxisDir = "+X" | "-X" | "+Y" | "-Y" | "+Z" | "-Z";
 export const axisDirs: AxisDir[] = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];
@@ -48,12 +48,7 @@ export function axisVector(dir: AxisDir) {
 export function probeFrame(probe: Probe) {
 	const origin = point(probe.origin);
 	const localRot = new T.Quaternion().setFromEuler(
-		new T.Euler(
-			probe.rotation[0],
-			probe.rotation[1],
-			probe.rotation[2],
-			"ZYX",
-		),
+		new T.Euler(probe.rotation[0], probe.rotation[1], probe.rotation[2], "ZYX"),
 	);
 	const basis = new T.Quaternion();
 	if (probe.frame === "local" && probe.origin.item) {
@@ -161,9 +156,7 @@ export function sampleProbe(
 
 	const count = Math.min(360, clip.rows.length);
 	const indices = Array.from({ length: count }, (_, i) =>
-		count === 1
-			? 0
-			: Math.round((i * (clip.rows.length - 1)) / (count - 1)),
+		count === 1 ? 0 : Math.round((i * (clip.rows.length - 1)) / (count - 1)),
 	);
 	let hits = 0;
 	try {

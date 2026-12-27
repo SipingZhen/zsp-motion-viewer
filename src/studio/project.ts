@@ -4,10 +4,10 @@ import { type Files, resolve } from "../files";
 import type { CurvePreset } from "../Analysis";
 import { type Clip, validateClip } from "../motion";
 import { type Library, type Take, take, libraryKey } from "../motion/library";
-import { readBvhSkeleton } from "../motion/bvh";
+
 import type { Folders } from "../motion/settings";
 import { type Robot, urdf, g1, mesh, dispose } from "../robot";
-import { type Item, object } from "../view";
+import { type Item, object } from "../scene";
 import { axisDirs, type Probe } from "../probe";
 import { validateBounds, type RobotLimitConfig } from "../limits";
 import type { Blend } from "../motion/editor";
@@ -399,7 +399,10 @@ export async function unpack(
 				throw Error("Invalid project model");
 			const model =
 				g.kind === "bvh" && g.hierarchy
-					? readBvhSkeleton(g.path.replace(/^bvh:\/\//, ""), g.hierarchy)
+					? (await import("../motion/bvh")).readBvhSkeleton(
+							g.path.replace(/^bvh:\/\//, ""),
+							g.hierarchy,
+						)
 					: g.kind === "human"
 						? await createHuman(signal)
 						: g.kind === "g1"

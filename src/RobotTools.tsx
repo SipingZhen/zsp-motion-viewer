@@ -1,3 +1,4 @@
+import { diagnostic } from "./diagnostics";
 import { jointBounds } from "./limits";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -12,7 +13,8 @@ import {
 import { Box3, Vector3, Mesh } from "three";
 import { type Robot, mesh, dispose } from "./robot";
 import { meshPattern } from "./files";
-import { viewer, object, type Item, type Stage } from "./view";
+import type { viewer } from "./view";
+import { object, type Item, type Stage } from "./scene";
 import { still } from "./motion";
 import type { Change } from "./motion/editor";
 import { centerOfMass } from "./inertia";
@@ -124,7 +126,8 @@ export function Display({
 									{stage.flags.includes("Centers") && (
 										<>
 											<p>
-												<span>{t("● Link")}</span>　<b>{t("● Combined XYZ · m")}</b>
+												<span>{t("● Link")}</span>　
+												<b>{t("● Combined XYZ · m")}</b>
 											</p>
 											<code>
 												{com
@@ -186,7 +189,7 @@ export function MeshPreview({
 	source: Source;
 	close: () => void;
 }) {
-	const { t } = useLang();
+	const { t, lang } = useLang();
 	const el = useRef<HTMLDivElement>(null);
 	const world = useRef<ReturnType<typeof viewer> | null>(null);
 	const [stats, setStats] = useState<
@@ -197,6 +200,7 @@ export function MeshPreview({
 	useEffect(() => {
 		let alive = true;
 		async function open() {
+			const { viewer } = await import("./view");
 			const geo = await mesh(source.files, source.path);
 			if (!el.current || !alive) {
 				dispose(geo);
@@ -271,7 +275,7 @@ export function MeshPreview({
 						{!stats
 							? t("Loading geometry…")
 							: "error" in stats
-								? stats.error
+								? diagnostic(stats.error, lang)
 								: `${stats.triangles.toLocaleString()} ${t("triangles")}　·　${stats.size} m`}
 					</small>
 					<div className="row">
@@ -290,7 +294,10 @@ export function MeshPreview({
 						>
 							{t("Wireframe")}
 						</button>
-						<button title={t("Fit mesh")} onClick={() => world.current?.focus()}>
+						<button
+							title={t("Fit mesh")}
+							onClick={() => world.current?.focus()}
+						>
 							<Focus />
 						</button>
 					</div>
@@ -332,10 +339,7 @@ export function JointPanel({
 			selected.current?.scrollIntoView({ block: "nearest" });
 	}, [s.selected]);
 	return (
-		<aside
-			className="inspector sliders"
-			style={width ? { width } : undefined}
-		>
+		<aside className="inspector sliders" style={width ? { width } : undefined}>
 			<div className="slider-top">
 				<div className="between">
 					<h3>
@@ -353,7 +357,10 @@ export function JointPanel({
 							onChange={(e) => search(e.target.value)}
 						/>
 					</label>
-					<button title={t("Toggle joint units")} onClick={() => unit(!degrees)}>
+					<button
+						title={t("Toggle joint units")}
+						onClick={() => unit(!degrees)}
+					>
 						{degrees ? "deg" : "rad"}
 					</button>
 					<button title={t("Reset joint positions")} onClick={reset}>

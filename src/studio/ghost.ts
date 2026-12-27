@@ -17,11 +17,15 @@ export function withoutOwners<TValue>(root: T.Object3D, fn: () => TValue) {
 		for (const [obj, owner] of owners) obj.userData.owner = owner;
 	}
 }
-export function ghost(robot: Robot) {
+export function ghost(
+	robot: Robot,
+	settings?: import("../Ghosts").GhostSettings,
+	offset = 0,
+) {
 	const material = new T.MeshBasicMaterial({
-		color: 0x6dbafa,
+		color: offset < 0 ? 0x31dbed : offset > 0 ? 0xff9c45 : 0x6dbafa,
 		transparent: true,
-		opacity: 0.32,
+		opacity: 0.32 / Math.sqrt(Math.abs(offset) || 1),
 		depthWrite: false,
 		side: T.FrontSide,
 	});
@@ -32,7 +36,24 @@ export function ghost(robot: Robot) {
 	let index = 0;
 	robot.root.traverse((o) => map.set(o, nodes[index++]));
 	const visuals = new Set<T.Object3D>();
-	for (const link of robot.links) link.visual.traverse((o) => visuals.add(o));
+	const selected = robot.links.find((l) => l.name === settings?.link);
+	const marker = new T.SphereGeometry(0.025, 10, 8);
+	for (const link of robot.links) {
+		if (
+			selected &&
+			link !== selected &&
+			!(settings?.branch && selected.node.getObjectById(link.node.id))
+		)
+			continue;
+		let rigid = false;
+		link.visual.traverse((o) => {
+			if (selected && o instanceof T.SkinnedMesh) return;
+			if (o instanceof T.Mesh) rigid = true;
+			visuals.add(o);
+		});
+		if (selected && !rigid)
+			map.get(link.node)?.add(new T.Mesh(marker, material));
+	}
 	for (const [source, obj] of map) {
 		if (obj instanceof T.Mesh) {
 			obj.visible = visuals.has(source);
@@ -59,6 +80,7 @@ export function ghost(robot: Robot) {
 			root.traverse((o) => {
 				if (o instanceof T.SkinnedMesh) o.skeleton.dispose();
 			});
+			marker.dispose();
 			material.dispose();
 		},
 	};

@@ -1,3 +1,5 @@
+import { summary, rateLabel } from "./motion/summary";
+import { useMemo } from "react";
 import { useState } from "react";
 import { File, Folder, RotateCcw } from "lucide-react";
 import {
@@ -63,6 +65,7 @@ export function MotionSettings({ input, fps, folders, update, map }: Props) {
 			</label>
 		);
 	}
+	const report = useMemo(() => summary(input, lang === "zh"), [input, lang]);
 	const displayed = +fps.toFixed(4);
 	return (
 		<section className="motion-settings">
@@ -79,6 +82,20 @@ export function MotionSettings({ input, fps, folders, update, map }: Props) {
 					<RotateCcw /> {t("Reset")}
 				</button>
 			</div>
+			<details className="parse-summary">
+				<summary className={report.notes.length ? "review" : ""}>
+					{report.notes.length
+						? lang === "zh"
+							? "⚠ 请确认解析设置"
+							: "⚠ Verify import settings"
+						: lang === "zh"
+							? "解析摘要"
+							: "Import summary"}
+				</summary>
+				{[...report.notes, ...report.info].map((line) => (
+					<small key={line}>{line}</small>
+				))}
+			</details>
 			<div className="row scope">
 				<button
 					aria-pressed={file}
@@ -122,7 +139,7 @@ export function MotionSettings({ input, fps, folders, update, map }: Props) {
 				FPS
 				<input
 					key={JSON.stringify([scope, values.fps, displayed])}
-					aria-label="Motion FPS"
+					aria-label={t("Motion FPS")}
 					type="number"
 					min="0"
 					max="10000"
@@ -156,7 +173,7 @@ export function MotionSettings({ input, fps, folders, update, map }: Props) {
 			{error && <small className="warning">{error}</small>}
 			<small data-testid="rate-source">
 				{!file && `${t("Current file")} · `}
-				{displayed} FPS · {input.rateSource}
+				{displayed} FPS · {rateLabel(input.rateSource, lang === "zh")}
 			</small>
 			{!file && (
 				<small>

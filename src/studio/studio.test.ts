@@ -581,3 +581,105 @@ it("enforces loaded joint limits for IK and foot locking, even on early exit", a
 	expect(locked.peak).toBeCloseTo(0.05);
 	expect(c.rows[2][7]).toBe(0);
 });
+
+it("uses relative sole motion on translating platforms, stairs and slopes", async () => {
+	const robot = rig(),
+		c = motion(robot);
+	const platform = object(
+		"platform",
+		new T.Mesh(new T.BoxGeometry(2, 2, 0.2)),
+		8,
+	);
+	for (const row of c.rows) {
+		row[2] = 0.35;
+		row.push(row[0], 0, 0.2, 0, 0, 0, 1);
+	}
+	const check = () =>
+		scan(c, robot, undefined, thresholds, signal(), undefined, [platform]);
+	const planted = await check();
+	expect(planted.feet[0].onSurface).toBe(3);
+	expect(planted.feet[0].slipSpeed[1]).toBeCloseTo(0);
+	expect(planted.feet[0].slipSeconds).toBe(0);
+	for (const row of c.rows) row[8] = 0;
+	expect((await check()).feet[0].slipSeconds).toBeCloseTo(0.25);
+	const rotation = new T.Quaternion().setFromAxisAngle(
+		new T.Vector3(0, 1, 0),
+		0.2,
+	);
+	for (const row of c.rows) {
+		new T.Vector3(row[0], 0, 0.15)
+			.applyQuaternion(rotation)
+			.add(new T.Vector3(0, 0, 0.2))
+			.toArray(row);
+		rotation.toArray(row, 3);
+		rotation.toArray(row, 11);
+	}
+	const slope = await check();
+	expect(slope.feet[0].onSurface).toBe(3);
+	expect(slope.feet[0].slipSpeed[1]).toBeCloseTo(1);
+	expect(slope.events.find((e) => e.kind === "slide")?.slip?.drift).toBeCloseTo(
+		0.25,
+	);
+	const steps = [0, 1].map((i) => {
+		const step = object(String(i), new T.Mesh(new T.BoxGeometry(0.2, 1, 0.1)));
+		step.body.position.set(i * 0.25, 0, 0.1 + i * 0.1);
+		return step;
+	});
+	const climb = motion(robot, [0, 0.25]);
+	climb.rows[0][2] = 0.2;
+	climb.rows[1][2] = 0.3;
+	const stairs = await scan(
+		climb,
+		robot,
+		undefined,
+		thresholds,
+		signal(),
+		undefined,
+		steps,
+	);
+	expect(stairs.feet[0].onSurface).toBe(2);
+	expect(stairs.feet[0].slipSeconds).toBe(0);
+});
+
+it("keeps recorded stance with an unrelated object and flags an unverified surface", async () => {
+	const robot = rig(),
+		c = motion(robot);
+	for (const row of c.rows) row[2] = 1;
+	c.contacts = { names: ["left_foot"], values: [[1], [1], [1]] };
+	const box = object("box", primitive());
+	box.body.position.x = 5;
+	const result = await scan(
+		c,
+		robot,
+		undefined,
+		thresholds,
+		signal(),
+		undefined,
+		[box],
+	);
+	expect(result.feet[0].uncertain).toBe(3);
+	expect(result.feet[0].slipSeconds).toBeCloseTo(0.25);
+});
+
+it("measures motion across mesh seams in the common support frame", async () => {
+	const robot = rig(),
+		c = motion(robot, [0, 0.25]);
+	const surface = new T.Group();
+	for (const x of [0, 0.25]) {
+		const tile = new T.Mesh(new T.BoxGeometry(0.25, 1, 0.1));
+		tile.position.set(x, 0, 0.15);
+		surface.add(tile);
+	}
+	for (const row of c.rows) row[2] = 0.25;
+	const result = await scan(
+		c,
+		robot,
+		undefined,
+		thresholds,
+		signal(),
+		undefined,
+		[object("tiles", surface)],
+	);
+	expect(result.feet[0].onSurface).toBe(2);
+	expect(result.feet[0].slipSpeed[1]).toBeCloseTo(1);
+});

@@ -1,3 +1,4 @@
+import { diagnostic } from "./diagnostics";
 import { useMemo, useState } from "react";
 import { mapping, type Options } from "./motion";
 import type { Fields } from "./motion/adapters";
@@ -12,7 +13,7 @@ export type Request = {
 	done: (manual?: { options: Options; map: number[] }) => void;
 };
 export function Mapping({ request }: { request: Request }) {
-	const { t } = useLang();
+	const { t, lang } = useLang();
 	const { name, d, robot, done } = request;
 	const [opt, set] = useState(request.options),
 		[error, fail] = useState("");
@@ -194,7 +195,7 @@ export function Mapping({ request }: { request: Request }) {
 					"Check the units and order before loading. Unnamed columns use robot tree order only when counts match. Unmapped joints stay at rest.",
 				)}
 			</small>
-			{error && <p className="warning">{error}</p>}
+			{error && <p className="warning">{diagnostic(error, lang)}</p>}
 			<div className="actions">
 				<button onClick={() => done()}>{t("Cancel")}</button>
 				<button

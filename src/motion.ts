@@ -133,7 +133,23 @@ export function inspect(d: Fields, robot: Robot) {
 	const fps = recordedRate(d)?.fps ?? 60;
 	const pos = pick(...seriesKeys.pos);
 	const rot = pick(...seriesKeys.rot);
-	const joint = pick(...seriesKeys.joint);
+	// An observation tensor or actions may coexist with the actual joint series.
+	// Prefer the field matching the declared joint list and root frame count.
+	const names = d.joint_names ?? d.dof_names ?? d.jointNames;
+	const width = Array.isArray(names) ? names.length : robot.joints.length;
+	const root = d[pos] ?? d[rot];
+	const joint =
+		seriesKeys.joint.find((k) => {
+			const rows = d[k];
+			if (
+				!keys.includes(k) ||
+				!Array.isArray(rows) ||
+				(Array.isArray(root) && rows.length !== root.length)
+			)
+				return false;
+			const n = Array.isArray(rows[0]) ? rows[0].length : 1;
+			return n === width || (!pos && n === width + 7);
+		}) ?? pick(...seriesKeys.joint);
 	const time = pick(...seriesKeys.time);
 	const obj = pick(...seriesKeys.obj);
 	const objRot = pick(...seriesKeys.objRot);
@@ -315,15 +331,20 @@ export function convert(
 			new Set(used).size !== used.length ||
 			used.some((i) => i >= packedJointCols))
 	)
-		throw Error("Map one or more unique joint columns.");
+		throw Error(
+			`Map one or more unique joint columns. · ${o.joint} · ${packedJointCols} / ${robot.joints.length}`,
+		);
 	const times = Array.from({ length: n }, (_, i) =>
 		time.length ? time[i]?.[0] - time[0][0] : i / o.fps,
 	);
-	if (
-		times.some((x, i) => !Number.isFinite(x) || (i && x <= times[i - 1])) ||
-		(time.length && time.length !== n)
-	)
-		throw Error("Time must increase strictly in seconds, one value per frame.");
+	const bad = times.findIndex(
+		(x, i) => !Number.isFinite(x) || (i > 0 && x <= times[i - 1]),
+	);
+	if (bad >= 0 || (time.length && time.length !== n)) {
+		throw Error(
+			`Time must increase strictly in seconds, one value per frame. · ${o.time} · #${bad >= 0 ? bad : n} · ${time.length} / ${n}`,
+		);
+	}
 	const fps =
 		time.length && n > 1 && String(d.viewer_format) !== "zsp-motion-v1"
 			? (n - 1) / times[n - 1]
@@ -605,7 +626,12 @@ export function validateClip(clip: Clip, robot: ExportModel) {
 		}
 }
 
-export function output(clip: Clip, robot: ExportModel, ext: string) {
+export function output(
+	clip: Clip,
+	robot: ExportModel,
+	ext: string,
+	upAxis = "Z",
+) {
 	validateClip(clip, robot);
 	const { rows, tracks, times, fps } = clip;
 	const names = robot.joints.map((j) => j.joint);
@@ -661,6 +687,7 @@ export function output(clip: Clip, robot: ExportModel, ext: string) {
 	}
 	const metadata: Record<string, string> = {
 		...viewerUnits,
+		up_axis: upAxis,
 		viewer_format: "zsp-motion-v1",
 	};
 	if (robot.bvhHierarchy) metadata.bvh_hierarchy = robot.bvhHierarchy;

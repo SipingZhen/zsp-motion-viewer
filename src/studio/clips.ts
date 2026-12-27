@@ -1,48 +1,13 @@
 import { Quaternion, Vector3 } from "three";
 import type { Clip } from "../motion";
-import { locate } from "../motion/editor";
+
 import type { Robot } from "../robot";
 import { delta, duration, preservePose } from "./quality";
-import { bvhReflection, readRotation, writeRotation } from "./rotation";
+import { bvhReflection } from "./rotation";
 import { pose } from "../robot";
 
-export function interpolate(
-	a: number[],
-	b: number[],
-	t: number,
-	clip: Clip,
-	robot: Robot,
-) {
-	const out = a.map((v, k) => v + (b[k] - v) * t);
-	for (const offset of [3, ...clip.tracks.map((track) => track.index + 3)])
-		new Quaternion()
-			.fromArray(a, offset)
-			.slerp(new Quaternion().fromArray(b, offset), t)
-			.normalize()
-			.toArray(out, offset);
-	for (const j of robot.joints)
-		if (j.eulerAxis === "z")
-			writeRotation(
-				out,
-				j.index,
-				readRotation(a, j.index).slerp(readRotation(b, j.index), t),
-			);
-		else if (j.type === "continuous")
-			out[j.index] = a[j.index] + delta(a[j.index], b[j.index], true) * t;
-	return out;
-}
-export function sample(c: Clip, time: number, robot: Robot) {
-	const i = locate(c.times, time),
-		next = c.times[i + 1];
-	if (time <= c.times[i] || next === undefined) return c.rows[i];
-	return interpolate(
-		c.rows[i],
-		c.rows[i + 1],
-		(time - c.times[i]) / (next - c.times[i]),
-		c,
-		robot,
-	);
-}
+import { interpolate, sample } from "../motion/resample";
+export { interpolate, sample };
 export function referenceRow(
 	a: Clip,
 	b: Clip,

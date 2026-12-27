@@ -1,6 +1,10 @@
 export type Lang = "zh" | "en";
 
 const zhDict = {
+	"Motion FPS": "动作帧率",
+	"File override": "文件设置",
+	"Rate folder": "文件夹设置",
+	"Rate file": "文件",
 	// Brand & Header
 	"New": "新建",
 	"New session": "新建会话",
@@ -342,6 +346,8 @@ const zhDict = {
 } as const;
 
 const enOverrides: Partial<Record<keyof typeof zhDict, string>> = {
+	"Rate folder": "Folder",
+	"Rate file": "File",
 	"FollowBtn": "Follow",
 	"AxisLabel": "Axis",
 	"NewAxisOption": "+ New axis",

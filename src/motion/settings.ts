@@ -145,6 +145,7 @@ export function prepare(
 			data = {
 				...data,
 				motion,
+				__derived: index ? ["motion"] : ["motion", "time"],
 				...(index ? {} : { time: raw.map((r) => r[0]) }),
 			};
 		}

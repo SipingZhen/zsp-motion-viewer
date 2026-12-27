@@ -1,3 +1,6 @@
+import { diagnostic } from "./diagnostics";
+import { ResizeHandle } from "./ResizeHandle";
+import { Ghosts, initialGhosts } from "./Ghosts";
 import {
 	useId,
 	useEffect,
@@ -45,7 +48,6 @@ import {
 import { dropped, indexFiles, type Files, meshPattern } from "./files";
 import { dispose, g1, mesh, urdf, type Robot } from "./robot";
 import {
-	viewer,
 	links,
 	object,
 	primitive,
@@ -54,7 +56,8 @@ import {
 	type MeasureMode,
 	type Stage,
 	apply,
-} from "./view";
+} from "./scene";
+import type { viewer } from "./view";
 import type { Probe } from "./probe";
 import { type Clip, still, output, validateClip } from "./motion";
 import { demoClips } from "./demo";
@@ -70,7 +73,7 @@ import {
 	type Preferences,
 	type MotionInput,
 } from "./motion/settings";
-import { AmbiguousJoint, InvalidSeries } from "./motion/fields";
+import { InvalidSeries } from "./motion/fields";
 import { readMotion, runWorker } from "./motion/importer";
 import { type Change, edit, defaultBlend, type Blend } from "./motion/editor";
 import { Timeline, usePlayer } from "./Timeline";
@@ -101,16 +104,6 @@ import {
 	parsePythonLimits,
 	type RobotLimitConfig,
 } from "./limits";
-import { loadHeightfieldNpy, loadSdf } from "./terrain";
-import {
-	buildSmplHuman,
-	convertSmplMotion,
-	isSmplHumanData,
-	loadDefaultSmplNeutral,
-	saveSmplNeutral,
-} from "./human";
-import { isOfficialSmplModelFile } from "./humanMesh";
-import { buildBvhDemoText, readBvh, readBvhSkeleton } from "./motion/bvh";
 import { LangProvider, useLang } from "./i18n";
 import "./style.css";
 import { thresholds } from "./studio/quality";
@@ -224,12 +217,15 @@ function App() {
 		undefined,
 	);
 	async function createDefaultHuman(signal: AbortSignal) {
+		const { loadDefaultSmplNeutral, buildSmplHuman } = await import("./human");
 		const model =
 			smplMeshModel.current ?? (await loadDefaultSmplNeutral(signal));
 		signal.throwIfAborted();
 		smplMeshModel.current = model;
 		return buildSmplHuman(model?.name ?? "SMPL Neutral", model?.data);
 	}
+	const [ghosts, setGhosts] = useState(initialGhosts);
+	const [leftWidth, setLeftWidth] = useState<number>();
 	const [flags, setFlags] = useState(defaults),
 		[wide, expand] = useState(false),
 		[desktopLeft, showLeft] = useState(true),
@@ -293,6 +289,12 @@ function App() {
 	);
 	const empty = items.length === 0;
 	const curves = useRef(new Map<number, CurvePreset>());
+	const proximity = useRef<
+		ReturnType<ReturnType<typeof viewer>["getProximity"]> | undefined
+	>(undefined);
+	const rendered = useRef<{ stage: Stage; revision: number } | undefined>(
+		undefined,
+	);
 	const restoreCamera = useRef<number[] | undefined>(undefined);
 	const restoreSelection = useRef<((items: Item[]) => void) | undefined>(
 		undefined,
@@ -314,6 +316,8 @@ function App() {
 		[flags, current],
 	);
 	const stage: Stage = {
+		ghosts: current && ghosts.count ? ghosts : undefined,
+		frame: p.frame,
 		limits: limitConfig,
 		curves: curveState,
 		items,
@@ -407,6 +411,7 @@ function App() {
 				else o.body.position.setComponent(op.index + 1, op.value);
 			}
 			o.body.updateMatrixWorld();
+			if (finish) setExtras([...extras]);
 			refresh((n) => n + 1);
 			return;
 		}
@@ -562,6 +567,7 @@ function App() {
 		setAlternateLimits(group.alternateLimits);
 		if (robot !== group.robot) {
 			setRobot(group.robot);
+			setGhosts(initialGhosts);
 			setSavedProbes([]);
 			expand(false);
 			setMode("Orbit");
@@ -641,6 +647,7 @@ function App() {
 		}
 	}
 	function reset() {
+		setGhosts(initialGhosts);
 		studio.close();
 		curves.current.clear();
 		view.current?.stopRecording();
@@ -685,10 +692,31 @@ function App() {
 		placeProbe,
 		updateProbe,
 	};
+	const [renderer, ready] = useState<typeof import("./view")>();
+	useEffect(() => {
+		if (renderer) return;
+		let alive = true;
+		const loadRenderer = () =>
+			import("./view")
+				.then((m) => {
+					if (alive) ready(m);
+				})
+				.catch((e) => {
+					if (alive) show(String(e));
+				});
+		// Let the welcome page paint before initializing its decorative 3D grid.
+		const timer = empty ? window.setTimeout(loadRenderer, 600) : undefined;
+		if (!empty) void loadRenderer();
+		return () => {
+			alive = false;
+			clearTimeout(timer);
+		};
+	}, [empty, renderer]);
 	useLayoutEffect(() => {
-		if (!host.current) return;
+		if (!host.current || !renderer) return;
 		try {
-			view.current = viewer(host.current, {
+			rendered.current = undefined;
+			view.current = renderer.viewer(host.current, {
 				select: (x) => callbacks.current.select(x),
 				mark: (m) => callbacks.current.mark(m),
 				drag: (...args) => callbacks.current.drag(...args),
@@ -699,9 +727,26 @@ function App() {
 			show(`WebGL unavailable · ${String(e)}`);
 		}
 		return () => view.current?.dispose();
-	}, []);
+	}, [renderer]);
 	useLayoutEffect(() => {
-		view.current?.update(stage);
+		if (view.current && restoreCamera.current) {
+			view.current.setProximity(proximity.current);
+			proximity.current = undefined;
+		}
+		// Progress updates during scans should not redraw a stationary scene.
+		const last = rendered.current;
+		if (
+			view.current &&
+			(!last ||
+				last.revision !== revision ||
+				restoreCamera.current ||
+				(Object.keys({ ...last.stage, ...stage }) as (keyof Stage)[]).some(
+					(key) => last.stage[key] !== stage[key],
+				))
+		) {
+			view.current.update(stage);
+			rendered.current = { stage, revision };
+		}
 		if (restoreCamera.current && view.current) {
 			view.current.setCamera(restoreCamera.current);
 			restoreCamera.current = undefined;
@@ -878,7 +923,11 @@ function App() {
 			for (const path of sdfs) {
 				loading(`Opening ${path}`);
 				try {
-					const geo = await loadSdf(files, path, usedMeshes);
+					const geo = await (await import("./terrain")).loadSdf(
+						files,
+						path,
+						usedMeshes,
+					);
 					if (token !== job.current) return;
 					objects.push(object(path.split("/").pop() || path, geo, -1));
 				} catch (e) {
@@ -890,7 +939,7 @@ function App() {
 				try {
 					const f = files.get(path);
 					if (!f) continue;
-					const geo = await loadHeightfieldNpy(f);
+					const geo = await (await import("./terrain")).loadHeightfieldNpy(f);
 					if (token !== job.current) return;
 					objects.push(object(path.split("/").pop() || path, geo, -1));
 				} catch (e) {
@@ -927,7 +976,11 @@ function App() {
 				try {
 					const f = files.get(name);
 					if (!f) continue;
-					const parsed = await readBvh(name, f, signal);
+					const parsed = await (await import("./motion/bvh")).readBvh(
+						name,
+						f,
+						signal,
+					);
 					await append(register(parsed.robot), take(parsed.clip));
 				} catch (e) {
 					failed.push({ id: sequence++, name, error: String(e) });
@@ -961,6 +1014,10 @@ function App() {
 						continue;
 					}
 					try {
+						const { buildSmplHuman, convertSmplMotion, isSmplHumanData } =
+							await import("./human");
+						const { isOfficialSmplModelFile } = await import("./humanMesh");
+						signal.throwIfAborted();
 						if (isOfficialSmplModelFile(d)) {
 							const modelName = path.split("/").pop() || "SMPL_NEUTRAL";
 							const bytes = new Uint8Array(await file.arrayBuffer());
@@ -974,7 +1031,10 @@ function App() {
 						const nativeHuman = exported && String(d.viewer_model) === "smpl";
 						if (exported && d.bvh_hierarchy) {
 							const structure = String(d.bvh_hierarchy);
-							const native = readBvhSkeleton(name, structure);
+							const native = (await import("./motion/bvh")).readBvhSkeleton(
+								name,
+								structure,
+							);
 							const group = register(native);
 							const result = prepare(name, d, native, folders);
 							await append(group, take(result.clip));
@@ -1009,13 +1069,7 @@ function App() {
 								);
 						}
 					} catch (e) {
-						let error = String(e);
-						if (lang === "zh") {
-							if (e instanceof InvalidSeries)
-								error = `${e.field} · 第 ${e.frame} 帧，第 ${e.column} 列存在无效数据，共 ${e.count} 处。请修正源文件后重新导入。`;
-							if (e instanceof AmbiguousJoint)
-								error = `关节列名重复或存在歧义 · ${e.label} · 请手动映射列`;
-						}
+						const error = String(e);
 						failed.push({
 							id: sequence++,
 							name,
@@ -1049,8 +1103,10 @@ function App() {
 			if (pendingModel) {
 				const { name, data, bytes } = pendingModel;
 				smplMeshModel.current = { name, data };
-				void saveSmplNeutral(name, bytes);
-				message(`已设为默认 SMPL 无性别模型 · ${name}`);
+				void import("./human").then((m) => m.saveSmplNeutral(name, bytes));
+				message(
+					`${lang === "zh" ? "已设为默认 SMPL 无性别模型" : "Saved as default neutral SMPL model"} · ${name}`,
+				);
 			}
 			if (objects.length) {
 				setExtras((list) => [...list, ...objects]);
@@ -1061,6 +1117,8 @@ function App() {
 			}
 			if (unusedColumns.length) message(unusedColumns[0]);
 			if (failed.length) {
+				if (!bot && !objects.length)
+					errors.push(...failed.map((f) => `${f.name} · ${f.error}`));
 				setIssues((old) => [...old, ...failed]);
 				setTab("Motion");
 				message(
@@ -1367,7 +1425,7 @@ function App() {
 			p.speedTo(saved.speed);
 			p.repeat(saved.loop);
 			studio.setOptions(saved.quality ?? thresholds);
-			view.current?.setProximity(saved.proximity);
+			proximity.current = saved.proximity;
 			restoreCamera.current = saved.camera;
 			restoreSelection.current = (loaded) => {
 				choose(loaded[saved.selected]);
@@ -1407,6 +1465,7 @@ function App() {
 		}
 	}
 	const studio = useStudio({
+		extras,
 		compact,
 		stage,
 		takes,
@@ -1604,6 +1663,11 @@ function App() {
 				</button>
 			</header>
 			<div
+				style={
+					leftWidth && !compact
+						? ({ "--left-width": `${leftWidth}px` } as React.CSSProperties)
+						: undefined
+				}
 				className={
 					current ? "workspace motion-workspace" : "workspace robot-workspace"
 				}
@@ -1631,7 +1695,7 @@ function App() {
 											{robot.name}
 										</h3>
 										<small>
-											{robot.links.length} {lang === "zh" ? "个 Link" : "links"}
+											{robot.links.length} {lang === "zh" ? "个连杆" : "links"}
 											　·　
 											{robot.joints.length} DoF
 										</small>
@@ -1704,6 +1768,11 @@ function App() {
 							<>
 								<section className="between">
 									<h3>{t("Clips")}</h3>
+									{takes.length > 1 && (
+										<button className="secondary" onClick={studio.openBatch}>
+											{lang === "zh" ? "重采样 / 批量" : "Resample / Batch"}
+										</button>
+									)}
 									<button title={t("Add motion")} onClick={open}>
 										<Plus />
 									</button>
@@ -1750,6 +1819,9 @@ function App() {
 										</div>
 									))}
 								</div>
+								{current > 0 && robot && (
+									<Ghosts robot={robot} value={ghosts} change={setGhosts} />
+								)}
 								{!!active.input?.unused.length && (
 									<section className="warning">
 										{active.input.unused.length} {t("unused columns")} ·{" "}
@@ -1791,7 +1863,9 @@ function App() {
 														<X />
 													</button>
 												</div>
-												<small className="warning">{issue.error}</small>
+												<small className="warning">
+													{diagnostic(issue.error, lang)}
+												</small>
 												{issue.data && robot && (
 													<button
 														onClick={() => {
@@ -1811,9 +1885,9 @@ function App() {
 										{clip.rows.length} {t("frames")} · {+clip.fps.toFixed(3)}{" "}
 										FPS
 									</p>
-									<p>Z-up · m · rad · xyzw</p>
-									<small>{clip.source}</small>
-									<h4>Root XYZ · m</h4>
+									<p>{lang === "zh" ? "Z 轴向上" : "Z-up"} · m · rad · XYZW</p>
+									<small>{diagnostic(clip.source, lang)}</small>
+									<h4>{lang === "zh" ? "根位置 XYZ · m" : "Root XYZ · m"}</h4>
 									<code data-testid="root-xyz">
 										{stage.row
 											.slice(0, 3)
@@ -1899,6 +1973,9 @@ function App() {
 						)}
 					</aside>
 				)}
+				{!empty && !wide && (studio.panel || left) && (
+					<ResizeHandle left change={setLeftWidth} />
+				)}
 				<article className={empty ? "empty" : ""}>
 					<div className="canvas" ref={host} />
 					{empty ? (
@@ -1906,7 +1983,8 @@ function App() {
 							open={open}
 							folder={openFolder}
 							demo={() => load(new Map(), true)}
-							demoHuman={() => {
+							demoHuman={async () => {
+								const { buildBvhDemoText } = await import("./motion/bvh");
 								const name = "walk_demo.bvh";
 								void load(
 									new Map([[name, new File([buildBvhDemoText()], name)]]),
@@ -2075,69 +2153,14 @@ function App() {
 					)}
 					{notice && (
 						<button className="notice" onClick={() => message("")}>
-							{notice}
+							{diagnostic(notice, lang)}
 							<X />
 						</button>
 					)}
 				</article>
 				{!empty && !wide && right && !(compact && studio.panel) && (
 					<>
-						<button
-							type="button"
-							className="panel-resize"
-							aria-label="Resize right panel"
-							title="Drag to resize · Double-click to reset"
-							onDoubleClick={() => setRightWidth(undefined)}
-							onKeyDown={(e) => {
-								if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-									e.preventDefault();
-									const base =
-										rightWidth ??
-										(
-											e.currentTarget.nextElementSibling as HTMLElement | null
-										)?.getBoundingClientRect().width ??
-										300;
-									const delta = e.key === "ArrowLeft" ? 24 : -24;
-									setRightWidth(
-										Math.round(
-											Math.max(
-												260,
-												Math.min(window.innerWidth - 260, base + delta),
-											),
-										),
-									);
-								}
-							}}
-							onPointerDown={(e) => {
-								if (e.button !== 0) return;
-								const target = e.currentTarget;
-								const aside = target.nextElementSibling as HTMLElement | null;
-								const startX = e.clientX;
-								const startW =
-									aside?.getBoundingClientRect().width ?? rightWidth ?? 300;
-								target.setPointerCapture(e.pointerId);
-								target.classList.add("resizing");
-								const move = (ev: PointerEvent) => {
-									const maxW = Math.max(360, window.innerWidth - 260);
-									const next = Math.round(
-										Math.max(
-											260,
-											Math.min(maxW, startW + (startX - ev.clientX)),
-										),
-									);
-									setRightWidth(next);
-								};
-								const stop = () => {
-									target.classList.remove("resizing");
-									target.removeEventListener("pointermove", move);
-									target.removeEventListener("pointerup", stop);
-									target.removeEventListener("pointercancel", stop);
-								};
-								target.addEventListener("pointermove", move);
-								target.addEventListener("pointerup", stop);
-								target.addEventListener("pointercancel", stop);
-							}}
-						/>
+						<ResizeHandle change={setRightWidth} />
 						{sliders &&
 						robot &&
 						robot.joints.length > 0 &&
@@ -2147,7 +2170,7 @@ function App() {
 							<JointPanel
 								key={robot.root.uuid}
 								stage={stage}
-								width={rightWidth}
+								width={compact ? undefined : rightWidth}
 								select={select}
 								edit={update}
 								details={() => setSliders(false)}
@@ -2171,7 +2194,7 @@ function App() {
 						) : (
 							<Inspector
 								key={active.id}
-								width={rightWidth}
+								width={compact ? undefined : rightWidth}
 								limitConfig={limitConfig}
 								loadLimits={() => pyFile.current?.click()}
 								clearLimits={
@@ -2268,7 +2291,7 @@ function App() {
 							<>
 								<h3>
 									<LoaderCircle className="spin" />
-									{busy}
+									{diagnostic(busy, lang)}
 								</h3>
 								<button onClick={cancelJob}>{t("Cancel")}</button>
 							</>
@@ -2287,7 +2310,7 @@ function App() {
 									dialog === "New session" ||
 									dialog === "Export copy"
 										? t(dialog)
-										: dialog}
+										: diagnostic(dialog, lang)}
 								</h2>
 								{dialog === "Help" && (
 									<>
@@ -2304,7 +2327,9 @@ function App() {
 									</>
 								)}
 								{dialog === "Import report" &&
-									[...new Set(warnings)].map((w) => <p key={w}>{w}</p>)}
+									[...new Set(warnings)].map((w) => (
+										<p key={w}>{diagnostic(w, lang)}</p>
+									))}
 								{dialog === "New session" && (
 									<>
 										<p>

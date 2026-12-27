@@ -2,8 +2,8 @@ import { validateBounds, type RobotLimitConfig } from "../limits";
 import { Quaternion } from "three";
 import { type Clip, still, validateClip } from "../motion";
 import type { Robot } from "../robot";
-import { object, primitive, type Item } from "../view";
-import { retargetBvhToSmpl } from "./bvh";
+import { object, primitive, type Item } from "../scene";
+
 import { channels, signature, remapper } from "./swap";
 import { reconfigure, type Folders, type MotionInput } from "./settings";
 
@@ -128,6 +128,7 @@ async function project(
 	signal: AbortSignal,
 ) {
 	// Long sequences must yield to the browser so Cancel can run mid-clip.
+	const { retargetBvhToSmpl } = await import("./bvh");
 	const chunk = 256;
 	if (clip.rows.length <= chunk) return retargetBvhToSmpl(skeleton, clip, skin);
 	const rows: number[][] = [];

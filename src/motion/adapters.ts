@@ -222,6 +222,7 @@ export function normalizeFields(raw: unknown): Fields {
 		if (nested.length === 1) d = { ...d, ...(nested[0] as Fields) };
 	}
 
+	const original = new Set(Object.keys(d));
 	// Normalize DeepMimic / AMP capitalized "Frames" key.
 	if (d.FrameDuration !== undefined && d.dt === undefined)
 		d.dt = d.FrameDuration;
@@ -432,6 +433,10 @@ export function normalizeFields(raw: unknown): Fields {
 		}
 
 	unpackPose7(d);
+	const derived = Object.keys(d).filter(
+		(k) => isMotionSeries(k) && !original.has(k),
+	);
+	if (derived.length) d.__derived = derived;
 	return d;
 }
 
@@ -488,9 +493,11 @@ export function csvData(text: string): Fields {
 		};
 	const data: Fields = {};
 	const taken = new Set<number>();
+	const origins: Record<string, string> = {};
 	function extract(key: string, labels: string[]) {
 		const ids = labels.map((x) => first.indexOf(x));
 		if (ids.includes(-1)) return;
+		origins[key] = labels.join(", ");
 		data[key] = rows.map((row) => ids.map((i) => row[i]));
 		for (const i of ids) taken.add(i);
 	}
@@ -498,6 +505,7 @@ export function csvData(text: string): Fields {
 		const k = first.indexOf(t);
 		if (k >= 0) {
 			taken.add(k);
+			origins.time = t;
 			data.time = rows.map((r) => [r[k] / (t.endsWith("_ms") ? 1000 : 1)]);
 		}
 	}
@@ -546,7 +554,9 @@ export function csvData(text: string): Fields {
 				: name;
 		});
 		data.joint_pos = rows.map((r) => ids.map((i) => r[i]));
+		origins.joint_pos = String(data.joint_names);
 	}
+	data.__headers = origins;
 	return data;
 }
 

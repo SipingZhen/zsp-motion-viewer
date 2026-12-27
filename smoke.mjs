@@ -145,24 +145,24 @@ try {
 	assert.equal(await frame.inputValue(), "150");
 	await btn("File").click();
 	await setRate("48");
-	assert.equal(await source.innerText(), "48 FPS · File override");
+	assert.equal(await source.innerText(), `48 FPS · ${text("File override")}`);
 	await title("G1/LAFAN1/walk1_subject1.csv").click();
-	assert.equal(await source.innerText(), "25 FPS · Folder");
+	assert.equal(await source.innerText(), `25 FPS · ${text("Rate folder")}`);
 	await btn("Folder").click();
 	await label("Settings folder").selectOption("G1");
 	await setRate("40");
 	await title("G1/wave_60fps.npy").click();
-	assert.equal(await source.innerText(), "40 FPS · Folder");
+	assert.equal(await source.innerText(), `40 FPS · ${text("Rate folder")}`);
 	await title("G1/walk_forward.npz").click();
-	assert.match(await source.innerText(), /^60 FPS · File/);
+	assert.match(await source.innerText(), new RegExp(`^60 FPS · ${text("Rate file")}`));
 	await title("G1/LAFAN1/dance1_subject1.csv").click();
-	assert.equal(await source.innerText(), "48 FPS · File override");
+	assert.equal(await source.innerText(), `48 FPS · ${text("File override")}`);
 	await setRate("");
-	assert.equal(await source.innerText(), "25 FPS · Folder");
+	assert.equal(await source.innerText(), `25 FPS · ${text("Rate folder")}`);
 	await btn("Folder").click();
 	await title("Reset settings for this scope").click();
 	await btn("File").click();
-	assert.equal(await source.innerText(), "40 FPS · Folder");
+	assert.equal(await source.innerText(), `40 FPS · ${text("Rate folder")}`);
 	await p.getByText(text("Units & orientation")).click();
 	const lengthUnit = label("Length", { exact: true });
 	const baseHeight = (await xyz())[2];
@@ -210,7 +210,7 @@ try {
 	await btn("Map fields…").click();
 	await label("Root position").selectOption("custom");
 	await btn("Add as new clip").click();
-	assert.equal(await source.innerText(), "50 FPS · File · dt");
+	assert.equal(await source.innerText(), `50 FPS · ${text("Rate file")} · dt`);
 	assert.deepEqual(await xyz(), [1, 2, 3]);
 	await title("case.json").click();
 	await btn("Scene").click();
@@ -231,7 +231,7 @@ try {
 	await btn("Clear session").click();
 	await p.locator("input[type=file]").last().setInputFiles("public/g1");
 	await title("left_knee_joint").waitFor();
-	assert.match(await p.locator("body").innerText(), /39 (links|个 Link)/);
+	assert.match(await p.locator("body").innerText(), /39 (links|个连杆)/);
 	if (process.env.NUMPY)
 		for (const ext of ["npz", "npy", "csv"]) await inject("/tmp/g1." + ext);
 	await title("New session").click();
@@ -291,7 +291,7 @@ try {
 		await btn(name).waitFor();
 	await file.setInputFiles("public/g1/G1.urdf");
 	await p.waitForSelector(".modal");
-	assert.match(await p.locator(".modal").innerText(), /Missing mesh/);
+	assert.match(await p.locator(".modal").innerText(), /Missing mesh|缺少网格/);
 	assert.deepEqual(errors, []);
 	console.log("smoke passed");
 } catch (e) {

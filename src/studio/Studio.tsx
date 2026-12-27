@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { diagnostic } from "../diagnostics";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Activity,
 	Layers,
@@ -18,7 +19,7 @@ import {
 import type { Clip } from "../motion";
 import type { Take } from "../motion/library";
 import type { RobotLimitConfig } from "../limits";
-import type { Stage, viewer } from "../view";
+import type { Item, Stage, viewer } from "../view";
 import { LoopBound, type usePlayer } from "../Timeline";
 import { useLang } from "../i18n";
 import {
@@ -33,9 +34,11 @@ import { trim, join, mirror, referenceRow, errors } from "./clips";
 import { lockFoot } from "./ik";
 import "./studio.css";
 
+const Batch = lazy(() => import("./Batch"));
 type Inputs = {
 	compact: boolean;
 	stage: Stage;
+	extras: Item[];
 	takes: Take[];
 	current: number;
 	p: ReturnType<typeof usePlayer>;
@@ -183,6 +186,7 @@ function Markers({
 	);
 }
 export function useStudio({
+	extras,
 	compact,
 	stage,
 	takes,
@@ -211,10 +215,12 @@ export function useStudio({
 	const active = takes[current];
 	const [shown, show] = useState(false),
 		[tab, select] = useState(0);
+	const [expandBatch, showBatch] = useState(false);
 	const [options, setOptions] = useState(thresholds);
+	const [scanErrors, setScanErrors] = useState(new Map<Clip, string>());
 	const [reports, setReports] = useState(new Map<Clip, Report>());
 	const [progress, setProgress] = useState(""),
-		[batch, setBatch] = useState(false);
+		[batch, setBatch] = useState<false | number[]>(false);
 	const [filter, setFilter] = useState<Kind | "">(""),
 		[page, toPage] = useState(0);
 	const [reference, setReference] = useState(-1),
@@ -260,14 +266,20 @@ export function useStudio({
 	const [paused, pauseScan] = useState(false);
 	const latestReports = useRef(reports);
 	latestReports.current = reports;
-	const cache = useRef({ robot, limits, options, revision });
+	const cache = useRef({ robot, limits, options, revision, extras, takes });
 	useEffect(() => {
+		const bindings = new Map(cache.current.takes.map((t) => [t.id, t.objects]));
 		const changed =
+			takes.some(
+				(t) => bindings.has(t.id) && bindings.get(t.id) !== t.objects,
+			) ||
 			cache.current.robot !== robot ||
+			cache.current.extras !== extras ||
 			cache.current.limits !== limits ||
 			cache.current.options !== options;
 		const force = cache.current.revision !== revision;
-		cache.current = { robot, limits, options, revision };
+		cache.current = { robot, limits, options, revision, extras, takes };
+		if (changed || force) setScanErrors(new Map());
 		if (changed) setReports(new Map());
 		else if (latestReports.current.size) {
 			const keep = new Set(takes.flatMap((t) => [t.clip, t.original]));
@@ -278,20 +290,34 @@ export function useStudio({
 		const { signal } = controller;
 		setProgress("");
 		if (!robot || paused || busy || (!check && !batch)) return;
-		const work = batch
-			? takes.slice(1).map((t) => t.clip)
+		const selected = batch && new Set(batch);
+		const work = selected
+			? takes.slice(1).filter((t) => selected.has(t.id))
 			: current
-				? [clip]
+				? [{ clip, objects: takes[current].objects }]
 				: [];
 		async function run() {
 			if (!robot) return;
-			for (const [i, c] of work.entries()) {
+			for (const [i, { clip: c, objects }] of work.entries()) {
 				if (!changed && !force && latestReports.current.has(c)) continue;
-				const result = await scan(c, robot, limits, options, signal, (v) =>
-					setProgress(`${i + 1}/${work.length} · ${Math.round(v * 100)}%`),
-				);
-				if (signal.aborted) return;
-				setReports((old) => new Map(old).set(c, result));
+				try {
+					const result = await scan(
+						c,
+						robot,
+						limits,
+						options,
+						signal,
+						(v) =>
+							setProgress(`${i + 1}/${work.length} · ${Math.round(v * 100)}%`),
+						[...extras, ...objects],
+					);
+					if (signal.aborted) return;
+					setReports((old) => new Map(old).set(c, result));
+				} catch (e) {
+					if (signal.aborted) return;
+					if (!batch) throw e;
+					setScanErrors((old) => new Map(old).set(c, String(e)));
+				}
 			}
 		}
 		const timer = setTimeout(() => {
@@ -312,6 +338,7 @@ export function useStudio({
 		};
 	}, [
 		check,
+		extras,
 		batch,
 		robot,
 		takes,
@@ -350,6 +377,7 @@ export function useStudio({
 			pauseScan(false);
 		} else {
 			setBatch(false);
+			showBatch(false);
 			lockJob.current?.abort();
 		}
 	}
@@ -403,9 +431,9 @@ export function useStudio({
 		window.addEventListener("keydown", key);
 		return () => window.removeEventListener("keydown", key);
 	});
-	function startBatch() {
+	function startBatch(ids: number[]) {
 		pauseScan(false);
-		setBatch(true);
+		setBatch(ids);
 		retry((n) => n + 1);
 	}
 	const events = useMemo(
@@ -694,6 +722,14 @@ export function useStudio({
 								</button>
 							</details>
 							{paused && !report && <small>{tr("检查已暂停", "Paused")}</small>}
+							{report?.feet.some((f) => f.uncertain > 0) && tab === 0 && (
+								<small className="warning">
+									{tr(
+										"部分支撑帧无法确认接触面或足底，滑移为估计值。详见足端分析。",
+										"Surface or sole uncertain in some stance frames. Slip is estimated. See Feet.",
+									)}
+								</small>
+							)}
 							{report && tab === 0 && (
 								<>
 									<p>
@@ -806,8 +842,8 @@ export function useStudio({
 										))}
 									<small>
 										{tr(
-											"位置显示超限量。穿地按世界 Z=0 的刚性视觉模型估算，未计地形或蒙皮。",
-											"Position shows excess. Ground uses rigid visuals at world Z=0, excluding terrain and skin.",
+											"位置显示超限量。足底按局部支撑面估计，其他刚性连杆按世界 Z=0 估计。",
+											"Position shows excess. Feet use local support surfaces. Other rigid links use world Z=0.",
 										)}
 									</small>
 								</>
@@ -822,6 +858,19 @@ export function useStudio({
 									{report.feet.map((f) => (
 										<div className="foot-report" key={f.name}>
 											<strong>{f.name}</strong>
+											<small>
+												{tr("场景表面支撑帧", "Scene support frames")} ·{" "}
+												{f.onSurface}
+											</small>
+											{!!f.uncertain && (
+												<small className="warning">
+													{tr(
+														"支撑面或足底不确定，谨慎解读",
+														"Uncertain surface or sole geometry. Interpret with caution.",
+													)}{" "}
+													· {f.uncertain}
+												</small>
+											)}
 											<small>
 												{f.fromFile[p.frame]
 													? tr("文件标注", "Recorded")
@@ -863,12 +912,21 @@ export function useStudio({
 												seek={p.seek}
 												label={tr("水平速度", "Horizontal speed")}
 											/>
+											<Plot
+												values={f.slipSpeed}
+												frame={p.frame}
+												seek={p.seek}
+												label={tr(
+													"足底相对切向速度 m/s",
+													"Sole tangential speed relative to support (m/s)",
+												)}
+											/>
 										</div>
 									))}
 									<small>
 										{tr(
-											"蓝色区间表示支撑。路程和速度曲线取足端原点。疑似滑动按足底接触区域估算，无刚性网格时使用足端原点。",
-											"Blue marks stance. Travel and speed use the foot origin. Slip uses the sole contact patch, or the origin without a rigid mesh.",
+											"蓝色区间表示支撑。优先估计物体表面的相对切向滑动，其余按 Z=0 地面估计。水平路程与水平速度取足端原点。疑似滑动按足底接触区域估算，无刚性网格时使用足端原点。",
+											"Blue marks stance. Slip is relative to the supporting surface, with Z=0 as fallback. Travel and horizontal speed use the foot origin. Slip uses the sole contact patch, or the origin without a rigid mesh.",
 										)}
 									</small>
 								</>
@@ -1111,6 +1169,19 @@ export function useStudio({
 					)}
 					{tab === 5 && (
 						<section>
+							{robot && (
+								<Suspense>
+									<Batch
+										expanded={expandBatch}
+										robot={robot}
+										takes={takes}
+										current={current}
+										disabled={!!batch || busy}
+										preview={skin || readOnly ? undefined : derive}
+										scan={startBatch}
+									/>
+								</Suspense>
+							)}
 							<input
 								type="search"
 								placeholder={tr("搜索动作", "Search clips")}
@@ -1181,8 +1252,8 @@ export function useStudio({
 							)}
 							<button
 								className="secondary"
-								disabled={batch || busy || takes.length < 2}
-								onClick={startBatch}
+								disabled={!!batch || busy || takes.length < 2}
+								onClick={() => startBatch(takes.slice(1).map((t) => t.id))}
 							>
 								{tr("批量检查 · 当前骨架", "Scan all · current rig")}
 							</button>
@@ -1198,6 +1269,11 @@ export function useStudio({
 										{t.clip.name}
 									</span>
 									<small>
+										{scanErrors.has(t.clip) && (
+											<span className="warning">
+												{diagnostic(scanErrors.get(t.clip) ?? "", lang)}
+											</span>
+										)}
 										{tags.find(([key]) => key === t.tag)?.[zh ? 1 : 2] ?? "—"} ·{" "}
 										{reports.get(t.clip)?.total ?? "—"} {tr("异常", "events")}
 										{!!reports.get(t.clip)?.self.frames &&
@@ -1259,6 +1335,11 @@ export function useStudio({
 		markers,
 		toolsButton,
 		recordingButton,
+		openBatch: () => {
+			select(5);
+			showBatch(true);
+			toggle(true);
+		},
 		close: () => toggle(false),
 	};
 }

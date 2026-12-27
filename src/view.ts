@@ -1,15 +1,15 @@
-import { jointBounds, type RobotLimitConfig } from "./limits";
+import { jointBounds } from "./limits";
 import { ghost } from "./studio/ghost";
 import { chainFor, solve } from "./studio/ik";
 import { preservePose } from "./studio/quality";
 import { startVideo } from "./studio/video";
-import type { CurvePreset } from "./Analysis";
+
 import { centerOfMass, marker } from "./inertia";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { dispose, type Link, type Robot, pose } from "./robot";
+import { dispose, pose } from "./robot";
 import type { Change } from "./motion/editor";
-import type { Clip } from "./motion";
+
 import {
 	axisDirs,
 	axisVector,
@@ -22,74 +22,8 @@ import {
 	DEFAULT_NEAR_CM,
 	detectContacts,
 } from "./contact";
-export type MeasureMode = "off" | "points" | "ray";
-export type Item = {
-	name: string;
-	body: T.Object3D;
-	geometry: T.Object3D;
-	link?: Link;
-	index: number;
-	source?: { files: import("./files").Files; path: string };
-};
-export type Mark = { item?: Item; local: T.Vector3 };
-export function point(m: Mark) {
-	return m.item ? m.item.body.localToWorld(m.local.clone()) : m.local.clone();
-}
-export function object(
-	name: string,
-	geometry: T.Object3D,
-	index = -1,
-	source?: Item["source"],
-): Item {
-	const body = new T.Group();
-	body.add(geometry);
-	return { body, geometry, name, index, source };
-}
-export function primitive(ball = false) {
-	return new T.Mesh(
-		ball
-			? new T.SphereGeometry(0.11, 36, 20)
-			: new T.BoxGeometry(0.24, 0.24, 0.24),
-		new T.MeshStandardMaterial({ color: 0xf5a158 }),
-	);
-}
-export function links(robot: Robot): Item[] {
-	return robot.links.map((l) => ({
-		name: l.name,
-		link: l,
-		body: l.node,
-		geometry: l.visual,
-		index: l.index,
-	}));
-}
-export type Stage = {
-	limits?: RobotLimitConfig;
-	robot?: Robot;
-	items: Item[];
-	selected?: Item;
-	row: number[];
-	flags: string[];
-	marks: Mark[];
-	measure: MeasureMode;
-	poseLocked?: boolean;
-	ik?: boolean;
-	reference?: number[];
-	curves?: { preset?: CurvePreset; change: (preset: CurvePreset) => void };
-	lang?: "zh" | "en";
-	probe?: Probe;
-	mode: string;
-	clip: Clip;
-};
-export function apply(s: Stage) {
-	if (s.robot) pose(s.robot, s.row);
-	for (const o of s.items) {
-		if (!o.link && o.index >= 0) {
-			o.body.position.fromArray(s.row, o.index);
-			o.body.quaternion.fromArray(s.row, o.index + 3);
-			o.body.updateMatrixWorld();
-		}
-	}
-}
+export * from "./scene";
+import { point, apply, type Stage, type Item, type Mark } from "./scene";
 export function viewer(
 	el: HTMLElement,
 	actions: {
@@ -357,6 +291,7 @@ export function viewer(
 		contactMarkers,
 	);
 	let state: Stage | undefined;
+	const echoes = new Map<number, ReturnType<typeof ghost>>();
 	let overlay: ReturnType<typeof ghost> | undefined;
 	let video: ReturnType<typeof startVideo> | undefined;
 	const draw = () => {
@@ -919,6 +854,38 @@ export function viewer(
 	function update(s: Stage) {
 		const prev = state;
 		state = s;
+		const settings = s.ghosts;
+		if (prev?.robot !== s.robot || prev?.ghosts !== settings) {
+			for (const echo of echoes.values()) echo.dispose();
+			echoes.clear();
+		}
+		if (
+			settings &&
+			s.robot &&
+			(prev?.frame !== s.frame || prev?.clip !== s.clip || !echoes.size)
+		) {
+			for (let i = -settings.count; i <= settings.count; i++) {
+				if (
+					!i ||
+					(i < 0 && settings.direction === "future") ||
+					(i > 0 && settings.direction === "past")
+				)
+					continue;
+				const row = s.clip.rows[(s.frame ?? 0) + i * settings.step];
+				let echo = echoes.get(i);
+				if (!row) {
+					if (echo) echo.root.visible = false;
+					continue;
+				}
+				if (!echo) {
+					echo = ghost(s.robot, settings, i);
+					echoes.set(i, echo);
+					scene.add(echo.root);
+				}
+				echo.root.visible = true;
+				echo.update(row);
+			}
+		}
 		if (overlay && (prev?.robot !== s.robot || !s.reference)) {
 			overlay.dispose();
 			overlay = undefined;
@@ -1166,6 +1133,7 @@ export function viewer(
 			}
 			video?.stop();
 			overlay?.dispose();
+			for (const echo of echoes.values()) echo.dispose();
 			observer.disconnect();
 			controls.dispose();
 			dispose(scene);

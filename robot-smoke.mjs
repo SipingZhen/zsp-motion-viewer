@@ -1,4 +1,4 @@
-import { ui } from "./smoke-ui.mjs";
+import { ui, text } from "./smoke-ui.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
@@ -93,7 +93,7 @@ try {
 	assert.equal(await fps.inputValue(), "37.5");
 	assert.equal(
 		await p.getByTestId("rate-source").innerText(),
-		"37.5 FPS · File override",
+		`37.5 FPS · ${text("File override")}`,
 	);
 	await title("Rest pose").click();
 	await btn("Robot").click();

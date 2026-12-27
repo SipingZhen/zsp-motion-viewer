@@ -12,7 +12,10 @@ import {
 } from "lucide-react";
 import { rpy } from "./motion";
 import { transitionRange, type Blend, type Change } from "./motion/editor";
-import { Analysis } from "./Analysis";
+import { lazy, Suspense } from "react";
+const Analysis = lazy(() =>
+	import("./Analysis").then((m) => ({ default: m.Analysis })),
+);
 import {
 	jointBounds,
 	effectiveJointLimits,
@@ -20,7 +23,13 @@ import {
 } from "./limits";
 import { axisDirs, castProbe, type Probe } from "./probe";
 import { lowest } from "./robot";
-import { point, type Item, type Mark, type MeasureMode, type Stage } from "./view";
+import {
+	point,
+	type Item,
+	type Mark,
+	type MeasureMode,
+	type Stage,
+} from "./scene";
 import { useLang } from "./i18n";
 const deg = 180 / Math.PI;
 function vector(v: Vector3) {
@@ -216,9 +225,7 @@ export function Inspector({
 						) : (
 							<>
 								<small>
-									{target.index < 0
-										? t("Static geometry")
-										: t("Motion object")}
+									{target.index < 0 ? t("Static geometry") : t("Motion object")}
 								</small>
 								<p>{t("World bounds · m")}</p>
 								<code>
@@ -271,8 +278,8 @@ export function Inspector({
 							/>
 							{c.velocity && (
 								<p>
-									{t("Velocity")} {(c.velocity[frame][k - 7] * scale).toFixed(3)}{" "}
-									{unit}/s
+									{t("Velocity")}{" "}
+									{(c.velocity[frame][k - 7] * scale).toFixed(3)} {unit}/s
 								</p>
 							)}
 							{c.effort && (
@@ -342,7 +349,10 @@ export function Inspector({
 												onChange={(e) =>
 													setBlend({
 														...blend,
-														[key]: Math.max(0, Math.round(+e.target.value) || 0),
+														[key]: Math.max(
+															0,
+															Math.round(+e.target.value) || 0,
+														),
 													})
 												}
 											/>
@@ -394,17 +404,19 @@ export function Inspector({
 									</button>
 								)}
 							</section>
-							<Analysis
-								stage={s}
-								target={target}
-								frame={frame}
-								seek={seek}
-								limitConfig={limitConfig}
-								loadLimits={loadLimits}
-								clearLimits={clearLimits}
-								savedProbes={savedProbes}
-								recordRequest={recordRequest}
-							/>
+							<Suspense>
+								<Analysis
+									stage={s}
+									target={target}
+									frame={frame}
+									seek={seek}
+									limitConfig={limitConfig}
+									loadLimits={loadLimits}
+									clearLimits={clearLimits}
+									savedProbes={savedProbes}
+									recordRequest={recordRequest}
+								/>
+							</Suspense>
 						</>
 					)}
 					<section>
@@ -604,11 +616,13 @@ export function Inspector({
 												</div>
 											)}
 											<small>
-												{t("Origin")} · <code>{vector(probeResult.origin)}</code>
+												{t("Origin")} ·{" "}
+												<code>{vector(probeResult.origin)}</code>
 											</small>
 											{probeResult.hit && (
 												<small>
-													{t("Hit")} · <code>{vector(probeResult.hit.point)}</code>
+													{t("Hit")} ·{" "}
+													<code>{vector(probeResult.hit.point)}</code>
 												</small>
 											)}
 										</div>

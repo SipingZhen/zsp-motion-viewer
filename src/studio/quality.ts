@@ -1,4 +1,7 @@
-import { selfChecker } from "../contact";
+import { delta } from "../motion/resample";
+import type { Patch } from "./surface";
+import type { Item } from "../view";
+
 import { readRotation } from "./rotation";
 import { Vector3, Matrix4, Mesh, Box3, Euler, Quaternion } from "three";
 import { ConvexHull } from "three/examples/jsm/math/ConvexHull.js";
@@ -33,10 +36,13 @@ export type Foot = {
 	contact: Uint8Array;
 	z: Float32Array;
 	speed: Float32Array;
+	slipSpeed: Float32Array;
 	distance: number;
 	stance: number;
 	slipSeconds: number;
 	recorded: boolean;
+	uncertain: number;
+	onSurface: number;
 	fromFile: Uint8Array;
 };
 export type Report = {
@@ -45,8 +51,8 @@ export type Report = {
 	total: number;
 	self: { frames: number; pairs: number; mode: "mesh" | "skin" | "none" };
 };
-export const delta = (a: number, b: number, continuous: boolean) =>
-	continuous ? Math.atan2(Math.sin(b - a), Math.cos(b - a)) : b - a;
+
+export { delta };
 export const duration = (clip: Clip) =>
 	clip.times[clip.times.length - 1] + 1 / clip.fps;
 // Combine each toe with its own ancestor only. Left/right alone is not
@@ -111,7 +117,7 @@ function support(link: Link) {
 	if (cached) return cached;
 	const inverse = link.node.matrixWorld.clone().invert();
 	let points: Vector3[] = [];
-	link.visual.traverse((o) => {
+	(link.visual.children.length ? link.visual : link.collision).traverse((o) => {
 		if (!(o instanceof Mesh) || o.type === "SkinnedMesh") return;
 		const transform = new Matrix4().multiplyMatrices(inverse, o.matrixWorld);
 		const attr = o.geometry.attributes.position;
@@ -263,21 +269,51 @@ function slipDetector(
 		runs.length = 0;
 		start = -1;
 	}
-	return (i: number, z: number, contact: boolean, supportIndex: number) => {
+	let lastPatch: Patch | undefined;
+	return (
+		i: number,
+		z: number,
+		contact: boolean,
+		supportIndex: number,
+		patch?: Patch,
+	) => {
+		const prior = lastPatch;
+		lastPatch = patch;
+		if (
+			start >= 0 &&
+			(patch?.body !== prior?.body ||
+				(patch &&
+					prior &&
+					Math.abs(patch.point.z - prior.point.z) > 0.06 &&
+					patch.body.index < 0))
+		)
+			finishStance(i - 1);
+
 		if (!contact) {
 			if (start >= 0) finishStance(i - 1);
 			return;
 		}
 		if (start < 0) start = i;
 		else {
-			soleMotion(
-				parts[supportIndex],
-				previous[supportIndex],
-				previousZ,
-				z,
-				step,
-			);
+			if (patch && prior) {
+				// Compare the same sole point with its previous location carried by the platform.
+				const carried = patch.point
+					.clone()
+					.applyMatrix4(parts[supportIndex].node.matrixWorld.clone().invert())
+					.applyMatrix4(previous[supportIndex])
+					.applyMatrix4(prior.world.clone().invert())
+					.applyMatrix4(patch.world);
+				step.subVectors(patch.point, carried).projectOnPlane(patch.normal);
+			} else
+				soleMotion(
+					parts[supportIndex],
+					previous[supportIndex],
+					previousZ,
+					z,
+					step,
+				);
 			const speed = step.length() / (times[i] - times[i - 1]);
+			track.slipSpeed[i] = speed;
 			if (speed > opt.speed + 1e-9) {
 				if (first < 0) {
 					first = i;
@@ -306,6 +342,7 @@ export async function scan(
 	opt: Thresholds,
 	signal: AbortSignal,
 	progress?: (fraction: number) => void,
+	objects: Item[] = [],
 ): Promise<Report> {
 	signal.throwIfAborted();
 	const self: Report["self"] = { frames: 0, pairs: 0, mode: "none" };
@@ -313,6 +350,12 @@ export async function scan(
 	const limits = robot.joints.map((j) =>
 		effectiveJointLimits(robot, j.joint, config),
 	);
+	const [{ surfaces }, { selfChecker }] = await Promise.all([
+		import("./surface"),
+		import("../contact"),
+	]);
+	signal.throwIfAborted();
+	const ground = surfaces(objects);
 	const groups = footGroups(robot);
 	const feet = [...groups.keys()];
 	const segments = new Set([...groups.values()].flat());
@@ -340,11 +383,14 @@ export async function scan(
 			name: link.name,
 			contact: new Uint8Array(n),
 			speed: new Float32Array(n),
+			slipSpeed: new Float32Array(n),
 			z: new Float32Array(n),
 			distance: 0,
 			stance: 0,
 			slipSeconds: 0,
 			recorded: false,
+			uncertain: 0,
+			onSurface: 0,
 			fromFile: new Uint8Array(n),
 		};
 		const checkSlip = slipDetector(
@@ -473,6 +519,7 @@ export async function scan(
 						flag("velocity", j.joint, i, Math.abs(speed) * s, `${unit}/s`);
 				});
 				pose(robot, row);
+				ground.update(row);
 				const checker = selfChecker(robot, row);
 				self.mode = checker.mode;
 				checker.check(row, onCollision);
@@ -488,16 +535,31 @@ export async function scan(
 					last,
 					checkSlip,
 				} of footInfo) {
+					let patch: Patch | undefined;
 					let z = Infinity,
 						supportIndex = 0;
 					for (let k = 0; k < parts.length; k++) {
 						const h = bottom(parts[k], true);
-						if (h < z) {
-							z = h;
+						const candidate = ground.probe(
+							support(parts[k]).points,
+							parts[k].node.matrixWorld,
+							h,
+							opt.height,
+						);
+						if (
+							candidate &&
+							(!patch || Math.abs(candidate.gap) < Math.abs(patch.gap))
+						) {
+							patch = candidate;
 							supportIndex = k;
 						}
+						if (h < z) {
+							z = h;
+							if (!patch) supportIndex = k;
+						}
 					}
-					if (z < -opt.ground) flag("ground", link.name, i, -z, "m");
+					const gap = patch?.gap ?? z;
+					if (gap < -opt.ground) flag("ground", link.name, i, -gap, "m");
 					pt.setFromMatrixPosition(link.node.matrixWorld);
 					const distance = Math.hypot(pt.x - last.x, pt.y - last.y);
 					last.copy(pt);
@@ -510,12 +572,19 @@ export async function scan(
 						(opt.contactSource === "recorded" || !contacts.edited?.[i]);
 					const contact = useFile
 						? columns.some((k) => contacts.values[i][k] >= 0.5)
-						: z <= opt.height;
+						: gap <= opt.height;
 					if (useFile) {
 						track.recorded = true;
 						track.fromFile[i] = 1;
 					}
-					checkSlip(i, z, contact, supportIndex);
+					if (contact && patch) track.onSurface++;
+					const unknown =
+						contact &&
+						(gap > opt.height ||
+							gap < -Math.max(0.04, opt.ground) ||
+							!support(parts[supportIndex]).points.length);
+					if (unknown) track.uncertain++;
+					checkSlip(i, z, contact, supportIndex, patch);
 					if (contact) {
 						track.contact[i] = 1;
 						track.stance +=
