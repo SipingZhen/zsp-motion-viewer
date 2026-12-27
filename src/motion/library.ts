@@ -15,6 +15,8 @@ type History = {
 };
 export type Take = History & {
 	id: number;
+	favorite?: boolean;
+	tag?: "pass" | "review" | "reject";
 	objects: Item[];
 	alternate?: History;
 	projectedFrom?: Clip;

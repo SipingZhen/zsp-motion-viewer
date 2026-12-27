@@ -23,6 +23,17 @@ export function Mapping({ request }: { request: Request }) {
 	);
 	const [custom, change] = useState<number[] | undefined>(request.initialMap);
 	const actual = custom || map;
+	const columns = useMemo(
+		() =>
+			labels.map((name, index) => ({
+				index,
+				name:
+					labels.indexOf(name) === labels.lastIndexOf(name)
+						? name
+						: `#${index + 1} · ${name}`,
+			})),
+		[labels],
+	);
 	function field(
 		k: "joint" | "pos" | "rot" | "time" | "obj" | "objRot",
 		text: string,
@@ -168,12 +179,9 @@ export function Mapping({ request }: { request: Request }) {
 								}}
 							>
 								<option value={-1}>{t("Rest")}</option>
-								{labels.map((l, k) => (
-									<option
-										key={labels.indexOf(l) === k ? l : String(k)}
-										value={k}
-									>
-										{l}
+								{columns.map((column) => (
+									<option key={column.index} value={column.index}>
+										{column.name}
 									</option>
 								))}
 							</select>

@@ -6,6 +6,7 @@ export type Change = {
 	min?: number;
 	max?: number;
 	continuous?: boolean;
+	periodic?: boolean;
 };
 export type Blend = {
 	hold?: number;
@@ -21,6 +22,13 @@ export function transitionRange(count: number, frame: number, blend: Blend) {
 		end,
 		stop: Math.max(end, Math.min(count - 2, end + blend.after)),
 	};
+}
+export function editedContacts(c: Clip, start: number, stop: number) {
+	if (!c.contacts) return;
+	const edited =
+		c.contacts.edited?.slice() ?? Array<boolean>(c.rows.length).fill(false);
+	edited.fill(true, start, stop + 1);
+	return { ...c.contacts, edited };
 }
 export function edit(
 	c: Clip,
@@ -50,6 +58,7 @@ export function edit(
 			min = -Infinity,
 			max = Infinity,
 			continuous,
+			periodic,
 		} of ops) {
 			if (typeof value === "number") {
 				const center = c.rows[frame][k];
@@ -63,6 +72,11 @@ export function edit(
 				)
 					delta = Math.atan2(Math.sin(delta), Math.cos(delta));
 				if (!delta) continue;
+				if (periodic) {
+					const v = r[k] + delta * w;
+					r[k] = Math.atan2(Math.sin(v), Math.cos(v));
+					continue;
+				}
 				// Do not snap already out-of-range neighbors to a limit.
 				r[k] = Math.max(
 					Math.min(min, r[k]),
@@ -78,7 +92,16 @@ export function edit(
 		}
 		rows[i] = r;
 	}
-	return { ...c, rows, velocity: undefined, effort: undefined };
+	const touchesPose = ops.some(
+		(op) => op.index < (c.tracks[0]?.index ?? c.rows[0].length),
+	);
+	return {
+		...c,
+		rows,
+		contacts: touchesPose ? editedContacts(c, start, stop) : c.contacts,
+		velocity: undefined,
+		effort: undefined,
+	};
 }
 export function playbackWindow(
 	c: Pick<Clip, "times" | "fps">,
@@ -107,10 +130,54 @@ export function locate(times: number[], t: number) {
 	}
 	return a;
 }
-export function derivative(values: number[], times: number[]) {
-	return values.map((_, i) => {
-		const l = Math.max(0, i - 1),
-			h = Math.min(values.length - 1, i + 1);
-		return (values[h] - values[l]) / (times[h] - times[l] || 1);
+// Local quadratic through the three nearest time samples. Differentiating
+// twice using a secant on each side would bias both estimates on uneven clocks.
+export function derivative(
+	values: number[],
+	times: number[],
+	order: 1 | 2 = 1,
+) {
+	return values.map((v, i) => {
+		const last = values.length - 1;
+		if (last < 1) return 0;
+		if (last === 1)
+			return order === 2 ? 0 : (values[1] - values[0]) / (times[1] - times[0]);
+		const k = Math.max(1, Math.min(last - 1, i));
+		const left = times[k] - times[k - 1],
+			right = times[k + 1] - times[k];
+		const a = (values[k] - values[k - 1]) / left;
+		const b = (values[k + 1] - values[k]) / right;
+		if (!Number.isFinite(a) || !Number.isFinite(b)) {
+			if (!Number.isFinite(v) || order === 2) return Number.NaN;
+			if (i > 0 && Number.isFinite(values[i - 1]))
+				return (v - values[i - 1]) / (times[i] - times[i - 1]);
+			if (i < last && Number.isFinite(values[i + 1]))
+				return (values[i + 1] - v) / (times[i + 1] - times[i]);
+			return Number.NaN;
+		}
+		const curvature = (b - a) / (left + right);
+		if (order === 2) return 2 * curvature;
+		return a + (left + 2 * (times[i] - times[k])) * curvature;
+	});
+}
+
+// Only neighbouring orientations resolve the direction of a turn that spans
+// more than half a revolution over two sample intervals.
+export function rootSpin(clip: Pick<Clip, "rows" | "times">) {
+	const { rows, times } = clip;
+	const prev = new Quaternion(),
+		next = new Quaternion();
+	const rates = rows.map((row, i) => {
+		next.fromArray(row, 3);
+		const rate = i ? prev.angleTo(next) / (times[i] - times[i - 1]) : 0;
+		prev.copy(next);
+		return rate;
+	});
+	return rates.map((rate, i) => {
+		if (!i) return rates[1] ?? 0;
+		if (i === rates.length - 1) return rate;
+		const a = times[i] - times[i - 1],
+			b = times[i + 1] - times[i];
+		return (rate * b + rates[i + 1] * a) / (a + b);
 	});
 }

@@ -92,7 +92,56 @@ export function usePlayer(c: Clip) {
 		c,
 	};
 }
-export function Timeline({ p }: { p: ReturnType<typeof usePlayer> }) {
+export function LoopBound({
+	label,
+	value,
+	min,
+	max,
+	pause,
+	commit,
+}: {
+	label: string;
+	value: number;
+	min: number;
+	max: number;
+	pause: () => void;
+	commit: (value: number) => void;
+}) {
+	const [draft, setDraft] = useState<string>();
+	return (
+		<input
+			aria-label={label}
+			type="number"
+			min={min}
+			max={max}
+			value={draft ?? value}
+			onChange={(e) => {
+				pause();
+				setDraft(e.target.value);
+			}}
+			onBlur={(e) => {
+				const n = e.currentTarget.valueAsNumber;
+				if (draft !== undefined && Number.isFinite(n))
+					commit(Math.min(max, Math.max(min, Math.floor(n))));
+				setDraft(undefined);
+			}}
+			onKeyDown={(e) => {
+				if (e.key === "Enter") e.currentTarget.blur();
+				if (e.key === "Escape") {
+					e.stopPropagation();
+					setDraft(undefined);
+				}
+			}}
+		/>
+	);
+}
+export function Timeline({
+	p,
+	markers,
+}: {
+	p: ReturnType<typeof usePlayer>;
+	markers?: React.ReactNode;
+}) {
 	const { t } = useLang();
 	const {
 		frame,
@@ -168,28 +217,22 @@ export function Timeline({ p }: { p: ReturnType<typeof usePlayer> }) {
 					>
 						<Repeat2 />
 					</button>
-					<input
-						aria-label={t("Loop start")}
-						type="number"
+					<LoopBound
+						label={t("Loop start")}
+						value={start}
 						min={0}
 						max={end}
-						value={start}
-						onChange={(e) => {
-							p.play(false);
-							from(Math.max(0, Math.min(end, Math.floor(+e.target.value))));
-						}}
+						pause={() => p.play(false)}
+						commit={from}
 					/>
 					–
-					<input
-						aria-label={t("Loop end")}
-						type="number"
+					<LoopBound
+						label={t("Loop end")}
 						value={end}
 						min={start}
 						max={last}
-						onChange={(e) => {
-							p.play(false);
-							to(Math.min(last, Math.max(start, Math.floor(+e.target.value))));
-						}}
+						pause={() => p.play(false)}
+						commit={to}
 					/>
 				</div>
 			</div>
@@ -205,21 +248,24 @@ export function Timeline({ p }: { p: ReturnType<typeof usePlayer> }) {
 					onChange={(e) => seek(+e.target.value)}
 				/>
 				<small>/ {last}</small>
-				<input
-					className="bar"
-					type="range"
-					aria-label={t("Timeline")}
-					min={0}
-					max={last}
-					value={frame}
-					onChange={(e) => seek(+e.target.value)}
-					style={{
-						background:
-							"linear-gradient(90deg,var(--a) " +
-							(frame / (last || 1)) * 100 +
-							"%,var(--track) 0)",
-					}}
-				/>
+				<div className="timeline-rail">
+					{markers}
+					<input
+						className="bar"
+						type="range"
+						aria-label={t("Timeline")}
+						min={0}
+						max={last}
+						value={frame}
+						onChange={(e) => seek(+e.target.value)}
+						style={{
+							background:
+								"linear-gradient(90deg,var(--a) " +
+								(frame / (last || 1)) * 100 +
+								"%,var(--track) 0)",
+						}}
+					/>
+				</div>
 				<code>
 					{c.times[frame].toFixed(3)}{" "}
 					<small>/ {(c.times[last] + 1 / c.fps).toFixed(3)} s</small>

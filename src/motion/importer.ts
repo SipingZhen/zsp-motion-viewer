@@ -12,15 +12,26 @@ export function readMotion(
 	const worker = new Worker(new URL("./worker.ts", import.meta.url), {
 		type: "module",
 	});
-	return new Promise<MotionEntry[]>((resolve, reject) => {
-		const stop = () => reject(Error("Cancelled"));
-		signal.addEventListener("abort", stop, { once: true });
-		worker.onmessage = ({ data }) => {
-			signal.removeEventListener("abort", stop);
-			if (data.error) reject(Error(data.error));
-			else resolve(data.fields);
-		};
+	return runWorker<MotionEntry[]>(worker, file, signal);
+}
+export function runWorker<T>(
+	worker: Worker,
+	payload: unknown,
+	signal: AbortSignal,
+) {
+	let cancel: () => void;
+	return new Promise<T>((resolve, reject) => {
+		cancel = () => reject(Error("Cancelled"));
+		if (signal.aborted) return cancel();
+		signal.addEventListener("abort", cancel, { once: true });
+		worker.onmessage = ({ data }) =>
+			data.error ? reject(Error(data.error)) : resolve(data.fields);
 		worker.onerror = (e) => reject(Error(e.message));
-		worker.postMessage(file);
-	}).finally(() => worker.terminate());
+		worker.onmessageerror = () =>
+			reject(Error("Cannot decode worker response"));
+		worker.postMessage(payload);
+	}).finally(() => {
+		signal.removeEventListener("abort", cancel);
+		worker.terminate();
+	});
 }

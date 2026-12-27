@@ -7,7 +7,14 @@ import {
 	smplMaterial,
 } from "./humanMesh";
 import type { Clip } from "./motion";
-import { matrix, recordedRate } from "./motion";
+import { isMotionSeries, seriesKeys } from "./motion/fields";
+import {
+	matrix,
+	recordedRate,
+	inspect,
+	convert,
+	extractContacts,
+} from "./motion";
 import { normalizeFields, type Fields } from "./motion/adapters";
 import { numpy } from "./motion/numpy";
 import { unpickle } from "./motion/pickle";
@@ -38,10 +45,26 @@ export const SMPL_JOINTS: SmplJointDef[] = [
 	{ name: "left_collar", parent: "spine3", offset: [0.08, 0.04, -0.01] },
 	{ name: "right_collar", parent: "spine3", offset: [-0.08, 0.04, -0.01] },
 	{ name: "head", parent: "neck", offset: [0, 0.105, 0.015] },
-	{ name: "left_shoulder", parent: "left_collar", offset: [0.105, -0.005, -0.005] },
-	{ name: "right_shoulder", parent: "right_collar", offset: [-0.105, -0.005, -0.005] },
-	{ name: "left_elbow", parent: "left_shoulder", offset: [0.265, -0.012, -0.008] },
-	{ name: "right_elbow", parent: "right_shoulder", offset: [-0.265, -0.012, -0.008] },
+	{
+		name: "left_shoulder",
+		parent: "left_collar",
+		offset: [0.105, -0.005, -0.005],
+	},
+	{
+		name: "right_shoulder",
+		parent: "right_collar",
+		offset: [-0.105, -0.005, -0.005],
+	},
+	{
+		name: "left_elbow",
+		parent: "left_shoulder",
+		offset: [0.265, -0.012, -0.008],
+	},
+	{
+		name: "right_elbow",
+		parent: "right_shoulder",
+		offset: [-0.265, -0.012, -0.008],
+	},
 	{ name: "left_wrist", parent: "left_elbow", offset: [0.255, 0, 0.01] },
 	{ name: "right_wrist", parent: "right_elbow", offset: [-0.255, 0, 0.01] },
 	{ name: "left_hand", parent: "left_wrist", offset: [0.085, 0, 0] },
@@ -118,7 +141,10 @@ export function buildSmplHuman(
 	);
 	const { offsets: officialOffsets, pelvisShift } = officialSmpl
 		? officialSmplJointOffsets(officialSmpl, parentIndices)
-		: { offsets: undefined, pelvisShift: [0, 0, 0] as [number, number, number] };
+		: {
+				offsets: undefined,
+				pelvisShift: [0, 0, 0] as [number, number, number],
+			};
 
 	const axes3: { suffix: string; vec: T.Vector3 }[] = [
 		{ suffix: "z", vec: new T.Vector3(0, 0, 1) },
@@ -166,9 +192,7 @@ export function buildSmplHuman(
 		const parentDepth = depthByName.get(def.parent) ?? 0;
 		if (!parentNode) continue;
 
-		const offVec = new T.Vector3(
-			...(officialOffsets?.[defIdx] ?? def.offset),
-		);
+		const offVec = new T.Vector3(...(officialOffsets?.[defIdx] ?? def.offset));
 		const base = new T.Group();
 		base.position.copy(offVec);
 		parentNode.add(base);
@@ -198,6 +222,7 @@ export function buildSmplHuman(
 				name: linkName,
 				joint: jointName,
 				type: "revolute",
+				eulerAxis: suffix as Link["eulerAxis"],
 				parent: curParentName,
 				depth: parentDepth + 1 + ai,
 				index: 7 + joints.length,
@@ -345,10 +370,8 @@ function findJointPositionField(d: Fields): {
 		if (!is3d && !explicitKey) continue;
 		if (jCount === 22 || jCount === 24)
 			return { rows: arr, jointsCount: jCount, kind: "smpl22" };
-		if (jCount === 17)
-			return { rows: arr, jointsCount: 17, kind: "h36m17" };
-		if (jCount === 21)
-			return { rows: arr, jointsCount: 21, kind: "kit21" };
+		if (jCount === 17) return { rows: arr, jointsCount: 17, kind: "h36m17" };
+		if (jCount === 21) return { rows: arr, jointsCount: 21, kind: "kit21" };
 	}
 	return null;
 }
@@ -391,9 +414,15 @@ export function isSmplHumanData(d: Fields): boolean {
 		const cols = poses[0]?.length ?? 0;
 		if (
 			poses.length > 0 &&
-			[63, 66, 69, 72, 132, 144, 156, 165, 189, 207, 216].includes(cols) &&
-			(matrix(d.trans).length === poses.length ||
-				matrix(d.transl).length === poses.length ||
+			[
+				63, 66, 69, 72, 84, 88, 92, 96, 126, 132, 138, 144, 156, 165, 189, 198,
+				207, 216,
+			].includes(cols) &&
+			([156, 165].includes(cols) ||
+				d.trans !== undefined ||
+				d.transl !== undefined ||
+				d.root_pos !== undefined ||
+				d.root_translation !== undefined ||
 				matrix(d.pred_cam_t).length === poses.length ||
 				d.gender !== undefined ||
 				d.mocap_framerate !== undefined ||
@@ -547,6 +576,65 @@ function mapPositionsToSmpl22(
 	});
 }
 
+function humanTiming(d: Fields, n: number, defaultFps: number) {
+	const field = d.time ?? d.times ?? d.timestamp ?? d.timestamps;
+	const ts = field === undefined ? [] : matrix(field, "time");
+	if (
+		ts.length &&
+		(ts.length !== n ||
+			ts[0].length !== 1 ||
+			ts.some((row, i) => i && row[0] <= ts[i - 1][0]))
+	)
+		throw Error("Time must increase strictly in seconds, one value per frame.");
+	const fps =
+		recordedRate(d)?.fps ??
+		(ts.length > 1 ? (n - 1) / (ts[n - 1][0] - ts[0][0]) : defaultFps);
+	const times = Array.from({ length: n }, (_, i) =>
+		ts.length ? ts[i][0] - ts[0][0] : i / fps,
+	);
+	return { fps, times };
+}
+
+// Use the same object layout, order detection and validation as robot motions.
+function withHumanTracks(
+	d: Fields,
+	human: Robot,
+	clip: Clip,
+	yUp: boolean,
+	scale: number,
+): Clip {
+	clip.contacts = extractContacts(d, clip.rows.length);
+	const objects = Object.fromEntries(
+		Object.entries(d).filter(
+			([k]) =>
+				seriesKeys.obj.includes(k) ||
+				seriesKeys.objRot.includes(k) ||
+				/^object\d+_(pos|quat)$/.test(k),
+		),
+	);
+	if (!Object.keys(objects).length) return clip;
+	const fields = {
+		...objects,
+		objects: d.objects,
+		object_names: d.object_names,
+		root_pos: clip.rows.map(() => [0, 0, 0]),
+		quat_order: d.quat_order,
+		angle_unit: d.angle_unit,
+	};
+	const options = inspect(fields, human);
+	const scene = convert(
+		clip.name,
+		fields,
+		human,
+		{ ...options, scale, up: yUp ? "Y" : "Z" },
+		[],
+	);
+	clip.tracks = scene.tracks;
+	for (let i = 0; i < clip.rows.length; i++)
+		clip.rows[i].push(...scene.rows[i].slice(human.rest.length));
+	return clip;
+}
+
 function convertJointPositionsToSmpl(
 	name: string,
 	d: Fields,
@@ -566,18 +654,22 @@ function convertJointPositionsToSmpl(
 				: info.kind === "h36m17"
 					? 50
 					: 20;
-	const fps = recordedRate(d)?.fps ?? defaultFps;
-	const times = Array.from({ length: n }, (_, i) => i / fps);
-
-	// Auto-detect mm/cm -> m scaling and Y-up -> Z-up from frame 0 torso height
-	const f0 = framesPts[0];
-	const torsoVec0 = f0[15].clone().sub(f0[0]);
-	const torsoLen = torsoVec0.length();
-	const scale = torsoLen > 200 ? 0.001 : torsoLen > 20 ? 0.01 : 1;
+	const { fps, times } = humanTiming(d, n, defaultFps);
+	const torso = framesPts[0][15].clone().sub(framesPts[0][0]);
+	const torsoLen = torso.length();
+	const explicitScale: Record<string, number> = { m: 1, mm: 0.001, cm: 0.01 };
+	const scale =
+		explicitScale[String(d.length_unit).toLowerCase()] ??
+		(torsoLen > 200 ? 0.001 : torsoLen > 20 ? 0.01 : 1);
 	const explicitUp = String(d.up_axis || "").toUpperCase();
+	let vote = 0;
+	for (let i = 0; i < n; i += Math.max(1, Math.ceil(n / 32))) {
+		torso.subVectors(framesPts[i][15], framesPts[i][0]);
+		vote += Math.abs(torso.y) - Math.abs(torso.z);
+	}
 	const isYUp =
 		explicitUp === "Y" ||
-		(explicitUp !== "Z" && Math.abs(torsoVec0.y) >= Math.abs(torsoVec0.z));
+		(!explicitUp && (info.kind === "humanml263" || vote >= 0));
 
 	const toWorld = (v: T.Vector3) =>
 		isYUp
@@ -677,21 +769,26 @@ function convertJointPositionsToSmpl(
 		h36m17: "Human3.6M (17J)",
 		kit21: "KIT-ML (21J)",
 	};
-	return {
-		name,
-		rows,
-		fps,
-		times,
-		tracks: [],
-		source: `${labelMap[info.kind]} · ${isYUp ? "Y-up → Z-up" : "Z-up"} · ${n} frames`,
-	};
+	return withHumanTracks(
+		d,
+		human,
+		{
+			name,
+			rows,
+			fps,
+			times,
+			tracks: [],
+			source: `${labelMap[info.kind]} · ${isYUp ? "Y-up → Z-up" : "Z-up"} · ${n} frames`,
+		},
+		isYUp,
+		scale,
+	);
 }
 
-export function convertSmplMotion(
-	name: string,
-	d: Fields,
-	human: Robot,
-): Clip {
+export function convertSmplMotion(name: string, d: Fields, human: Robot): Clip {
+	for (const key of Object.keys(d)) {
+		if (isMotionSeries(key) && Array.isArray(d[key])) matrix(d[key], key);
+	}
 	// 1. Handle Motion-X 322-dim packed SMPL-X .npy
 	if (isMotionX322(d)) {
 		const m = matrix(d.motion);
@@ -706,7 +803,9 @@ export function convertSmplMotion(
 		return convertSmplMotion(
 			name,
 			{
-				fps: d.fps ?? 30,
+				...d,
+				motion: undefined,
+				fps: recordedRate(d)?.fps ?? 30,
 				root_orient: m.map((r) => r.slice(0, 3)),
 				pose_body: m.map((r) => r.slice(3, 66)),
 				...(hasTrans ? { trans } : {}),
@@ -717,106 +816,154 @@ export function convertSmplMotion(
 
 	// 2. Handle 3D joint-position human datasets (HumanML3D, KIT-ML, H36M, SMPL 3D joints)
 	const posInfo = findJointPositionField(d);
-	if (posInfo) return convertJointPositionsToSmpl(name, d, human, posInfo);
+	if (
+		posInfo &&
+		![
+			d.poses,
+			d.pose,
+			d.smpl_poses,
+			d.pose_body,
+			d.body_pose,
+			d.full_pose,
+			d.rot6d,
+			d.poses_6d,
+		].some(Array.isArray)
+	)
+		return convertJointPositionsToSmpl(name, d, human, posInfo);
 
-	const posesFull = matrix(
-		d.poses ?? d.pose ?? d.smpl_poses ?? d.full_pose ?? d.poses_6d ?? d.rot6d,
-	);
-	const bodyPose = matrix(d.pose_body ?? d.body_pose);
-	const rootOrient = matrix(d.root_orient ?? d.global_orient);
-	const rawTrans = matrix(
-		d.trans ??
-			d.transl ??
-			d.root_pos ??
-			d.root_trans ??
-			d.smpl_trans ??
-			d.pred_cam_t ??
-			d.trans_world,
-	);
+	// A present but truncated stream must not be silently replaced by rest pose.
+	const stream = (...keys: string[]) => {
+		const key = keys.find((k) => d[k] !== undefined);
+		return key ? matrix(d[key], key) : [];
+	};
+	const fullKeys = [
+		"poses",
+		"pose",
+		"smpl_poses",
+		"full_pose",
+		"poses_6d",
+		"rot6d",
+	];
+	const bodyKeys = ["pose_body", "body_pose"];
+	const orientKeys = ["root_orient", "global_orient"];
+	const transKeys = [
+		"trans",
+		"transl",
+		"root_pos",
+		"root_trans",
+		"smpl_trans",
+		"pred_cam_t",
+		"trans_world",
+		"root_translation",
+	];
+	const posesFull = stream(...fullKeys);
+	const bodyPose = stream(...bodyKeys);
+	const rootOrient = stream(...orientKeys);
+	const rawTrans = stream(...transKeys);
+	const n = posesFull.length || bodyPose.length || rootOrient.length;
+	if (!n) throw Error("No SMPL pose frames found");
+	for (const keys of [fullKeys, bodyKeys, orientKeys, transKeys]) {
+		const key = keys.find((k) => d[k] !== undefined);
+		if (!key) continue;
+		const rows = d[key] as unknown[];
+		if (rows.length !== n)
+			throw Error(`${key} · expected ${n} frames, got ${rows.length}`);
+	}
+	if (rawTrans.length && rawTrans[0].length !== 3)
+		throw Error("SMPL translation requires XYZ per frame");
+	if (rootOrient.length && ![3, 4, 6, 9].includes(rootOrient[0].length))
+		throw Error("Invalid SMPL root orientation width");
 	// AIST++ stores smpl_trans scaled by smpl_scaling (~93.0)
 	const smplScaleRaw = Array.isArray(d.smpl_scaling)
 		? Number(d.smpl_scaling[0])
 		: Number(d.smpl_scaling);
+	const units = String(d.length_unit ?? "m").toLowerCase();
 	const transScale =
-		Number.isFinite(smplScaleRaw) && smplScaleRaw > 1 ? 1 / smplScaleRaw : 1;
+		(units === "mm" ? 0.001 : units === "cm" ? 0.01 : 1) /
+		(Number.isFinite(smplScaleRaw) && smplScaleRaw > 1 ? smplScaleRaw : 1);
 	const trans =
 		transScale === 1
 			? rawTrans
 			: rawTrans.map((r) => r.map((v) => v * transScale));
 
-	const n = posesFull.length || bodyPose.length || rootOrient.length;
-	if (!n) throw Error("No SMPL pose frames found");
-
-	const fps = recordedRate(d)?.fps ?? (d.smpl_scaling ? 60 : 30);
-	const timeField = d.time ?? d.times ?? d.timestamp ?? d.timestamps;
-	const timeCol = matrix(timeField);
-	if (timeField !== undefined && (timeCol.length !== n || timeCol[0].length !== 1 ||
-		timeCol.some((row, i) => i > 0 && row[0] <= timeCol[i - 1][0])))
-		throw Error("Time must increase strictly in seconds, one value per frame.");
-	const times = Array.from({ length: n }, (_, i) =>
-		timeCol.length === n ? timeCol[i][0] - timeCol[0][0] : i / fps,
-	);
-
+	const { fps, times } = humanTiming(d, n, d.smpl_scaling ? 60 : 30);
 	// Detect body representation: axis-angle (3), quat (4), rot6d (6), or 3x3 rotmat (9)
 	const bodySrc = bodyPose.length ? bodyPose : posesFull;
-	const hasEmbeddedRoot =
-		!bodyPose.length && posesFull.length > 0 && !rootOrient.length;
 	const bodyCols = bodySrc[0]?.length ?? 0;
-	const isRotMat = [189, 198, 207, 216].includes(bodyCols); // 21/22/23/24 * 9
-	const isRot6d =
-		d.poses_6d !== undefined ||
-		d.rot6d !== undefined ||
-		[126, 132, 138, 144].includes(bodyCols); // 21/22/23/24 * 6
-	const isQuatBody =
-		!hasEmbeddedRoot && [84, 92, 96].includes(bodyCols); // 21/23/24 * 4
-	const stride = isRotMat ? 9 : isRot6d ? 6 : isQuatBody ? 4 : 3;
-
-	const decodeJoint = (arr: number[], off: number) => {
-		if (isRotMat) return rotmatToQuat(arr, off);
-		if (isRot6d) return rot6dToQuat(arr, off);
-		if (isQuatBody)
-			return new T.Quaternion(
-				arr[off],
-				arr[off + 1],
-				arr[off + 2],
-				arr[off + 3],
-			).normalize();
-		return rotvecToQuat(arr[off], arr[off + 1], arr[off + 2]);
-	};
-
-	// Sample frame 0 root orientation to auto-detect Y-up (raw SMPL/AIST++/WHAM/SONIC) vs Z-up (AMASS).
-	const getRawRootQuat = (i: number) => {
-		if (rootOrient.length === n) {
-			const r = rootOrient[i];
-			if (r.length === 9) return rotmatToQuat(r, 0);
-			if (r.length === 6) return rot6dToQuat(r, 0);
-			if (r.length === 4) {
-				const wxyz = String(d.quat_order || "").toLowerCase() === "wxyz";
-				return wxyz
-					? new T.Quaternion(r[1], r[2], r[3], r[0]).normalize()
-					: new T.Quaternion(r[0], r[1], r[2], r[3]).normalize();
-			}
-			return rotvecToQuat(r[0], r[1], r[2]);
+	function strideOf(cols: number) {
+		if ([189, 198, 207, 216].includes(cols)) return 9;
+		if ([126, 132, 138, 144].includes(cols)) return 6;
+		if ([84, 88, 92, 96].includes(cols)) return 4;
+		if ([63, 66, 69, 72, 156, 165].includes(cols)) return 3;
+		throw Error(`Unsupported SMPL pose width · ${cols}`);
+	}
+	const stride = strideOf(bodyCols);
+	const fullStride = posesFull.length ? strideOf(posesFull[0].length) : stride;
+	const fullCount = (posesFull[0]?.length ?? 0) / fullStride;
+	// 21/23 rotations describe body-only layouts. Full SMPL, SMPL-H and
+	// SMPL-X keep their embedded root even if another field repeats it.
+	const fullRoot = [22, 24, 52, 55].includes(fullCount);
+	const hasEmbeddedRoot = !bodyPose.length && fullRoot;
+	const isRot6d = stride === 6,
+		isRotMat = stride === 9;
+	const wxyz = String(d.quat_order ?? "").toLowerCase() === "wxyz";
+	const scaleAngle = /^deg/i.test(String(d.angle_unit)) ? Math.PI / 180 : 1;
+	function decodeJoint(arr: number[], off: number, width = stride) {
+		if (width === 9) return rotmatToQuat(arr, off);
+		if (width === 6) return rot6dToQuat(arr, off);
+		if (width === 4) {
+			const q = wxyz
+				? new T.Quaternion(arr[off + 1], arr[off + 2], arr[off + 3], arr[off])
+				: new T.Quaternion().fromArray(arr, off);
+			if (q.lengthSq() < 1e-16) throw Error("Invalid zero SMPL quaternion");
+			return q.normalize();
 		}
-		if (hasEmbeddedRoot && posesFull[i].length >= stride) {
-			return decodeJoint(posesFull[i], 0);
-		}
-		return new T.Quaternion();
-	};
+		return rotvecToQuat(
+			arr[off] * scaleAngle,
+			arr[off + 1] * scaleAngle,
+			arr[off + 2] * scaleAngle,
+		);
+	}
+	function getRawRootQuat(i: number) {
+		const embedded = fullRoot
+			? decodeJoint(posesFull[i], 0, fullStride)
+			: undefined;
+		const r = rootOrient[i];
+		if (!r) return embedded ?? new T.Quaternion();
+		const q = decodeJoint(r, 0, r.length);
+		if (embedded && q.angleTo(embedded) > 1e-4)
+			throw Error(
+				`Conflicting root orientation in poses and root_orient/global_orient · frame ${i}`,
+			);
+		return q;
+	}
 
-	const q0 = getRawRootQuat(0);
-	const upTest = new T.Vector3(0, 1, 0).applyQuaternion(q0);
+	// AMASS uses Z-up even when a clip begins (or stays) on the floor.
+	// For unlabelled captures use a single decision across the whole clip.
 	const explicitUp = String(d.up_axis || "").toUpperCase();
+	const amass =
+		(d.mocap_framerate !== undefined || d.mocap_frame_rate !== undefined) &&
+		(d.dmpls !== undefined ||
+			d.surface_model_type !== undefined ||
+			[156, 165].includes(posesFull[0]?.length));
+	let upScore = 0;
+	if (!explicitUp && !amass) {
+		for (let i = 0; i < n; i += Math.max(1, Math.ceil(n / 32))) {
+			const v = new T.Vector3(0, 1, 0).applyQuaternion(getRawRootQuat(i));
+			upScore += Math.abs(v.y) - Math.abs(v.z);
+		}
+	}
 	const needsYtoZ =
-		explicitUp === "Y" ||
-		(explicitUp !== "Z" && Math.abs(upTest.y) > Math.abs(upTest.z));
+		explicitUp === "Y" || (!explicitUp && !amass && upScore > 0);
 	const yToZQuat = new T.Quaternion().setFromAxisAngle(
 		new T.Vector3(1, 0, 0),
 		Math.PI / 2,
 	);
 
 	const euler = new T.Euler(0, 0, 0, "ZYX");
-	const numBodyJoints = SMPL_JOINTS.length - 1;
+	// The remaining SMPL-H/X channels encode fingers/face, not two hand centers.
+	const numBodyJoints =
+		bodyCols === 156 || bodyCols === 165 ? 21 : SMPL_JOINTS.length - 1;
 	const rows = times.map((_, i) => {
 		const row = human.rest.slice();
 		if (trans.length === n && trans[i].length >= 3) {
@@ -835,12 +982,22 @@ export function convertSmplMotion(
 		if (needsYtoZ) qRoot.premultiply(yToZQuat);
 		qRoot.normalize().toArray(row, 3);
 
-		const src = bodySrc[i] ?? [];
+		const src = bodySrc[i];
 		const baseOffset = hasEmbeddedRoot ? stride : 0;
 		for (let j = 0; j < numBodyJoints; j++) {
 			const off = baseOffset + j * stride;
 			if (off + stride > src.length) break;
 			const q = decodeJoint(src, off);
+			if (
+				bodyPose.length &&
+				fullRoot &&
+				j < 21 &&
+				q.angleTo(decodeJoint(posesFull[i], (j + 1) * fullStride, fullStride)) >
+					1e-4
+			)
+				throw Error(
+					`Conflicting poses and pose_body/body_pose · frame ${i}, joint ${j}`,
+				);
 			euler.setFromQuaternion(q, "ZYX");
 			const ch = 7 + j * 3;
 			row[ch] = euler.z;
@@ -861,23 +1018,29 @@ export function convertSmplMotion(
 
 	const label = d.smpl_scaling
 		? "AIST++ (SMPL)"
-		: bodyCols >= 165
+		: bodyCols === 165
 			? "SMPL-X"
-			: bodyCols >= 156
+			: bodyCols === 156
 				? "SMPL-H (AMASS)"
 				: isRot6d
 					? "SMPL (6D)"
 					: isRotMat
 						? "SMPL (RotMat)"
 						: "SMPL";
-	return {
-		name,
-		rows,
-		fps,
-		times,
-		tracks: [],
-		source: `${label} · ${needsYtoZ ? "Y-up → Z-up" : "Z-up"} · ${n} frames`,
-	};
+	return withHumanTracks(
+		d,
+		human,
+		{
+			name,
+			rows,
+			fps,
+			times,
+			tracks: [],
+			source: `${label} · ${needsYtoZ ? "Y-up → Z-up" : "Z-up"} · ${n} frames`,
+		},
+		needsYtoZ,
+		transScale,
+	);
 }
 
 export function buildSmplDemoClip(human: Robot): Clip {
@@ -906,8 +1069,12 @@ export function buildSmplDemoClip(human: Robot): Clip {
 		const rA = rAnkleL
 			? rAnkleL.node.getWorldPosition(new T.Vector3())
 			: new T.Vector3(-0.1, 0, 0.08);
-		const lF = lFootL ? lFootL.node.getWorldPosition(new T.Vector3()) : lA.clone();
-		const rF = rFootL ? rFootL.node.getWorldPosition(new T.Vector3()) : rA.clone();
+		const lF = lFootL
+			? lFootL.node.getWorldPosition(new T.Vector3())
+			: lA.clone();
+		const rF = rFootL
+			? rFootL.node.getWorldPosition(new T.Vector3())
+			: rA.clone();
 		return { lA, rA, lF, rF };
 	};
 	const restPts = getFootPoints();
@@ -1069,9 +1236,9 @@ let cachedDefaultSmpl:
 	| Promise<{ name: string; data: Fields } | undefined>
 	| undefined;
 
-export function loadDefaultSmplNeutral(signal?: AbortSignal): Promise<
-	{ name: string; data: Fields } | undefined
-> {
+export function loadDefaultSmplNeutral(
+	signal?: AbortSignal,
+): Promise<{ name: string; data: Fields } | undefined> {
 	if (cachedDefaultSmpl) return cachedDefaultSmpl;
 	const pending = (async () => {
 		const metaEnv = (import.meta as { env?: { BASE_URL?: string } }).env;
@@ -1132,10 +1299,7 @@ export function loadDefaultSmplNeutral(signal?: AbortSignal): Promise<
 			// ignore
 		}
 		// 3. Default bundled CC0 realistic gender-neutral human model (public/human/neutral_human.npz)
-		const bundled = await fetchSmpl(
-			"human/neutral_human.npz",
-			"SMPL Neutral",
-		);
+		const bundled = await fetchSmpl("human/neutral_human.npz", "SMPL Neutral");
 		if (bundled) return bundled;
 		return undefined;
 	})();

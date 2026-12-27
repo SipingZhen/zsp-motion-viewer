@@ -1,8 +1,9 @@
+import { contactMeshes, rigidChecker } from "./studio/selfCollision";
 import * as T from "three";
 import { pose, type Link, type Robot } from "./robot";
 import type { Item } from "./view";
 
-export type ContactKind = "ground" | "object" | "self";
+export type ContactKind = "ground" | "object" | "near" | "self";
 
 export type ContactPoint = {
 	kind: ContactKind;
@@ -14,6 +15,7 @@ export type ContactPoint = {
 export type ContactSummary = {
 	ground: number;
 	object: number;
+	near: number;
 	self: number;
 	byItem: Map<Item, ContactKind>;
 	byMesh: Map<T.Mesh, ContactKind>;
@@ -27,13 +29,15 @@ export const CONTACT_COLORS: Record<
 > = {
 	ground: { color: 0x22c55e, emissive: 0x15803d },
 	object: { color: 0xf59e0b, emissive: 0xb45309 },
+	near: { color: 0xb47aff, emissive: 0x7432be },
 	self: { color: 0xef4444, emissive: 0xb91c1c },
 };
 
 const KIND_PRIORITY: Record<ContactKind, number> = {
 	ground: 1,
-	object: 2,
-	self: 3,
+	near: 2,
+	object: 3,
+	self: 4,
 };
 
 function mergeKind(
@@ -146,21 +150,7 @@ function collectLinkLocalPoints(link: Link): {
 	localBox: T.Box3;
 	samples: T.Vector3[];
 } | null {
-	const collMeshes: T.Mesh[] = [];
-	const visMeshes: T.Mesh[] = [];
-	link.collision.traverse((o) => {
-		if (o instanceof T.Mesh && o.geometry?.attributes.position)
-			collMeshes.push(o);
-	});
-	link.visual.traverse((o) => {
-		if (
-			o instanceof T.Mesh &&
-			!(o instanceof T.SkinnedMesh) &&
-			o.geometry?.attributes.position
-		)
-			visMeshes.push(o);
-	});
-	const meshes = collMeshes.length ? collMeshes : visMeshes;
+	const meshes = contactMeshes(link);
 	if (!meshes.length) return null;
 
 	link.node.updateMatrixWorld(true);
@@ -174,7 +164,9 @@ function collectLinkLocalPoints(link: Link): {
 		const pos = m.geometry.attributes.position;
 		const step = Math.max(1, Math.floor(pos.count / 120));
 		for (let i = 0; i < pos.count; i += step) {
-			const v = new T.Vector3().fromBufferAttribute(pos, i).applyMatrix4(tmpMat);
+			const v = new T.Vector3()
+				.fromBufferAttribute(pos, i)
+				.applyMatrix4(tmpMat);
 			localBox.expandByPoint(v);
 			raw.push(v);
 		}
@@ -254,8 +246,16 @@ function obbIntersects(a: WorldObb, b: WorldObb, margin: number): boolean {
 	) {
 		return false;
 	}
-	const ha = [a.half[0] + margin * 0.5, a.half[1] + margin * 0.5, a.half[2] + margin * 0.5];
-	const hb = [b.half[0] + margin * 0.5, b.half[1] + margin * 0.5, b.half[2] + margin * 0.5];
+	const ha = [
+		a.half[0] + margin * 0.5,
+		a.half[1] + margin * 0.5,
+		a.half[2] + margin * 0.5,
+	];
+	const hb = [
+		b.half[0] + margin * 0.5,
+		b.half[1] + margin * 0.5,
+		b.half[2] + margin * 0.5,
+	];
 	const t = b.center.clone().sub(a.center);
 	const R: number[][] = [
 		[0, 0, 0],
@@ -528,8 +528,7 @@ function sampleHeightfieldContact(
 		const z01 = hf.grid[r0 + 1][c0];
 		const z11 = hf.grid[r0 + 1][c0 + 1];
 		const zSurf =
-			(z00 * (1 - tx) + z10 * tx) * (1 - ty) +
-			(z01 * (1 - tx) + z11 * tx) * ty;
+			(z00 * (1 - tx) + z10 * tx) * (1 - ty) + (z01 * (1 - tx) + z11 * tx) * ty;
 		if (local.z <= zSurf + margin && local.z >= zSurf - 0.12) {
 			return new T.Vector3(local.x, local.y, zSurf).applyMatrix4(
 				mesh.matrixWorld,
@@ -539,10 +538,14 @@ function sampleHeightfieldContact(
 	return null;
 }
 
+export const DEFAULT_NEAR_CM = 2;
+
 export function detectContacts(
 	robot: Robot | undefined,
 	items: Item[],
 	currentRow: number[],
+	selfMargin = DEFAULT_NEAR_CM / 100,
+	ignoreAssembly = true,
 ): ContactSummary {
 	const byItem = new Map<Item, ContactKind>();
 	const byMesh = new Map<T.Mesh, ContactKind>();
@@ -550,12 +553,14 @@ export function detectContacts(
 	const points: ContactPoint[] = [];
 	let groundCount = 0;
 	let objectCount = 0;
-	let selfCount = 0;
+	let selfCount = 0,
+		nearCount = 0;
 
 	if (!robot) {
 		return {
 			ground: 0,
 			object: 0,
+			near: 0,
 			self: 0,
 			byItem,
 			byMesh,
@@ -564,9 +569,15 @@ export function detectContacts(
 		};
 	}
 
-	const cache = robotCache.get(robot) ?? buildRobotContactCache(robot, currentRow);
+	const cache =
+		robotCache.get(robot) ?? buildRobotContactCache(robot, currentRow);
 	const itemByLink = new Map<Link, Item>();
-	const sceneObjects: { item: Item; mesh: T.Mesh; obb: WorldObb; hf?: HeightfieldInfo }[] = [];
+	const sceneObjects: {
+		item: Item;
+		mesh: T.Mesh;
+		obb: WorldObb;
+		hf?: HeightfieldInfo;
+	}[] = [];
 
 	for (const item of items) {
 		if (item.link) {
@@ -574,7 +585,11 @@ export function detectContacts(
 		} else if (item.body.visible) {
 			item.body.updateMatrixWorld(true);
 			item.body.traverse((o) => {
-				if (o instanceof T.Mesh && o.visible && o.geometry?.attributes.position) {
+				if (
+					o instanceof T.Mesh &&
+					o.visible &&
+					o.geometry?.attributes.position
+				) {
 					const mc = getMeshCache(o);
 					if (!mc.localBox.isEmpty()) {
 						sceneObjects.push({
@@ -606,7 +621,6 @@ export function detectContacts(
 
 	const GROUND_Z = 0.018;
 	const OBJECT_MARGIN = 0.014;
-	const SELF_MARGIN = 0.008;
 
 	// 1. Ground contact (Z <= GROUND_Z)
 	for (let i = 0; i < cache.parts.length; i++) {
@@ -643,7 +657,12 @@ export function detectContacts(
 		const pObb = obbs[i];
 		for (const obj of sceneObjects) {
 			const pt = obj.hf
-				? sampleHeightfieldContact(pObb.worldSamples, obj.mesh, obj.hf, OBJECT_MARGIN)
+				? sampleHeightfieldContact(
+						pObb.worldSamples,
+						obj.mesh,
+						obj.hf,
+						OBJECT_MARGIN,
+					)
 				: findObbContactPoint(pObb, obj.obb, OBJECT_MARGIN, false);
 			if (pt) {
 				markPart(part, "object");
@@ -660,31 +679,49 @@ export function detectContacts(
 		}
 	}
 
-	// 3. Self-contact between non-adjacent limbs/links
-	for (let i = 0; i < cache.parts.length; i++) {
-		const pA = cache.parts[i];
-		const obbA = obbs[i];
-		for (let j = i + 1; j < cache.parts.length; j++) {
-			const pB = cache.parts[j];
-			if (cache.ignoredSelfPairs.has(pairKey(pA.id, pB.id))) continue;
-			const pt = findObbContactPoint(obbA, obbs[j], SELF_MARGIN, true);
-			if (pt) {
-				markPart(pA, "self");
-				markPart(pB, "self");
-				selfCount++;
-				points.push({
-					kind: "self",
-					position: pt,
-					a: pA.name,
-					b: pB.name,
-				});
+	// Skinned meshes use the same bone proxies as the motion scan.
+	if (cache.skinned) {
+		for (const [i, pA] of cache.parts.entries()) {
+			for (let j = i + 1; j < cache.parts.length; j++) {
+				const pB = cache.parts[j];
+				if (cache.ignoredSelfPairs.has(pairKey(pA.id, pB.id))) continue;
+				const collision = findObbContactPoint(obbs[i], obbs[j], 0, true);
+				const position =
+					collision ??
+					(selfMargin > 0
+						? findObbContactPoint(obbs[i], obbs[j], selfMargin, true)
+						: null);
+				if (!position) continue;
+				const kind = collision ? "self" : "near";
+				markPart(pA, kind);
+				markPart(pB, kind);
+				if (collision) selfCount++;
+				else nearCount++;
+				points.push({ kind, position, a: pA.name, b: pB.name });
 			}
 		}
+	} else {
+		rigidChecker(robot, currentRow).check(
+			currentRow,
+			() => {},
+			(a, b, kind, position) => {
+				for (const link of [a, b]) {
+					const item = itemByLink.get(link);
+					if (item) mergeKind(byItem, item, kind);
+				}
+				if (kind === "self") selfCount++;
+				else nearCount++;
+				points.push({ kind, position, a: a.name, b: b.name });
+			},
+			selfMargin,
+			ignoreAssembly,
+		);
 	}
 
 	return {
 		ground: groundCount,
 		object: objectCount,
+		near: nearCount,
 		self: selfCount,
 		byItem,
 		byMesh,
@@ -693,6 +730,17 @@ export function detectContacts(
 	};
 }
 
+export function selfChecker(robot: Robot, row: number[]) {
+	const cache = robotCache.get(robot) ?? buildRobotContactCache(robot, row);
+	if (!cache.skinned) return rigidChecker(robot, row);
+	return {
+		mode: "skin" as const,
+		check(current: number[], hit: (pair: string) => void) {
+			for (const p of detectContacts(robot, [], current, 0).points)
+				if (p.kind === "self") hit(`${p.a} ↔ ${p.b}`);
+		},
+	};
+}
 type SavedMat = {
 	color: number;
 	emissive: number;
@@ -700,11 +748,21 @@ type SavedMat = {
 
 const savedMats = new WeakMap<T.Material, SavedMat>();
 
-function ensureUniqueMaterial(mesh: T.Mesh, ownerCounts: Map<T.Material, number>) {
+function ensureUniqueMaterial(
+	mesh: T.Mesh,
+	ownerCounts: Map<T.Material, number>,
+) {
 	const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 	let changed = false;
 	const next = mats.map((m) => {
-		if (!m || !(m instanceof T.MeshStandardMaterial || m instanceof T.MeshPhongMaterial || m instanceof T.MeshLambertMaterial))
+		if (
+			!m ||
+			!(
+				m instanceof T.MeshStandardMaterial ||
+				m instanceof T.MeshPhongMaterial ||
+				m instanceof T.MeshLambertMaterial
+			)
+		)
 			return m;
 		if ((ownerCounts.get(m) ?? 0) > 1 && !m.userData.contactCloned) {
 			const c = m.clone();
@@ -772,6 +830,7 @@ function updateSkinnedVertexColors(
 	const cMap: Record<ContactKind, [number, number, number]> = {
 		ground: [0.18, 0.92, 0.42],
 		object: [1.0, 0.68, 0.12],
+		near: [0.71, 0.48, 1],
 		self: [1.0, 0.24, 0.24],
 	};
 
@@ -820,6 +879,12 @@ const markerMats: Record<ContactKind, T.MeshBasicMaterial> = {
 	}),
 	object: new T.MeshBasicMaterial({
 		color: 0xf59e0b,
+		transparent: true,
+		opacity: 0.92,
+		depthTest: false,
+	}),
+	near: new T.MeshBasicMaterial({
+		color: CONTACT_COLORS.near.color,
 		transparent: true,
 		opacity: 0.92,
 		depthTest: false,

@@ -4,70 +4,8 @@ import type { Clip } from "../motion";
 import { channels } from "./swap";
 import { lowest, pose, type Link, type Robot } from "../robot";
 
-type BvhNode = {
-	name: string;
-	offset: [number, number, number];
-	channels: string[];
-	children: BvhNode[];
-	endOffset?: [number, number, number];
-};
-
-function parseHierarchy(lines: string[]) {
-	let i = 0;
-	function parseNode(): BvhNode {
-		const header = lines[i++].trim();
-		const name = header.replace(/^(ROOT|JOINT)\s+/i, "").trim();
-		if (lines[i]?.trim() === "{") i++;
-		const node: BvhNode = {
-			name,
-			offset: [0, 0, 0],
-			channels: [],
-			children: [],
-		};
-		while (i < lines.length) {
-			const line = lines[i].trim();
-			if (!line) {
-				i++;
-				continue;
-			}
-			if (line === "}") {
-				i++;
-				break;
-			}
-			if (/^OFFSET\b/i.test(line)) {
-				const nums = line.split(/\s+/).slice(1).map(Number);
-				node.offset = [nums[0] || 0, nums[1] || 0, nums[2] || 0];
-				i++;
-			} else if (/^CHANNELS\b/i.test(line)) {
-				const parts = line.split(/\s+/);
-				const count = Number(parts[1]) || 0;
-				node.channels = parts.slice(2, 2 + count);
-				i++;
-			} else if (/^JOINT\b/i.test(line)) {
-				node.children.push(parseNode());
-			} else if (/^End\s+Site\b/i.test(line)) {
-				i++;
-				if (lines[i]?.trim() === "{") i++;
-				while (i < lines.length && lines[i].trim() !== "}") {
-					const sub = lines[i].trim();
-					if (/^OFFSET\b/i.test(sub)) {
-						const nums = sub.split(/\s+/).slice(1).map(Number);
-						node.endOffset = [nums[0] || 0, nums[1] || 0, nums[2] || 0];
-					}
-					i++;
-				}
-				if (lines[i]?.trim() === "}") i++;
-			} else {
-				i++;
-			}
-		}
-		return node;
-	}
-	while (i < lines.length && !/^ROOT\b/i.test(lines[i].trim())) i++;
-	if (i >= lines.length) throw Error("Invalid BVH: missing ROOT");
-	const root = parseNode();
-	return { root, nextIndex: i };
-}
+import { axesOf, type BvhNode, parseHierarchy, decodeBvh } from "./bvhData";
+import { runWorker } from "./importer";
 
 function makeHelpers(axis: T.Vector3) {
 	const frame = new T.AxesHelper(0.08);
@@ -85,88 +23,31 @@ function makeHelpers(axis: T.Vector3) {
 	return { frame, arrow };
 }
 
-function channelQuat(channels: string[], values: number[], offset: number) {
-	const q = new T.Quaternion();
-	const qStep = new T.Quaternion();
-	const deg = Math.PI / 180;
-	for (let k = 0; k < channels.length; k++) {
-		const ch = channels[k];
-		const v = (values[offset + k] || 0) * deg;
-		if (ch === "Xrotation") {
-			qStep.setFromAxisAngle(new T.Vector3(1, 0, 0), v);
-			q.multiply(qStep);
-		} else if (ch === "Yrotation") {
-			qStep.setFromAxisAngle(new T.Vector3(0, 1, 0), v);
-			q.multiply(qStep);
-		} else if (ch === "Zrotation") {
-			qStep.setFromAxisAngle(new T.Vector3(0, 0, 1), v);
-			q.multiply(qStep);
-		}
-	}
-	return q.normalize();
-}
-
-function channelPos(
-	channels: string[],
-	values: number[],
-	offset: number,
-	scale: number,
-	baseOffset: [number, number, number],
-): [number, number, number] {
-	let x = baseOffset[0] * scale,
-		y = baseOffset[1] * scale,
-		z = baseOffset[2] * scale;
-	for (let k = 0; k < channels.length; k++) {
-		const ch = channels[k];
-		const v = (values[offset + k] || 0) * scale;
-		if (ch === "Xposition") x += v;
-		else if (ch === "Yposition") y += v;
-		else if (ch === "Zposition") z += v;
-	}
-	return [x, y, z];
-}
-
 // JSON/NPZ exports store just the hierarchy. Their frames are already in
 // viewer coordinates and must not pass through BVH conversion a second time.
 export function readBvhSkeleton(name: string, hierarchy: string) {
 	const lines = hierarchy.split(/\r?\n/);
 	const { root, nextIndex } = parseHierarchy(lines);
-	return buildSkeleton(name, lines, root, nextIndex).robot;
+	return buildSkeleton(name, lines, root, nextIndex);
 }
 
-function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextIndex: number) {
-	// Measure rest skeleton bounds to infer cm/mm -> m scaling and Y-up vs Z-up.
-	const box = new T.Box3();
-	function measureRest(node: BvhNode, acc: T.Vector3) {
-		const p = acc.clone().add(new T.Vector3(...node.offset));
-		box.expandByPoint(p);
-		if (node.endOffset)
-			box.expandByPoint(p.clone().add(new T.Vector3(...node.endOffset)));
-		for (const c of node.children) measureRest(c, p);
-	}
-	measureRest(bvhRoot, new T.Vector3());
-	const size = box.getSize(new T.Vector3());
-	const maxSpan = Math.max(size.x, size.y, size.z);
-	const scale = maxSpan > 400 ? 0.001 : maxSpan > 4 ? 0.01 : 1;
-	const isYUp = size.y >= size.z;
-
+function buildSkeleton(
+	name: string,
+	lines: string[],
+	bvhRoot: BvhNode,
+	nextIndex: number,
+) {
+	const { scale, isYUp, yToZ } = axesOf(bvhRoot);
 	// Build articulated human Robot directly from BVH hierarchy
 	const rootGroup = new T.Group();
 	const links: Link[] = [];
 	const joints: Link[] = [];
-	const channelBindings: {
-		node: BvhNode;
-		channelOffset: number;
-		jointIndex: number; // -1 for root
-	}[] = [];
-
 	const axes3: { suffix: string; vec: T.Vector3 }[] = [
 		{ suffix: "z", vec: new T.Vector3(0, 0, 1) },
 		{ suffix: "y", vec: new T.Vector3(0, 1, 0) },
 		{ suffix: "x", vec: new T.Vector3(1, 0, 0) },
 	];
 
-	let chCursor = 0;
 	const usedNames = new Set<string>();
 	function uniqueName(raw: string) {
 		let candidate = raw || "joint";
@@ -184,8 +65,6 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 		depth: number,
 		isRoot: boolean,
 	) {
-		const chOffset = chCursor;
-		chCursor += bvh.channels.length;
 		const cleanName = uniqueName(bvh.name);
 		const offVec = new T.Vector3(...bvh.offset).multiplyScalar(scale);
 
@@ -214,7 +93,7 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 				frame,
 				arrow,
 			});
-			channelBindings.push({ node: bvh, channelOffset: chOffset, jointIndex: -1 });
+
 			for (const c of bvh.children)
 				buildTree(c, node, visual, cleanName, 1, false);
 			return;
@@ -242,7 +121,6 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 		base.position.copy(offVec);
 		parentNode.add(base);
 
-		const startJointIndex = 7 + joints.length;
 		let curParent: T.Group = base;
 		let curParentName = parentName;
 		let lastNode = base;
@@ -275,7 +153,13 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 					const headCenter: [number, number, number] = endVec
 						? [endVec.x * 0.48, endVec.y * 0.48, endVec.z * 0.48]
 						: [0, 0.08, 0];
-					addSphereMesh(visual, 0.092, undefined, [0.9, 1.12, 0.96], headCenter);
+					addSphereMesh(
+						visual,
+						0.092,
+						undefined,
+						[0.9, 1.12, 0.96],
+						headCenter,
+					);
 				} else if (isFinger) {
 					addSphereMesh(visual, 0.008);
 				} else {
@@ -297,6 +181,7 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 				name: linkName,
 				joint: jointName,
 				type: "revolute",
+				eulerAxis: suffix as Link["eulerAxis"],
 				parent: curParentName,
 				depth: depth + ai,
 				index: 7 + joints.length,
@@ -317,21 +202,12 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 			lastVisual = visual;
 			lastDepth = l.depth;
 		}
-		channelBindings.push({
-			node: bvh,
-			channelOffset: chOffset,
-			jointIndex: startJointIndex,
-		});
 		for (const c of bvh.children)
 			buildTree(c, lastNode, lastVisual, cleanName, lastDepth + 1, false);
 	}
 
 	buildTree(bvhRoot, rootGroup, undefined, "", 0, true);
 
-	const yToZ = new T.Quaternion().setFromAxisAngle(
-		new T.Vector3(1, 0, 0),
-		Math.PI / 2,
-	);
 	const restQuat = isYUp ? yToZ : new T.Quaternion();
 	const rest = [
 		0,
@@ -352,7 +228,11 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 		warnings: [],
 		files: new Map(),
 		path: `bvh://${name}`,
-		bvhHierarchy: lines.slice(0, nextIndex).map(l => l.trim()).filter(Boolean).join("\n"),
+		bvhHierarchy: lines
+			.slice(0, nextIndex)
+			.map((l) => l.trim())
+			.filter(Boolean)
+			.join("\n"),
 		inertials: [],
 		usedMeshes: new Set(),
 	};
@@ -361,106 +241,34 @@ function buildSkeleton(name: string, lines: string[], bvhRoot: BvhNode, nextInde
 	if (Number.isFinite(low)) rest[2] = -low;
 	pose(robot, rest);
 
-	return { robot, channelBindings, scale, isYUp, yToZ };
+	return robot;
 }
 
-export function parseBvh(
+function assemble(
 	name: string,
-	text: string,
-): { robot: Robot; clip: Clip } {
-	const lines = text.split(/\r?\n/);
-	const { root: bvhRoot, nextIndex } = parseHierarchy(lines);
-
-	// Locate MOTION header
-	let i = nextIndex;
-	while (i < lines.length && !/^MOTION\b/i.test(lines[i].trim())) i++;
-	if (i >= lines.length) throw Error("Invalid BVH: missing MOTION section");
-	i++;
-	let frameCount = 0;
-	let frameTime = 1 / 30;
-	while (i < lines.length) {
-		const line = lines[i].trim();
-		if (!line) {
-			i++;
-			continue;
-		}
-		const fm = line.match(/^Frames:\s*(\d+)/i);
-		if (fm) {
-			frameCount = Number(fm[1]);
-			i++;
-			continue;
-		}
-		const tm = line.match(/^Frame\s+Time:\s*([0-9eE.+-]+)/i);
-		if (tm) {
-			const dt = Number(tm[1]);
-			if (Number.isFinite(dt) && dt > 0) frameTime = dt;
-			i++;
-			continue;
-		}
-		break;
-	}
-
-	const rawFrames: number[][] = [];
-	for (; i < lines.length; i++) {
-		const line = lines[i].trim();
-		if (!line) continue;
-		const nums = line.split(/\s+/).map(Number);
-		if (nums.every(Number.isFinite)) rawFrames.push(nums);
-	}
-	if (!rawFrames.length) throw Error("BVH contains no motion frames");
-	if (frameCount > 0 && rawFrames.length > frameCount)
-		rawFrames.length = frameCount;
-
-	const { robot, channelBindings, scale, isYUp, yToZ } =
-		buildSkeleton(name, lines, bvhRoot, nextIndex);
-	const { rest } = robot;
-	const fps = 1 / frameTime;
-	const euler = new T.Euler(0, 0, 0, "ZYX");
-	const times = rawFrames.map((_, idx) => idx * frameTime);
-	const rows = rawFrames.map((vals) => {
-		const row = rest.slice();
-		for (const b of channelBindings) {
-			if (b.jointIndex < 0) {
-				const [px, py, pz] = channelPos(
-					b.node.channels,
-					vals,
-					b.channelOffset,
-					scale,
-					b.node.offset,
-				);
-				if (isYUp) {
-					row[0] = px;
-					row[1] = -pz;
-					row[2] = py;
-				} else {
-					row[0] = px;
-					row[1] = py;
-					row[2] = pz;
-				}
-				const q = channelQuat(b.node.channels, vals, b.channelOffset);
-				if (isYUp) q.premultiply(yToZ);
-				q.normalize().toArray(row, 3);
-			} else {
-				const q = channelQuat(b.node.channels, vals, b.channelOffset);
-				euler.setFromQuaternion(q, "ZYX");
-				row[b.jointIndex] = euler.z;
-				row[b.jointIndex + 1] = euler.y;
-				row[b.jointIndex + 2] = euler.x;
-			}
-		}
-		return row;
-	});
-
-	const clip: Clip = {
-		order: channels(robot),
-		name: name.split("/").pop() || name,
-		rows,
-		fps,
-		times,
-		tracks: [],
-		source: `BVH · ${Math.round(fps)} FPS · ${isYUp ? "Y-up → Z-up" : "Z-up"}${scale === 0.01 ? " · cm → m" : ""}`,
-	};
+	{ hierarchy, clip }: ReturnType<typeof decodeBvh>,
+) {
+	const robot = readBvhSkeleton(name, hierarchy);
+	clip.order = channels(robot);
 	return { robot, clip };
+}
+export function parseBvh(name: string, text: string) {
+	return assemble(name, decodeBvh(name, text));
+}
+export async function readBvh(name: string, file: File, signal: AbortSignal) {
+	signal.throwIfAborted();
+	if (typeof Worker === "undefined" || file.size < 256000) {
+		const text = await file.text();
+		signal.throwIfAborted();
+		return parseBvh(name, text);
+	}
+	const data = await runWorker<ReturnType<typeof decodeBvh>>(
+		new Worker(new URL("./bvhWorker.ts", import.meta.url), { type: "module" }),
+		{ file, name },
+		signal,
+	);
+	signal.throwIfAborted();
+	return assemble(name, data);
 }
 
 function normJointName(raw: string): string {
@@ -482,6 +290,9 @@ function matchBvhLinksToSmpl(bvhRobot: Robot): Map<string, Link> {
 	const hasArm = candidates.some((c) =>
 		/^(left|l)(upper)?arm$|^lhumerus$/.test(c.norm),
 	);
+	const legIsThigh =
+		candidates.some((c) => c.norm === "leftshin") &&
+		!candidates.some((c) => c.norm === "leftupleg");
 	const hasBareSpine = candidates.some((c) => c.norm === "spine");
 	const hasAnkle = candidates.some((c) => /^(left|l)ankle$/.test(c.norm));
 	const hasWrist = candidates.some((c) => /^(left|l)wrist$/.test(c.norm));
@@ -490,19 +301,57 @@ function matchBvhLinksToSmpl(bvhRobot: Robot): Map<string, Link> {
 		["pelvis", [/^hips?$/, /^pelvis$/, /^root$/]],
 		[
 			"left_hip",
-			[/^leftupleg$/, /^lhip$/, /^lefthip$/, /^lthigh$/, /^leftthigh$/, /^lfemur$/],
+			legIsThigh
+				? [/^leftleg$/]
+				: [
+						/^leftupleg$/,
+						/^lhip$/,
+						/^lefthip$/,
+						/^lthigh$/,
+						/^leftthigh$/,
+						/^lfemur$/,
+					],
 		],
 		[
 			"right_hip",
-			[/^rightupleg$/, /^rhip$/, /^righthip$/, /^rthigh$/, /^rightthigh$/, /^rfemur$/],
+			legIsThigh
+				? [/^rightleg$/]
+				: [
+						/^rightupleg$/,
+						/^rhip$/,
+						/^righthip$/,
+						/^rthigh$/,
+						/^rightthigh$/,
+						/^rfemur$/,
+					],
 		],
 		[
 			"left_knee",
-			[/^leftleg$/, /^lknee$/, /^leftknee$/, /^lshin$/, /^leftshin$/, /^leftcalf$/, /^ltibia$/],
+			legIsThigh
+				? [/^leftshin$/]
+				: [
+						/^leftleg$/,
+						/^lknee$/,
+						/^leftknee$/,
+						/^lshin$/,
+						/^leftshin$/,
+						/^leftcalf$/,
+						/^ltibia$/,
+					],
 		],
 		[
 			"right_knee",
-			[/^rightleg$/, /^rknee$/, /^rightknee$/, /^rshin$/, /^rightshin$/, /^rightcalf$/, /^rtibia$/],
+			legIsThigh
+				? [/^rightshin$/]
+				: [
+						/^rightleg$/,
+						/^rknee$/,
+						/^rightknee$/,
+						/^rshin$/,
+						/^rightshin$/,
+						/^rightcalf$/,
+						/^rtibia$/,
+					],
 		],
 		[
 			"left_ankle",
@@ -544,20 +393,34 @@ function matchBvhLinksToSmpl(bvhRobot: Robot): Map<string, Link> {
 			"spine3",
 			hasBareSpine
 				? [/^spine2$/, /^spine3$/, /^upperchest$/, /^chest2$/]
-				: [/^spine3$/, /^upperchest$/, /^chest2$/],
+				: [/^spine3$/, /^upperchest$/, /^chest2$/, /^chest$/],
 		],
 		["neck", [/^neck$/, /^neck1$/, /^lowerneck$/]],
 		["head", [/^head$/]],
 		[
 			"left_collar",
 			hasArm
-				? [/^leftshoulder$/, /^lshoulder$/, /^leftcollar$/, /^lcollar$/, /^leftclavicle$/, /^lclavicle$/]
+				? [
+						/^leftshoulder$/,
+						/^lshoulder$/,
+						/^leftcollar$/,
+						/^lcollar$/,
+						/^leftclavicle$/,
+						/^lclavicle$/,
+					]
 				: [/^leftcollar$/, /^lcollar$/, /^leftclavicle$/, /^lclavicle$/],
 		],
 		[
 			"right_collar",
 			hasArm
-				? [/^rightshoulder$/, /^rshoulder$/, /^rightcollar$/, /^rcollar$/, /^rightclavicle$/, /^rclavicle$/]
+				? [
+						/^rightshoulder$/,
+						/^rshoulder$/,
+						/^rightcollar$/,
+						/^rcollar$/,
+						/^rightclavicle$/,
+						/^rclavicle$/,
+					]
 				: [/^rightcollar$/, /^rcollar$/, /^rightclavicle$/, /^rclavicle$/],
 		],
 		[
@@ -569,16 +432,36 @@ function matchBvhLinksToSmpl(bvhRobot: Robot): Map<string, Link> {
 		[
 			"right_shoulder",
 			hasArm
-				? [/^rightarm$/, /^rightupperarm$/, /^rarm$/, /^rupperarm$/, /^rhumerus$/]
+				? [
+						/^rightarm$/,
+						/^rightupperarm$/,
+						/^rarm$/,
+						/^rupperarm$/,
+						/^rhumerus$/,
+					]
 				: [/^rightshoulder$/, /^rshoulder$/, /^rightarm$/, /^rarm$/],
 		],
 		[
 			"left_elbow",
-			[/^leftforearm$/, /^leftlowerarm$/, /^lforearm$/, /^lelbow$/, /^leftelbow$/, /^lradius$/],
+			[
+				/^leftforearm$/,
+				/^leftlowerarm$/,
+				/^lforearm$/,
+				/^lelbow$/,
+				/^leftelbow$/,
+				/^lradius$/,
+			],
 		],
 		[
 			"right_elbow",
-			[/^rightforearm$/, /^rightlowerarm$/, /^rforearm$/, /^relbow$/, /^rightelbow$/, /^rradius$/],
+			[
+				/^rightforearm$/,
+				/^rightlowerarm$/,
+				/^rforearm$/,
+				/^relbow$/,
+				/^rightelbow$/,
+				/^rradius$/,
+			],
 		],
 		[
 			"left_wrist",
@@ -622,6 +505,41 @@ const LIMB_CHILD: Record<string, string> = {
 	left_elbow: "left_wrist",
 	right_elbow: "right_wrist",
 };
+
+// For rigs with local X along each bone the zero-angle skeleton is not a
+// reference T pose. Map SMPL's left/up axes to the joint-local axes instead.
+// This calibration is constant throughout the clip, including falls.
+function localBoneBases(
+	map: Map<string, Link>,
+	rest: (T.Vector3 | undefined)[],
+) {
+	const [pelvis, left, right, spine] = rest;
+	if (!pelvis || !left || !right || !spine) return;
+	const up = spine.clone().sub(pelvis).normalize();
+	const lateral = left.clone().sub(right).normalize();
+	if (up.x < 0.8 || lateral.y > -0.8) return;
+	const soma = map.get("left_knee")?.name.toLowerCase() === "leftshin";
+	// Signed axes 1, 2, 3 denote local X, Y, Z. SOMA mirrors right limb offsets.
+	const basis = (x: number, y: number) => {
+		const axis = (id: number) =>
+			new T.Vector3().setComponent(Math.abs(id) - 1, Math.sign(id));
+		const a = axis(x),
+			b = axis(y);
+		return new T.Quaternion().setFromRotationMatrix(
+			new T.Matrix4().makeBasis(a, b, a.clone().cross(b)),
+		);
+	};
+	return SMPL_JOINTS.map(({ name }) => {
+		const side = name.startsWith("left_") ? 1 : -1;
+		if (/_(hip|knee)$/.test(name))
+			return soma ? basis(3, -side) : basis(-3, -1);
+		if (/_(ankle|foot)$/.test(name))
+			return soma ? basis(3, -2 * side) : basis(-3, 2);
+		if (/_(collar|shoulder|elbow|wrist|hand)$/.test(name))
+			return soma ? basis(1, -3 * side) : basis(side, 3 * side);
+		return basis(3, 1);
+	});
+}
 
 export function retargetBvhToSmpl(
 	bvhRobot: Robot,
@@ -696,8 +614,23 @@ export function retargetBvhToSmpl(
 	}
 
 	// Height scale ratio between SMPL human and BVH skeleton so strides match body proportions
-	const bvhPelvisZ = bvhRestPos[0]?.z ?? bvhRobot.rest[2];
-	const smplPelvisZ = smplRestPos[0]?.z ?? smplHuman.rest[2];
+	const bases = localBoneBases(map, bvhRestPos);
+	// In these rigs the unrotated limbs are horizontal. Estimate the
+	// hip height from segment lengths rather than the rest bounding box.
+	const legHeight = (p: (T.Vector3 | undefined)[], up: "x" | "z") => {
+		const [root, hip, knee, ankle] = [p[0], p[1], p[4], p[7]];
+		return root && hip && knee && ankle
+			? Math.abs(root[up] - hip[up]) +
+					hip.distanceTo(knee) +
+					knee.distanceTo(ankle)
+			: 0;
+	};
+	const bvhPelvisZ = bases
+		? legHeight(bvhRestPos, "x")
+		: (bvhRestPos[0]?.z ?? bvhRobot.rest[2]);
+	const smplPelvisZ = bases
+		? legHeight(smplRestPos, "z")
+		: (smplRestPos[0]?.z ?? smplHuman.rest[2]);
 	const heightScale =
 		bvhPelvisZ > 0.3 && smplPelvisZ > 0.3
 			? Math.max(0.5, Math.min(1.8, smplPelvisZ / bvhPelvisZ))
@@ -721,6 +654,10 @@ export function retargetBvhToSmpl(
 			const invRest = bvhRestInvQ[j];
 			if (bLink && invRest) {
 				bLink.node.getWorldQuaternion(curQ);
+				if (bases) {
+					targetWorldQ[j] = curQ.clone().multiply(bases[j]).normalize();
+					continue;
+				}
 				deltaQ.copy(curQ).multiply(invRest);
 				targetWorldQ[j] = deltaQ
 					.clone()
@@ -764,7 +701,10 @@ export function retargetBvhToSmpl(
 	return {
 		...bvhClip,
 		order: channels(smplHuman),
-		tracks: bvhClip.tracks.map((t, i) => ({ ...t, index: smplHuman.rest.length + 7 * i })),
+		tracks: bvhClip.tracks.map((t, i) => ({
+			...t,
+			index: smplHuman.rest.length + 7 * i,
+		})),
 		velocity: undefined,
 		effort: undefined,
 		rows,

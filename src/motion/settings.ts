@@ -1,3 +1,4 @@
+import { AmbiguousJoint } from "./fields";
 import {
 	convert,
 	inspect,
@@ -28,6 +29,7 @@ export type MotionInput = {
 	columns: Map<string, number>;
 	overrides: Preferences;
 	rateSource: string;
+	unused: string[];
 };
 
 // The file picker exposes relative paths only for directory imports.
@@ -56,7 +58,10 @@ function defaults(
 	for (const key of foldersOf(name)) Object.assign(folder, folders.get(key));
 	const applied: Options = {
 		...base,
-		fps: rate?.fps ?? folder.fps ?? (lafan ? 30 : base.fps),
+		fps:
+			rate?.fps ??
+			folder.fps ??
+			(data.bones_seed ? 120 : lafan ? 30 : base.fps),
 		unit: /^(deg|rad)/i.test(String(data.angle_unit ?? data.units ?? data.unit))
 			? base.unit
 			: (folder.unit ?? base.unit),
@@ -85,9 +90,11 @@ function defaults(
 					? `File · ${rate.key}`
 					: folder.fps
 						? "Folder"
-						: lafan
-							? "LAFAN1"
-							: "Default";
+						: data.bones_seed
+							? "BONES-SEED"
+							: lafan
+								? "LAFAN1"
+								: "Default";
 	return { applied, rateSource };
 }
 export function sourceOptions(
@@ -105,6 +112,43 @@ export function prepare(
 	folders: Folders,
 	manual?: { options: Options; map: number[] },
 ) {
+	// A leading timestamp/frame index is common in headerless qpos tables.
+	// Require an exact layout and a plausible quaternion before dropping a column.
+	const raw = data.motion;
+	if (
+		Array.isArray(raw) &&
+		raw.length >= 2 &&
+		!data.time &&
+		!data.joint_names &&
+		Array.isArray(raw[0]) &&
+		raw[0].length === robot.joints.length + 8 &&
+		raw.every(
+			(r, i) =>
+				Array.isArray(r) &&
+				r.length === raw[0].length &&
+				Number.isFinite(r[0]) &&
+				(!i || r[0] > raw[i - 1][0]),
+		)
+	) {
+		const motion = raw.map((r) => r.slice(1));
+		if (
+			[0, 3].some((k) =>
+				motion.every(
+					(r) =>
+						Math.abs(Math.hypot(r[k], r[k + 1], r[k + 2], r[k + 3]) - 1) < 0.02,
+				),
+			)
+		) {
+			const index =
+				Number.isInteger(raw[0][0]) &&
+				raw.every((r, i) => r[0] === raw[0][0] + i);
+			data = {
+				...data,
+				motion,
+				...(index ? {} : { time: raw.map((r) => r[0]) }),
+			};
+		}
+	}
 	const base = inspect(data, robot);
 	const overrides: Preferences = {};
 	if (manual) {
@@ -117,7 +161,11 @@ export function prepare(
 		Object.assign(base, { joint, pos, rot, obj, objRot, time, packed });
 	}
 	const config = defaults(name, data, base, folders, overrides);
-	const map = manual?.map ?? mapping(data, robot, config.applied).map;
+	const detected = mapping(data, robot, config.applied);
+	if (!manual && detected.duplicate !== undefined)
+		throw new AmbiguousJoint(detected.duplicate);
+	const map = manual?.map ?? detected.map;
+	const unused = detected.labels.filter((_, i) => !map.includes(i));
 	const columns = new Map(
 		robot.joints.map((joint, i) => [joint.joint, map[i]]),
 	);
@@ -127,6 +175,7 @@ export function prepare(
 		base,
 		overrides,
 		columns,
+		unused,
 		...config,
 	};
 	return { input, clip: convert(name, data, robot, config.applied, map) };

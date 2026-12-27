@@ -12,10 +12,10 @@ import {
 	Rows3,
 	X,
 } from "lucide-react";
-import { Quaternion, Vector3 } from "three";
+import { Vector3 } from "three";
 import { effectiveJointLimits, type RobotLimitConfig } from "./limits";
 import type { Clip } from "./motion";
-import { derivative, locate } from "./motion/editor";
+import { derivative, locate, rootSpin } from "./motion/editor";
 import { sampleProbe, type Probe } from "./probe";
 import { lowest, pose, type Robot } from "./robot";
 import type { Item, Stage } from "./view";
@@ -41,6 +41,11 @@ type Spec = {
 	name: string;
 	metric: string;
 };
+export type CurvePreset = {
+	specs?: Spec[];
+	layout: "grid" | "stack";
+	limits: boolean;
+};
 type LimitLine = {
 	value: number;
 	kind: "min" | "max";
@@ -52,6 +57,7 @@ type Line = {
 	values: number[];
 	unit: string;
 	distance?: number;
+	readFrame?: (frame: number) => number;
 	color: string;
 	limits: LimitLine[];
 };
@@ -77,11 +83,12 @@ const signals = {
 	Contact: ["Contact"],
 };
 
-function metricsFor(source: Source, c: Clip) {
+function metricsFor(source: Source, c: Clip, name: string, robot?: Robot) {
 	const list = [...signals[source]];
 	if (source === "Joint") {
-		if (c.velocity) list.push("Recorded velocity");
-		if (c.effort) list.push("Effort");
+		const index = robot?.joints.findIndex((j) => j.joint === name) ?? -1;
+		if (Number.isFinite(c.velocity?.[0][index])) list.push("Recorded velocity");
+		if (Number.isFinite(c.effort?.[0][index])) list.push("Effort");
 	}
 	return list;
 }
@@ -126,16 +133,24 @@ function fromItem(item: Item): Spec {
 	return { ...base, source: "Link", name: item.name, metric: "Link Z" };
 }
 
-function linkSamples(robot: Robot, clip: Clip, item: Item, metric: string) {
+function linkSamples(
+	robot: Robot,
+	clip: Clip,
+	item: Item,
+	metric: string,
+	frames?: number[],
+) {
 	const before = robot.root.position.clone(),
 		rotation = robot.root.quaternion.clone();
 	const saved = robot.joints.map(
 		(j) => [j.node.position.clone(), j.node.quaternion.clone()] as const,
 	);
 	const count = Math.min(1000, clip.rows.length);
-	const indices = Array.from({ length: count }, (_, i) =>
-		Math.round((i * (clip.rows.length - 1)) / (count - 1)),
-	);
+	const indices =
+		frames ??
+		Array.from({ length: count }, (_, i) =>
+			Math.round((i * (clip.rows.length - 1)) / (count - 1)),
+		);
 	let distance = 0;
 	const point = new Vector3(),
 		prev = new Vector3();
@@ -187,6 +202,7 @@ function series(
 	let indices: number[] = [],
 		values: number[] = [];
 	const limits: LimitLine[] = [];
+	let readFrame: Line["readFrame"];
 	if (source === "Contact") {
 		unit = "";
 		indices = c.rows.map((_, i) => i);
@@ -204,8 +220,22 @@ function series(
 		}
 	} else if (source === "Link" && robot) {
 		const item = items.find((i) => i.link && i.name === name);
-		if (item)
+		if (item) {
 			({ indices, values, distance } = linkSamples(robot, c, item, metric));
+			if (indices.length < c.rows.length)
+				readFrame = (frame) => {
+					const speed = metric === "Link Z speed";
+					const center = Math.min(c.rows.length - 2, Math.max(1, frame));
+					const frames = speed ? [center - 1, center, center + 1] : [frame];
+					const sample = linkSamples(robot, c, item, metric, frames);
+					return speed
+						? derivative(
+								sample.values,
+								frames.map((i) => c.times[i]),
+							)[frame - center + 1]
+						: sample.values[0];
+				};
+		}
 	} else {
 		indices = c.rows.map((_, i) => i);
 		if (source === "Joint") {
@@ -223,11 +253,11 @@ function series(
 						rows?.map((r) => r[j.index - 7] * (effort ? 1 : scale)) ?? [];
 				} else {
 					values = c.rows.map((r) => r[j.index] * scale);
-					if (j.type === "continuous" && metric !== "Position")
+					if (j.eulerAxis || (j.type === "continuous" && metric !== "Position"))
 						for (let i = 1; i < values.length; i++)
 							values[i] -= 360 * Math.round((values[i] - values[i - 1]) / 360);
 				}
-				if (metric === "Position") {
+				if (metric === "Position" && !j.eulerAxis) {
 					if (eff.min !== undefined)
 						limits.push({
 							value: eff.min * scale,
@@ -273,21 +303,20 @@ function series(
 		} else if (source === "Object") {
 			const track = c.tracks.find((t) => t.name === name);
 			if (track) values = c.rows.map((r) => r[track.index + 2]);
-		} else if (metric === "Root speed" || metric === "Root spin") {
-			const spin = metric === "Root spin";
-			unit = spin ? "rad/s" : "m/s";
-			const q = new Quaternion(),
-				r = new Quaternion(),
-				a = new Vector3(),
-				b = new Vector3();
-			values = indices.map((i) => {
-				const lo = Math.max(0, i - 1),
-					hi = Math.min(c.rows.length - 1, i + 1);
-				const v = spin
-					? q.fromArray(c.rows[lo], 3).angleTo(r.fromArray(c.rows[hi], 3))
-					: a.fromArray(c.rows[lo]).distanceTo(b.fromArray(c.rows[hi]));
-				return v / (c.times[hi] - c.times[lo] || 1);
-			});
+		} else if (metric === "Root spin") {
+			unit = "rad/s";
+			values = rootSpin(c);
+		} else if (metric === "Root speed") {
+			unit = "m/s";
+			const components = [0, 1, 2].map((axis) =>
+				derivative(
+					c.rows.map((row) => row[axis]),
+					c.times,
+				),
+			);
+			values = indices.map((i) =>
+				Math.hypot(components[0][i], components[1][i], components[2][i]),
+			);
 		} else
 			values = c.rows.map(
 				(r) => r[metric === "Root X" ? 0 : metric === "Root Y" ? 1 : 2],
@@ -299,22 +328,10 @@ function series(
 		)
 	) {
 		const times = indices.map((i) => c.times[i]);
-		if (metric === "Distance speed") {
-			values = values.map((v, i) => {
-				if (!Number.isFinite(v)) return Number.NaN;
-				const l = i > 0 && Number.isFinite(values[i - 1]) ? i - 1 : i;
-				const h =
-					i < values.length - 1 && Number.isFinite(values[i + 1]) ? i + 1 : i;
-				if (l === h) return Number.NaN;
-				return (values[h] - values[l]) / (times[h] - times[l] || 1);
-			});
-		} else {
-			values = derivative(values, times);
-			if (metric === "Acceleration") values = derivative(values, times);
-		}
+		values = derivative(values, times, metric === "Acceleration" ? 2 : 1);
 		unit += metric === "Acceleration" ? "/s²" : "/s";
 	}
-	return { spec, unit, indices, values, distance, color, limits };
+	return { spec, unit, indices, values, distance, color, limits, readFrame };
 }
 
 type ScaleInfo = {
@@ -361,8 +378,7 @@ function buildScale(lines: Line[], showLimits: boolean): ScaleInfo {
 			for (const lim of line.limits) {
 				if (
 					deduped.some(
-						(d) =>
-							d.kind === lim.kind && Math.abs(d.value - lim.value) < 1e-4,
+						(d) => d.kind === lim.kind && Math.abs(d.value - lim.value) < 1e-4,
 					)
 				)
 					continue;
@@ -506,7 +522,7 @@ function Plot({
 
 	const leftScale = scales[0];
 	const rightScale = scales.length > 1 ? scales[1] : undefined;
-	const cursor = hover ?? frame;
+	const cursor = Math.max(0, Math.min(last, hover ?? frame));
 	const cursorTime = times[cursor];
 	const read = (el: HTMLElement, x: number) => {
 		const rect = el.getBoundingClientRect();
@@ -653,7 +669,11 @@ function Plot({
 			</div>
 			{lines.map((l) => {
 				const i = locate(l.indices, cursor);
-				const val = l.values[i];
+				const sampled = l.indices[i] !== cursor;
+				const val =
+					l.readFrame && (sampled || l.spec.metric === "Link Z speed")
+						? l.readFrame(cursor)
+						: l.values[i];
 				const finite = Number.isFinite(val);
 				const overNow = finite && showLimits && exceedsLimit(l, val);
 				const overAny =
@@ -676,12 +696,10 @@ function Plot({
 					>
 						<span>
 							{label}
-							{l.indices[i] !== cursor ? ` (#${l.indices[i]})` : ""}
+							{sampled && !l.readFrame ? ` (#${l.indices[i]})` : ""}
 							{overAny && <em className="limit-badge">{t("limit")}</em>}
 						</span>
-						<code>
-							{finite ? `${val.toFixed(3)} ${l.unit}` : t("No hit")}
-						</code>
+						<code>{finite ? `${val.toFixed(3)} ${l.unit}` : t("No hit")}</code>
 					</div>
 				);
 			})}
@@ -739,11 +757,20 @@ export function Analysis({
 	const [maximized, setMaximized] = useState(false);
 	const [rect, setRect] = useState<Rect>(defaultFloatingRect);
 	const savedRect = useRef<Rect>(rect);
-	const [layout, setLayout] = useState<"grid" | "stack">("grid");
+	const [layout, setLayout] = useState<"grid" | "stack">(
+		stage.curves?.preset?.layout ?? "grid",
+	);
 	const [showPicker, setShowPicker] = useState(true);
-	const [showLimits, setShowLimits] = useState(true);
+	const [showLimits, setShowLimits] = useState(
+		stage.curves?.preset?.limits ?? true,
+	);
 	const [hover, setHover] = useState<number>();
-	const [custom, set] = useState<Spec[]>();
+	const [custom, set] = useState<Spec[] | undefined>(() =>
+		stage.curves?.preset?.specs?.map((s) => ({ ...s, id: ++curveSequence })),
+	);
+	useEffect(() => {
+		stage.curves?.change({ specs: custom, layout, limits: showLimits });
+	}, [custom, layout, showLimits, stage.curves]);
 	const specs = useMemo(() => custom ?? [fromItem(target)], [custom, target]);
 	const names = useMemo(
 		() => ({
@@ -956,15 +983,13 @@ export function Analysis({
 						s.source === ref.source && s.name === n && s.metric === ref.metric,
 				),
 		);
-		const available = metricsFor(ref.source, c);
+		const available = metricsFor(ref.source, c, ref.name, robot);
 		const metric =
 			available.find(
 				(m) =>
 					!specs.some(
 						(s) =>
-							s.source === ref.source &&
-							s.name === ref.name &&
-							s.metric === m,
+							s.source === ref.source && s.name === ref.name && s.metric === m,
 					),
 			) ??
 			available[1] ??
@@ -975,7 +1000,14 @@ export function Analysis({
 			color,
 			axis: targetAxis ?? ref.axis,
 			pinned: targetAxis !== undefined,
-			...(name !== undefined ? { name } : { metric }),
+			...(name !== undefined
+				? {
+						name,
+						metric: metricsFor(ref.source, c, name, robot).includes(ref.metric)
+							? ref.metric
+							: signals[ref.source][0],
+					}
+				: { metric }),
 		};
 		if (targetAxis === undefined) {
 			const nextUnit = unitFor(
@@ -1042,7 +1074,10 @@ export function Analysis({
 		? rect.w - (showPicker && rect.w >= 600 ? Math.min(280, rect.w * 0.27) : 0)
 		: 0;
 	const useGrid =
-		large && layout === "grid" && groups.axes.length > 1 && effectiveWidth >= 480;
+		large &&
+		layout === "grid" &&
+		groups.axes.length > 1 &&
+		effectiveWidth >= 480;
 	const gridCols = useGrid
 		? groups.axes.length >= 5 && effectiveWidth >= 880
 			? 3
@@ -1103,9 +1138,7 @@ export function Analysis({
 									? t("Switch to vertically stacked axes")
 									: t("Switch to side-by-side grid axes")
 							}
-							onClick={() =>
-								setLayout(layout === "grid" ? "stack" : "grid")
-							}
+							onClick={() => setLayout(layout === "grid" ? "stack" : "grid")}
 						>
 							{layout === "grid" ? <Rows3 /> : <LayoutGrid />}
 						</button>
@@ -1187,7 +1220,9 @@ export function Analysis({
 					{large && (
 						<button
 							type="button"
-							title={maximized ? t("Restore window size") : t("Maximize window")}
+							title={
+								maximized ? t("Restore window size") : t("Maximize window")
+							}
 							onClick={toggleMaximize}
 						>
 							<Maximize2 />
@@ -1206,7 +1241,7 @@ export function Analysis({
 				<div className="curve-options">
 					{specs.map((spec, i) => {
 						const { id, color, axis, source, name, metric } = spec;
-						const metrics = metricsFor(source, c);
+						const metrics = metricsFor(source, c, name, robot);
 						if (!metrics.includes(metric)) metrics.push(metric);
 						return (
 							<div
@@ -1263,7 +1298,18 @@ export function Analysis({
 										aria-label={`Curve ${i + 1} name`}
 										value={name}
 										onChange={(e) =>
-											updateSpec(i, { ...spec, name: e.target.value })
+											updateSpec(i, {
+												...spec,
+												name: e.target.value,
+												metric: metricsFor(
+													source,
+													c,
+													e.target.value,
+													robot,
+												).includes(metric)
+													? metric
+													: signals[source][0],
+											})
 										}
 									>
 										{names[source].map((n) => (
@@ -1280,8 +1326,7 @@ export function Analysis({
 										value={String(axis)}
 										onChange={(e) => {
 											const val = e.target.value;
-											const chosen =
-												val === "new" ? nextAxisId : Number(val);
+											const chosen = val === "new" ? nextAxisId : Number(val);
 											updateSpec(
 												i,
 												{ ...spec, axis: chosen, pinned: true },
@@ -1337,15 +1382,17 @@ export function Analysis({
 							{t("No data")} · {m.label}
 						</small>
 					))}
-					{groups.axes.flatMap(([, lines]) => lines).map(
-						(l) =>
-							l.distance !== undefined && (
-								<small key={l.spec.id}>
-									{l.spec.name} · {t("path")} ≈ {l.distance.toFixed(3)} m ·{" "}
-									{l.indices.length} {t("samples")}
-								</small>
-							),
-					)}
+					{groups.axes
+						.flatMap(([, lines]) => lines)
+						.map(
+							(l) =>
+								l.distance !== undefined && (
+									<small key={l.spec.id}>
+										{l.spec.name} · {t("path")} ≈ {l.distance.toFixed(3)} m ·{" "}
+										{l.indices.length} {t("samples")}
+									</small>
+								),
+						)}
 					{specs.some((s) =>
 						[
 							"Velocity",
@@ -1355,7 +1402,7 @@ export function Analysis({
 							"Root speed",
 							"Root spin",
 						].includes(s.metric),
-					) && <small>{t("Estimated · central differences")}</small>}
+					) && <small>{t("Estimated from sample times")}</small>}
 					{showLimits && hasAnyLimits && (
 						<small className="limit-legend">
 							<span className="limit-swatch" /> {t("Red dashed")} ·{" "}

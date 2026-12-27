@@ -1,8 +1,7 @@
 import { massProperties, type Inertial } from "./inertia";
 import * as T from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
 import { type Files, resolve } from "./files";
 export function dispose(o: T.Object3D) {
 	o.traverse((x) => {
@@ -31,7 +30,15 @@ export async function mesh(files: Files, path: string) {
 			throw Error(`Invalid STL: ${path}`);
 		return new T.Mesh(new STLLoader().parse(b), material());
 	}
-	if (/\.obj$/i.test(path)) return new OBJLoader().parse(await f.text());
+	if (/\.obj$/i.test(path)) {
+		const { OBJLoader } = await import(
+			"three/examples/jsm/loaders/OBJLoader.js"
+		);
+		return new OBJLoader().parse(await f.text());
+	}
+	const { GLTFLoader } = await import(
+		"three/examples/jsm/loaders/GLTFLoader.js"
+	);
 	const urls: string[] = [];
 	const manager = new T.LoadingManager();
 	manager.setURLModifier((uri) => {
@@ -54,6 +61,8 @@ export async function mesh(files: Files, path: string) {
 	}
 }
 export type Link = {
+	/** Channels of a generated intrinsic ZYX rotation, not mechanical stops. */
+	eulerAxis?: "z" | "y" | "x";
 	name: string;
 	joint: string;
 	type: string;
@@ -84,6 +93,7 @@ export type Robot = {
 	inertials: Inertial[];
 	usedMeshes?: Set<string>;
 	bvhHierarchy?: string;
+	builtinG1?: boolean;
 };
 function num(raw: string | null, fallback: number) {
 	if (raw === null) return fallback;
@@ -359,7 +369,8 @@ export async function urdf(files: Files, path: string): Promise<Robot> {
 	return result;
 }
 export async function g1(signal?: AbortSignal) {
-	const r = await fetch("/g1/G1.urdf", { signal });
+	const base = `${import.meta.env.BASE_URL}g1/`;
+	const r = await fetch(`${base}G1.urdf`, { signal });
 	if (!r.ok) throw Error("Cannot load G1.urdf");
 	const source = await r.text();
 	const files: Files = new Map([["G1.urdf", new File([source], "G1.urdf")]]);
@@ -369,12 +380,13 @@ export async function g1(signal?: AbortSignal) {
 				Array.from(source.matchAll(/filename="([^"]+\.STL)"/g), (m) => m[1]),
 			),
 		].map(async (name) => {
-			const r = await fetch(`/g1/${name}`, { signal });
+			const r = await fetch(`${base}${name}`, { signal });
 			if (!r.ok) throw Error(name);
 			files.set(name, new File([await r.blob()], name));
 		}),
 	);
 	const model = await urdf(files, "G1.urdf");
+	model.builtinG1 = true;
 	model.name = "Unitree G1";
 	return model;
 }

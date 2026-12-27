@@ -1,6 +1,16 @@
 export type Files = Map<string, File>;
+function insert(files: Files, path: string, file: File) {
+	let key = path;
+	const ext = path.match(/\.[^./]+$/)?.[0] ?? "";
+	for (let n = 2; files.has(key); n++)
+		key = `${path.slice(0, path.length - ext.length)} (${n})${ext}`;
+	files.set(key, file);
+}
 export function indexFiles(files: File[]) {
-	return new Map(files.map((f) => [f.webkitRelativePath || f.name, f]));
+	const entries: Files = new Map();
+	for (const file of files)
+		insert(entries, file.webkitRelativePath || file.name, file);
+	return entries;
 }
 export async function dropped(data: DataTransfer): Promise<Files> {
 	const files: Files = new Map();
@@ -9,7 +19,7 @@ export async function dropped(data: DataTransfer): Promise<Files> {
 			const file = await new Promise<File>((resolve, reject) =>
 				(e as FileSystemFileEntry).file(resolve, reject),
 			);
-			files.set(e.fullPath.slice(1), file);
+			insert(files, e.fullPath.slice(1), file);
 		} else {
 			const reader = (e as FileSystemDirectoryEntry).createReader();
 			while (true) {

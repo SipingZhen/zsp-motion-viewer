@@ -1,3 +1,4 @@
+import { isMotionSeries, seriesKeys } from "./fields";
 import { numpy } from "./numpy";
 import { decodeTorchZip, unpickle } from "./pickle";
 
@@ -5,6 +6,68 @@ export type Fields = Record<string, unknown>;
 const rootKeys = ["root_x", "root_y", "root_z"],
 	rotKeys = ["root_qx", "root_qy", "root_qz", "root_qw"];
 export const rootHeader = [...rootKeys, ...rotKeys];
+const jointPrefix = "__zsp_joint__";
+const timeHeaders = [
+	"time",
+	"timestamp",
+	"time_s",
+	"timestamp_s",
+	"time_ms",
+	"timestamp_ms",
+];
+const vec = (prefix: string, axes = "xyz") =>
+	[...axes].map((ch) => prefix + ch);
+const positionPrefixes = [
+	"pos_",
+	"root_pos_",
+	"root_position_",
+	"base_pos_",
+	"base_",
+	"pelvis_",
+	"root_translation_",
+];
+const quatPrefixes = [
+	"q",
+	"base_q",
+	"base_quat_",
+	"root_quat_",
+	"root_orientation_",
+	"pelvis_q",
+];
+const rpyHeaders = ["roll", "pitch", "yaw"];
+
+const rateHeaders = ["fps", "FPS", "frame_rate", "dt", "frame_time"];
+const reserved = new Set([
+	...timeHeaders,
+	...rateHeaders,
+	...rootHeader,
+	...positionPrefixes.flatMap((p) => vec(p)),
+	...quatPrefixes.flatMap((p) => vec(p, "xyzw")),
+	...rpyHeaders,
+	...rpyHeaders.map((s) => `root_${s}`),
+	"frame",
+	"Frame",
+	"frame_id",
+	"frame_index",
+	"pos_x",
+	"pos_y",
+	"pos_z",
+	"qx",
+	"qy",
+	"qz",
+	"qw",
+]);
+
+// Preserve ordinary CSV names. Escape collisions and delimiters reversibly.
+export function csvJointHeader(name: string) {
+	return reserved.has(name) ||
+		name.startsWith(jointPrefix) ||
+		/^object.*_q?[xyzw]$/.test(name) ||
+		/[",\r\n]/.test(name) ||
+		name.trim() !== name
+		? jointPrefix + encodeURIComponent(name)
+		: name;
+}
 
 function isNumericRow(v: unknown): v is number[] {
 	return (
@@ -149,6 +212,8 @@ export function normalizeFields(raw: unknown): Fields {
 	}
 
 	// Normalize DeepMimic / AMP capitalized "Frames" key.
+	if (d.FrameDuration !== undefined && d.dt === undefined)
+		d.dt = d.FrameDuration;
 	if (Array.isArray(d.Frames) && !d.frames) {
 		d.frames = d.Frames;
 		delete d.Frames;
@@ -190,18 +255,153 @@ export function normalizeFields(raw: unknown): Fields {
 					const names = Object.keys(first.joints as Fields);
 					d.joint_names = names;
 					d.joint_pos = rows.map((r) =>
-						names.map((k) => Number(((r as Fields).joints as Fields)[k])),
+						names.map((k) => {
+							const v = ((r as Fields).joints as Fields)?.[k];
+							return typeof v === "string" && v.trim() ? Number(v) : v;
+						}),
 					);
+				} else if (key === "root" && record(first.root)) {
+					const roots = rows.map((r) => r.root as Fields);
+					d.root_pos = roots.map(
+						(r) => r?.position ?? r?.pos ?? r?.translation,
+					);
+					const rotation = roots.map(
+						(r) => r?.quaternion ?? r?.quat ?? r?.rotation,
+					);
+					if (rotation.some((q) => q !== undefined)) d.root_quat = rotation;
+				} else if (key === "objects" && Array.isArray(first.objects)) {
+					const objects = first.objects;
+					if (
+						!rows.every(
+							(r) =>
+								Array.isArray(r.objects) && r.objects.length === objects.length,
+						)
+					)
+						throw Error("Inconsistent object count in frames");
+					const names = new Set<string>();
+					d.objects = objects.map((obj, i) => {
+						if (!record(obj)) throw Error("Expected objects with positions");
+						const label = String(obj.name ?? i);
+						if (names.has(label)) throw Error("Duplicate object track");
+						names.add(label);
+						const tracks = rows.map((r) =>
+							obj.name === undefined
+								? r.objects[i]
+								: r.objects.find((o: Fields) => o.name === obj.name),
+						);
+						const positions = tracks.map(
+							(o) => o?.position ?? o?.pos ?? o?.translation,
+						);
+						const rotations = tracks.map(
+							(o) => o?.quaternion ?? o?.quat ?? o?.rotation,
+						);
+						return {
+							name: obj.name,
+							positions,
+							rotations: rotations.some((q) => q !== undefined)
+								? rotations
+								: undefined,
+						};
+					});
+				} else if (
+					rateHeaders.includes(key) &&
+					rows.every((r) => r[key] === first[key])
+				) {
+					d[key] = first[key];
 				} else d[key] = rows.map((r) => (r as Fields)[key]);
 			}
 	}
 
+	// Numeric JSON tensors follow NumPy's layout: keep time, flatten the
+	// remaining axes, and retain shape for 3D keypoint/rotation detection.
+	const shapes = { ...(d.__shapes as Record<string, number[]> | undefined) };
+	for (const [key, value] of Object.entries(d)) {
+		if (!isMotionSeries(key) && key !== "positions") continue;
+		if (!Array.isArray(value) || !Array.isArray(value[0])) continue;
+		const shape = shapes[key];
+		if (
+			shape?.length === 3 &&
+			shape[0] === 1 &&
+			shape[1] > 1 &&
+			value.length === 1 &&
+			[
+				...seriesKeys.joint,
+				...seriesKeys.pos,
+				...seriesKeys.rot,
+				"body_pose",
+				"pose_body",
+			].includes(key) &&
+			!["body_pos_w", "body_quat_w", "joints", "motion", "poses"].includes(
+				key,
+			) &&
+			shape[2] >= 3
+		) {
+			d[key] = Array.from({ length: shape[1] }, (_, i) =>
+				value[0].slice(i * shape[2], (i + 1) * shape[2]),
+			);
+			shapes[key] = shape.slice(1);
+		} else if (Array.isArray(value[0][0])) {
+			const dims: number[] = [];
+			let v: unknown = value;
+			while (Array.isArray(v)) {
+				dims.push(v.length);
+				v = v[0];
+			}
+			const flatten = (v: unknown, axis: number, out: unknown[]) => {
+				if (axis === dims.length) {
+					out.push(v);
+					return;
+				}
+				if (!Array.isArray(v) || v.length !== dims[axis])
+					throw Error(`Inconsistent tensor shape · ${key}`);
+				for (const child of v) flatten(child, axis + 1, out);
+			};
+			d[key] = value.map((row) => {
+				const out: unknown[] = [];
+				flatten(row, 1, out);
+				return out;
+			});
+			shapes[key] = dims;
+		}
+	}
+	if (Object.keys(shapes).length) d.__shapes = shapes;
+	if (!d.joint_names && Array.isArray(d.dofNames)) d.joint_names = d.dofNames;
+	if (!d.time) {
+		const ms = d.time_ms ?? d.timestamps_ms ?? d.timestamp_ms;
+		if (Array.isArray(ms))
+			d.time = ms.map((x) =>
+				typeof x === "number"
+					? x / 1000
+					: Array.isArray(x) && x.length === 1 && typeof x[0] === "number"
+						? x[0] / 1000
+						: NaN,
+			);
+	}
+	// Isaac root states contain XYZ, quaternion, and optionally six velocities.
+	for (const key of [
+		"root_state",
+		"root_states",
+		"base_state",
+		"base_pose",
+		"root_pose",
+	]) {
+		const rows = d[key];
+		if (!Array.isArray(rows) || !rows.length) continue;
+		if (!rows.every((r) => Array.isArray(r) && [7, 13].includes(r.length)))
+			throw Error(`Expected 7 or 13 root values · ${key}`);
+		if (!seriesKeys.pos.some((key) => d[key]))
+			d.root_pos = rows.map((r) => r.slice(0, 3));
+		if (!seriesKeys.rot.some((key) => d[key]))
+			d.root_quat = rows.map((r) => r.slice(3, 7));
+		break;
+	}
 	if (Array.isArray(d.objects))
 		for (const [i, o] of d.objects.entries()) {
 			if (!o || typeof o !== "object") continue;
 			const obj = o as Fields;
 			d[`object${i}_pos`] = obj.positions || obj.position || obj.pos;
-			d[`object${i}_quat`] = obj.rotations || obj.quaternions || obj.quat;
+			const rotation = obj.rotations ?? obj.quaternions ?? obj.quat;
+			if (rotation !== undefined) d[`object${i}_quat`] = rotation;
 		}
 
 	unpackPose7(d);
@@ -209,9 +409,23 @@ export function normalizeFields(raw: unknown): Fields {
 }
 
 export function csvData(text: string): Fields {
-	const lines = text.trim().split(/\r?\n/);
+	const lines = text
+		.trim()
+		.split(/\r?\n/)
+		.filter((line) => line.trim() && !/^\s*#/.test(line));
+	if (!lines.length) throw Error("Empty CSV");
+	const delimiter = lines[0].includes(",")
+		? ","
+		: lines[0].includes(";")
+			? ";"
+			: lines[0].includes("\t")
+				? "\t"
+				: /\s+/;
 	const split = (line: string) =>
-		line.split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
+		line
+			.trim()
+			.split(delimiter)
+			.map((s) => s.trim().replace(/^"|"$/g, ""));
 	const first = split(lines[0]);
 	const named = first.some((s) => Number.isNaN(Number(s)));
 	if (named) lines.shift();
@@ -227,6 +441,24 @@ export function csvData(text: string): Fields {
 	if (!named) return { motion: rows };
 	if (new Set(first).size !== first.length)
 		throw Error("Duplicate CSV columns");
+	// BONES-SEED G1 stores centimetres and degrees, not a packed
+	// floating-base quaternion. Frame is an index, not a joint or seconds.
+	const bones =
+		first.slice(0, 7).join(",") ===
+			"Frame,root_translateX,root_translateY,root_translateZ,root_rotateX,root_rotateY,root_rotateZ" &&
+		first.length === 36 &&
+		first.slice(7).every((k) => k.endsWith("_joint_dof"));
+	if (bones)
+		return {
+			root_pos: rows.map((r) => r.slice(1, 4)),
+			root_rpy: rows.map((r) => r.slice(4, 7)),
+			joint_names: first.slice(7).map((k) => k.slice(0, -4)),
+			joint_pos: rows.map((r) => r.slice(7)),
+			length_unit: "cm",
+			angle_unit: "deg",
+			up_axis: "Z",
+			bones_seed: true,
+		};
 	const data: Fields = {};
 	const taken = new Set<number>();
 	function extract(key: string, labels: string[]) {
@@ -235,8 +467,18 @@ export function csvData(text: string): Fields {
 		data[key] = rows.map((row) => ids.map((i) => row[i]));
 		for (const i of ids) taken.add(i);
 	}
-	for (const t of ["time", "timestamp", "time_s"]) extract("time", [t]);
-	for (const key of ["fps", "FPS", "frame_rate", "dt", "frame_time"]) {
+	for (const t of timeHeaders) {
+		const k = first.indexOf(t);
+		if (k >= 0) {
+			taken.add(k);
+			data.time = rows.map((r) => [r[k] / (t.endsWith("_ms") ? 1000 : 1)]);
+		}
+	}
+	for (const label of ["frame", "Frame", "frame_id", "frame_index"]) {
+		const k = first.indexOf(label);
+		if (k >= 0 && rows.every((r, i) => r[k] === rows[0][k] + i)) taken.add(k);
+	}
+	for (const key of rateHeaders) {
 		const i = first.indexOf(key);
 		if (i >= 0 && rows.length && rows.every((row) => row[i] === rows[0][i])) {
 			data[key] = rows[0][i];
@@ -245,8 +487,17 @@ export function csvData(text: string): Fields {
 	}
 	extract("root_pos", rootKeys);
 	extract("root_quat", rotKeys);
-	extract("root_pos", ["pos_x", "pos_y", "pos_z"]);
-	extract("root_quat", ["qx", "qy", "qz", "qw"]);
+	for (const prefix of positionPrefixes)
+		if (!data.root_pos) extract("root_pos", vec(prefix));
+	for (const prefix of quatPrefixes)
+		if (!data.root_quat) extract("root_quat", vec(prefix, "xyzw"));
+	if (!data.root_quat) {
+		extract(
+			"root_rpy",
+			rpyHeaders.map((s) => `root_${s}`),
+		);
+		if (!data.root_rpy) extract("root_rpy", rpyHeaders);
+	}
 	for (const k of first)
 		if (k.startsWith("object") && k.endsWith("_x")) {
 			const id = k.slice(0, -2);
@@ -261,7 +512,12 @@ export function csvData(text: string): Fields {
 		}
 	const ids = first.map((_, i) => i).filter((i) => !taken.has(i));
 	if (ids.length) {
-		data.joint_names = ids.map((i) => first[i]);
+		data.joint_names = ids.map((i) => {
+			const name = first[i];
+			return name.startsWith(jointPrefix)
+				? decodeURIComponent(name.slice(jointPrefix.length))
+				: name;
+		});
 		data.joint_pos = rows.map((r) => ids.map((i) => r[i]));
 	}
 	return data;
@@ -278,8 +534,22 @@ export function jsonData(raw: unknown): Fields {
 
 export async function decode(file: File): Promise<MotionEntry[]> {
 	if (file.size > 128000000) throw Error("Motion file exceeds 128 MB");
-	if (/\.csv$/i.test(file.name))
+	if (/\.(csv|tsv)$/i.test(file.name))
 		return [{ fields: csvData(await file.text()) }];
+	if (/\.(jsonl|ndjson)$/i.test(file.name)) {
+		const records = (await file.text())
+			.trim()
+			.split(/\r?\n/)
+			.filter((l) => l.trim())
+			.map((line, i) => {
+				try {
+					return JSON.parse(line);
+				} catch {
+					throw Error(`Invalid JSON line ${i + 1}`);
+				}
+			});
+		return motionEntries(records);
+	}
 	if (/\.json$/i.test(file.name))
 		return motionEntries(JSON.parse(await file.text()));
 	const bytes = new Uint8Array(await file.arrayBuffer());

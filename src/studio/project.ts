@@ -1,0 +1,565 @@
+import * as T from "three";
+import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
+import { type Files, resolve } from "../files";
+import type { CurvePreset } from "../Analysis";
+import { type Clip, validateClip } from "../motion";
+import { type Library, type Take, take, libraryKey } from "../motion/library";
+import { readBvhSkeleton } from "../motion/bvh";
+import type { Folders } from "../motion/settings";
+import { type Robot, urdf, g1, mesh, dispose } from "../robot";
+import { type Item, object } from "../view";
+import { axisDirs, type Probe } from "../probe";
+import type { RobotLimitConfig } from "../limits";
+import type { Blend } from "../motion/editor";
+import { thresholds, type Thresholds } from "./quality";
+import { withoutOwners } from "./ghost";
+
+type SavedProbe = Omit<Probe, "origin" | "id"> & {
+	origin: { item: number; local: number[] };
+};
+export type Session = {
+	quality?: Thresholds;
+	proximity?: { nearCm: number; ignoreAssembly: boolean };
+	selected: number;
+	probes: SavedProbe[];
+	groups: Map<string, Library>;
+	current: string;
+	extras: Item[];
+	curves: Map<number, CurvePreset>;
+	flags: string[];
+	camera: number[];
+	mode: string;
+	blend: Blend;
+	folders: Folders;
+	start: number;
+	end: number;
+	speed: number;
+	loop: boolean;
+	limits?: RobotLimitConfig;
+};
+type Data = Record<string, Uint8Array>;
+export function duplicate(o: Item, index: number) {
+	const geo = withoutOwners(o.geometry, () => o.geometry.clone());
+	geo.traverse((m) => {
+		if (m instanceof T.Mesh) {
+			m.geometry = m.geometry.clone();
+			const copy = (v: T.Material) => {
+				const mat = v.clone();
+				for (const [key, t] of Object.entries(mat))
+					if (t instanceof T.Texture) Object.assign(mat, { [key]: t.clone() });
+				return mat;
+			};
+			m.material = Array.isArray(m.material)
+				? m.material.map(copy)
+				: copy(m.material);
+		}
+	});
+	const copy = object(o.name, geo, index, o.source);
+	copy.geometry.visible = o.geometry.visible;
+	return copy;
+}
+
+function geometry(o: Item) {
+	const pieces: {
+		matrix: number[];
+		pos: number[];
+		index?: number[];
+		color: number;
+		terrain?: unknown;
+	}[] = [];
+	o.body.updateMatrixWorld(true);
+	const inv = o.body.matrixWorld.clone().invert();
+	o.geometry.traverse((m) => {
+		if (!(m instanceof T.Mesh)) return;
+		const attr = m.geometry.getAttribute("position");
+		const pos: number[] = [];
+		for (let i = 0; i < attr.count; i++)
+			pos.push(attr.getX(i), attr.getY(i), attr.getZ(i));
+		pieces.push({
+			matrix: new T.Matrix4().multiplyMatrices(inv, m.matrixWorld).toArray(),
+			pos,
+			index: m.geometry.index ? Array.from(m.geometry.index.array) : undefined,
+			color: [m.material].flat()[0]?.color?.getHex() ?? 0x888888,
+			terrain: m.userData.heightfield,
+		});
+	});
+	return pieces;
+}
+
+export async function pack(session: Session, signal: AbortSignal) {
+	const { groups, current, curves, extras, limits, folders, ...state } =
+		session;
+	const zip: Data = {};
+	const sources = new Map<File, string>();
+	async function assets(files: Files, paths: string[]) {
+		const assets: [string, string][] = [];
+		const pathsSet = new Set(paths);
+		for (const path of pathsSet) {
+			signal.throwIfAborted();
+			const file = files.get(path);
+			if (!file) throw Error(`Missing asset ${path}`);
+			if (/\.gltf$/i.test(path)) {
+				const doc = JSON.parse(await file.text());
+				for (const resource of [...(doc.buffers ?? []), ...(doc.images ?? [])])
+					if (resource.uri && !resource.uri.startsWith("data:"))
+						pathsSet.add(resolve(files, path, resource.uri));
+			}
+			let key = sources.get(file);
+			if (!key) {
+				key = `assets/${sources.size}`;
+				sources.set(file, key);
+				zip[key] = new Uint8Array(await file.arrayBuffer());
+			}
+			assets.push([path, key]);
+		}
+		return assets;
+	}
+	async function saveItem(o: Item) {
+		return {
+			name: o.name,
+			index: o.index,
+			p: o.body.position.toArray(),
+			q: o.body.quaternion.toArray(),
+			visible: o.geometry.visible,
+			source: o.source
+				? {
+						path: o.source.path,
+						files: await assets(o.source.files, [o.source.path]),
+					}
+				: undefined,
+			pieces: o.source ? undefined : geometry(o),
+		};
+	}
+	async function saveGroup(group: Library) {
+		const { robot, skeleton } = group;
+		const model = skeleton ?? robot;
+		const kind = model.bvhHierarchy
+			? "bvh"
+			: model.builtinG1
+				? "g1"
+				: model.path === "builtin://smpl-human"
+					? "human"
+					: "urdf";
+		const files =
+			kind === "urdf"
+				? await assets(model.files, [model.path, ...(model.usedMeshes ?? [])])
+				: [];
+		const saved = [];
+		for (const t of group.takes) {
+			signal.throwIfAborted();
+			// Undo snapshots share most rows. Store every distinct row only once.
+			const rows: number[][] = [],
+				ids = new Map<number[], number>();
+			const clips: Clip[] = [];
+			function ref(c: Clip) {
+				let id = clips.indexOf(c);
+				if (id < 0) {
+					id = clips.length;
+					clips.push(c);
+				}
+				return id;
+			}
+			function history(h: NonNullable<Take["alternate"]>) {
+				const { input } = h;
+				return {
+					clip: ref(h.clip),
+					original: ref(h.original),
+					past: h.past.map(ref),
+					future: h.future.map(ref),
+					input: input ? { ...input, columns: [...input.columns] } : undefined,
+				};
+			}
+			const data = {
+				...history(t),
+				alternate: t.alternate && history(t.alternate),
+				projected: t.projectedFrom && ref(t.projectedFrom),
+			};
+			saved.push({
+				...data,
+				curves: curves.get(t.id),
+				tag: t.tag,
+				favorite: t.favorite,
+				objects: await Promise.all(t.objects.map(saveItem)),
+				clips: clips.map((c) => ({
+					...c,
+					rows: c.rows.map((row) => {
+						let id = ids.get(row);
+						if (id === undefined) {
+							id = rows.length;
+							ids.set(row, id);
+							rows.push(row);
+						}
+						return id;
+					}),
+				})),
+				rows,
+			});
+		}
+		return {
+			kind,
+			files,
+			path: model.path,
+			name: model.name,
+			hierarchy: model.bvhHierarchy,
+			skin: !!skeleton,
+			index: group.index,
+			frame: group.frame,
+			takes: saved,
+			active: libraryKey(group) === current,
+		};
+	}
+	const saved = [];
+	for (const group of groups.values()) saved.push(await saveGroup(group));
+	const project = {
+		version: 1,
+		...state,
+		folders: [...folders],
+		limits: limits ? { ...limits, joints: [...limits.joints] } : undefined,
+		groups: saved,
+		extras: await Promise.all(extras.map(saveItem)),
+	};
+	signal.throwIfAborted();
+	zip["project.json"] = strToU8(JSON.stringify(project));
+	if (Object.values(zip).reduce((n, d) => n + d.length, 0) > 512 * 1024 * 1024)
+		throw Error("Project exceeds 512 MiB");
+	return new Blob([new Uint8Array(zipSync(zip, { level: 3 }))], {
+		type: "application/zip",
+	});
+}
+type PackedGroup = {
+	kind: string;
+	files: [string, string][];
+	path: string;
+	name: string;
+	hierarchy?: string;
+	skin: boolean;
+	index: number;
+	frame: number;
+	active: boolean;
+	takes: PackedTake[];
+};
+type PackedItem = {
+	name: string;
+	index: number;
+	p: number[];
+	q: number[];
+	visible: boolean;
+	source?: { path: string; files: [string, string][] };
+	pieces?: ReturnType<typeof geometry>;
+};
+type PackedHistory = {
+	clip: number;
+	original: number;
+	past: number[];
+	future: number[];
+	input?: Omit<NonNullable<Take["input"]>, "columns"> & {
+		columns: [string, number][];
+	};
+};
+type PackedTake = PackedHistory & {
+	alternate?: PackedHistory;
+	projected?: number;
+	curves?: CurvePreset;
+	tag?: Take["tag"];
+	favorite?: boolean;
+	objects: PackedItem[];
+	clips: (Omit<Clip, "rows"> & { rows: number[] })[];
+	rows: number[][];
+};
+export async function unpack(
+	file: File,
+	createHuman: (signal: AbortSignal) => Promise<Robot>,
+	signal: AbortSignal,
+): Promise<Session> {
+	let total = 0;
+	const data = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+		filter(entry) {
+			total += entry.originalSize;
+			if (total > 512 * 1024 * 1024) throw Error("Project exceeds 512 MiB");
+			return entry.name === "project.json" || /^assets\/\d+$/.test(entry.name);
+		},
+	});
+	if (!data["project.json"]) throw Error("Missing project.json");
+	const project = JSON.parse(strFromU8(data["project.json"]));
+	if (
+		project.version !== 1 ||
+		(project.quality !== undefined &&
+			Object.keys(thresholds).some((key) =>
+				key === "contactSource"
+					? !["auto", "geometry", "recorded"].includes(project.quality?.[key])
+					: !Number.isFinite(project.quality?.[key]) ||
+						project.quality[key] < 0,
+			)) ||
+		(project.proximity !== undefined &&
+			(!Number.isFinite(project.proximity?.nearCm) ||
+				project.proximity.nearCm < 0 ||
+				typeof project.proximity.ignoreAssembly !== "boolean")) ||
+		!Array.isArray(project.groups) ||
+		!Array.isArray(project.flags) ||
+		project.camera?.length !== 6 ||
+		!project.camera.every(Number.isFinite) ||
+		!project.flags.every((flag: unknown) => typeof flag === "string") ||
+		!["Follow", "Orbit", "Locked"].includes(project.mode) ||
+		typeof project.loop !== "boolean" ||
+		!Number.isInteger(project.blend?.before) ||
+		!Number.isInteger(project.blend?.after) ||
+		typeof project.blend?.mode !== "string" ||
+		!Number.isFinite(project.speed) ||
+		!project.speed ||
+		!project.blend
+	)
+		throw Error("Invalid project");
+	const owned: T.Object3D[] = [];
+	let validation: Robot | undefined;
+	const curves = new Map<number, CurvePreset>();
+	function files(list: [string, string][]): Files {
+		return new Map(
+			list.map(([path, key]) => {
+				if (!data[key] || !/^assets\/\d+$/.test(key))
+					throw Error(`Missing ${path}`);
+				return [
+					path,
+					new File([new Uint8Array(data[key])], path.split("/").pop() || path),
+				];
+			}),
+		);
+	}
+	async function restoreItem(o: PackedItem) {
+		if (
+			typeof o.name !== "string" ||
+			!Number.isInteger(o.index) ||
+			o.p.length !== 3 ||
+			o.q.length !== 4 ||
+			![...o.p, ...o.q].every(Number.isFinite) ||
+			typeof o.visible !== "boolean"
+		)
+			throw Error("Invalid project object");
+		const source = o.source && {
+			files: files(o.source.files),
+			path: o.source.path,
+		};
+		const geo = source ? await mesh(source.files, source.path) : new T.Group();
+		owned.push(geo);
+		for (const piece of o.pieces ?? []) {
+			const g = new T.BufferGeometry();
+			g.setAttribute("position", new T.Float32BufferAttribute(piece.pos, 3));
+			if (piece.index) g.setIndex(piece.index);
+			g.computeVertexNormals();
+			const m = new T.Mesh(
+				g,
+				new T.MeshStandardMaterial({ color: piece.color, side: T.DoubleSide }),
+			);
+			m.applyMatrix4(new T.Matrix4().fromArray(piece.matrix));
+			m.castShadow = true;
+			if (piece.terrain) m.userData.heightfield = piece.terrain;
+			geo.add(m);
+		}
+		const result = object(o.name, geo, o.index, source);
+		result.body.position.fromArray(o.p);
+		result.body.quaternion.fromArray(o.q);
+		geo.visible = o.visible;
+		return result;
+	}
+	const groups = new Map<string, Library>();
+	let current = "";
+	try {
+		for (const g of project.groups as PackedGroup[]) {
+			signal.throwIfAborted();
+			if (
+				!["urdf", "human", "g1", "bvh"].includes(g.kind) ||
+				(g.skin && g.kind !== "bvh") ||
+				!Number.isInteger(g.index) ||
+				typeof g.name !== "string"
+			)
+				throw Error("Invalid project model");
+			const model =
+				g.kind === "bvh" && g.hierarchy
+					? readBvhSkeleton(g.path.replace(/^bvh:\/\//, ""), g.hierarchy)
+					: g.kind === "human"
+						? await createHuman(signal)
+						: g.kind === "g1"
+							? await g1(signal)
+							: await urdf(files(g.files), g.path);
+			owned.push(model.root);
+			const robot = g.skin ? await createHuman(signal) : model;
+			if (g.skin) owned.push(robot.root);
+			const group: Library = {
+				robot,
+				skeleton: g.skin ? model : undefined,
+				index: g.index,
+				frame: g.frame,
+				takes: [],
+			};
+			for (const t of g.takes) {
+				signal.throwIfAborted();
+				const clips = t.clips.map((c) => ({
+					...c,
+					rows: c.rows.map((id) => t.rows[id]),
+					velocity: c.velocity?.map((row) => row.map((v) => v ?? NaN)),
+					effort: c.effort?.map((row) => row.map((v) => v ?? NaN)),
+				}));
+				function history(h: PackedHistory, model: Robot) {
+					if (
+						h.input &&
+						(typeof h.input.name !== "string" ||
+							!h.input.data ||
+							!h.input.base ||
+							!h.input.applied ||
+							!h.input.overrides ||
+							!Array.isArray(h.input.unused) ||
+							!Array.isArray(h.input.columns))
+					)
+						throw Error("Invalid motion settings");
+					for (const id of [h.clip, h.original, ...h.past, ...h.future]) {
+						const c = clips[id];
+						validateClip(c, model);
+						if (
+							typeof c.name !== "string" ||
+							typeof c.source !== "string" ||
+							c.tracks.some((track) => typeof track.name !== "string") ||
+							(c.contacts &&
+								(c.contacts.names.some((n) => typeof n !== "string") ||
+									c.contacts.values.length !== c.rows.length ||
+									c.contacts.values.some((r) => !Array.isArray(r)))) ||
+							c.rows.length !== clips[h.clip].rows.length
+						)
+							throw Error("Invalid clip history");
+					}
+					return {
+						clip: clips[h.clip],
+						original: clips[h.original],
+						past: h.past.map((i) => clips[i]),
+						future: h.future.map((i) => clips[i]),
+						input: h.input && { ...h.input, columns: new Map(h.input.columns) },
+					};
+				}
+				const h = history(t, robot);
+				const result = take(h.clip);
+				for (const o of result.objects) dispose(o.body);
+				result.objects = [];
+				for (const o of t.objects) result.objects.push(await restoreItem(o));
+				if (
+					result.objects.length !== h.clip.tracks.length ||
+					result.objects.some((o, i) => o.index !== h.clip.tracks[i].index)
+				)
+					throw Error("Invalid object binding");
+				Object.assign(result, h, {
+					tag: t.tag,
+					favorite: t.favorite,
+					alternate:
+						t.alternate &&
+						history(
+							t.alternate,
+							g.skin ? model : await createHumanForValidation(),
+						),
+					projectedFrom:
+						t.projected !== undefined ? clips[t.projected] : undefined,
+				});
+				if (t.curves) {
+					if (
+						!["grid", "stack"].includes(t.curves.layout) ||
+						typeof t.curves.limits !== "boolean" ||
+						t.curves.specs?.length === 0 ||
+						t.curves.specs?.some(
+							(s) =>
+								![
+									"Joint",
+									"Link",
+									"Root",
+									"Object",
+									"Probe",
+									"Contact",
+								].includes(s.source) ||
+								typeof s.name !== "string" ||
+								typeof s.metric !== "string" ||
+								typeof s.color !== "string" ||
+								!Number.isInteger(s.axis),
+						)
+					)
+						throw Error("Invalid curve preset");
+					curves.set(result.id, t.curves);
+				}
+				group.takes.push(result);
+			}
+			if (
+				!group.takes[group.index] ||
+				!Number.isInteger(group.frame) ||
+				group.frame < 0 ||
+				group.frame >= group.takes[group.index].clip.rows.length
+			)
+				throw Error("Invalid current frame");
+			const key = libraryKey(group);
+			if (groups.has(key) || (g.active && current))
+				throw Error("Duplicate project group");
+			if (g.active) current = key;
+			groups.set(key, group);
+		}
+		const extras: Item[] = [];
+		for (const o of project.extras) extras.push(await restoreItem(o));
+		signal.throwIfAborted();
+		const group = groups.get(current);
+		if (!group) throw Error("Missing active group");
+		const { flags, mode, camera, start, end, speed, loop, blend, limits } =
+			project;
+		const last = group.takes[group.index].clip.rows.length - 1;
+		const itemCount =
+			group.robot.links.length +
+			group.takes[group.index].objects.length +
+			extras.length;
+		const selected = project.selected ?? -1;
+		const probes: SavedProbe[] = project.probes ?? [];
+		const validItem = (i: number) =>
+			Number.isInteger(i) && i >= -1 && i < itemCount;
+		if (
+			!validItem(selected) ||
+			!Array.isArray(probes) ||
+			probes.some(
+				(p) =>
+					!validItem(p.origin.item) ||
+					p.origin.local.length !== 3 ||
+					p.rotation.length !== 3 ||
+					![...p.origin.local, ...p.rotation].every(Number.isFinite) ||
+					!axisDirs.includes(p.dir) ||
+					typeof p.name !== "string",
+			)
+		)
+			throw Error("Invalid scene references");
+		if (
+			!Number.isInteger(start) ||
+			!Number.isInteger(end) ||
+			start < 0 ||
+			end > last ||
+			start > end
+		)
+			throw Error("Invalid loop");
+		return {
+			quality: project.quality ?? thresholds,
+			proximity: project.proximity,
+			selected,
+			probes,
+			flags,
+			mode,
+			camera,
+			start,
+			end,
+			speed,
+			loop,
+			blend,
+			limits: limits && { ...limits, joints: new Map(limits.joints) },
+			groups,
+			current,
+			curves,
+			extras,
+			folders: new Map(project.folders),
+		};
+	} catch (e) {
+		for (const root of owned) dispose(root);
+		throw e;
+	} finally {
+		if (validation) dispose(validation.root);
+	}
+	async function createHumanForValidation() {
+		validation ??= await createHuman(signal);
+		return validation;
+	}
+}

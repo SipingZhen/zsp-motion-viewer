@@ -1644,6 +1644,14 @@ article {
 	box-shadow: 0 8px 24px #0004;
 	z-index: 4;
 }
+@media (max-width: 600px) {
+	.contact-legend {
+		gap: 4px;
+		font-size: 11px;
+		padding-inline: 6px;
+		white-space: nowrap;
+	}
+}
 .contact-legend[hidden] {
 	display: none;
 }
@@ -1667,7 +1675,51 @@ article {
 	background: #f59e0b;
 	box-shadow: 0 0 6px #f59e0baa;
 }
+.contact-legend .c-near {
+	background: #b47aff;
+	box-shadow: 0 0 6px #b47affaa;
+}
 .contact-legend .c-self {
 	background: #ef4444;
 	box-shadow: 0 0 6px #ef4444aa;
+}
+.contact-counts {
+	display: contents;
+}
+.near-distance {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	pointer-events: auto;
+	color: #d4b7ff;
+}
+.near-distance input {
+	width: 46px;
+	padding: 2px;
+	font-size: 12px;
+	text-align: center;
+	appearance: textfield;
+	user-select: text;
+}
+.near-distance input::-webkit-inner-spin-button {
+	appearance: none;
+}
+.contact-assembly:not([hidden]) {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	cursor: pointer;
+	pointer-events: auto;
+	white-space: nowrap;
+}
+.contact-assembly input {
+	margin: 0;
+	accent-color: #b47aff;
+}
+.contact-legend {
+	width: max-content;
+	max-width: 100%;
+	flex-wrap: wrap;
+	justify-content: center;
+	border-radius: 16px;
 }

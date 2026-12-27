@@ -1,3 +1,4 @@
+import { isMotionSeries } from "./fields";
 import { unzipSync, zipSync, strToU8 } from "fflate";
 import { unpickle } from "./pickle";
 
@@ -142,17 +143,22 @@ export function numpy(
 	let decoded = 0;
 	let firstError: unknown;
 	for (const [k, b] of Object.entries(data)) {
+		const key = k.slice(0, -4);
 		try {
 			const { value, shape } = npyWithShape(b);
-			if (value !== undefined) {
-				const key = k.slice(0, -4);
-				fields[key] = value;
-				shapes[key] = shape;
-				decoded++;
-			}
+			if (value === undefined) throw Error("Empty array");
+			fields[key] = value;
+			shapes[key] = shape;
+			decoded++;
 		} catch (e) {
 			// Skip auxiliary unsupported metadata arrays when valid arrays exist.
-			if (!firstError) firstError = Error(`${k} · ${String(e)}`);
+			const error = Error(`${k} · ${String(e)}`);
+			if (
+				isMotionSeries(key) ||
+				["joint_names", "dof_names", "jointNames"].includes(key)
+			)
+				throw error;
+			firstError ??= error;
 		}
 	}
 	if (!decoded && firstError) throw firstError;

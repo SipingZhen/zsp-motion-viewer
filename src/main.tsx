@@ -7,7 +7,7 @@ import {
 	useMemo,
 } from "react";
 import { createRoot } from "react-dom/client";
-import { Quaternion } from "three";
+import { Quaternion, Vector3 } from "three";
 import {
 	Orbit,
 	FolderOpen,
@@ -70,7 +70,8 @@ import {
 	type Preferences,
 	type MotionInput,
 } from "./motion/settings";
-import { readMotion } from "./motion/importer";
+import { AmbiguousJoint, InvalidSeries } from "./motion/fields";
+import { readMotion, runWorker } from "./motion/importer";
 import { type Change, edit, defaultBlend, type Blend } from "./motion/editor";
 import { Timeline, usePlayer } from "./Timeline";
 import { Mapping, type Request } from "./Mapping";
@@ -104,9 +105,14 @@ import {
 	saveSmplNeutral,
 } from "./human";
 import { isOfficialSmplModelFile } from "./humanMesh";
-import { buildBvhDemoText, parseBvh, readBvhSkeleton } from "./motion/bvh";
+import { buildBvhDemoText, readBvh, readBvhSkeleton } from "./motion/bvh";
 import { LangProvider, useLang } from "./i18n";
 import "./style.css";
+import { thresholds } from "./studio/quality";
+import { useStudio } from "./studio/Studio";
+import { pack, unpack, duplicate } from "./studio/project";
+import { download } from "./studio/video";
+import type { CurvePreset } from "./Analysis";
 
 let sequence = 0;
 type MotionIssue = { id: number; name: string; data?: Fields; error: string };
@@ -193,7 +199,7 @@ function App() {
 		[selected, choose] = useState<Item>(),
 		[marks, setMarks] = useState<Mark[]>([]),
 		[measure, setMeasure] = useState<MeasureMode>("off"),
-		[poseDrag, setPoseDrag] = useState(false),
+		[poseDrag, setPoseDrag] = useState<"locked" | "joint" | "ik">("locked"),
 		[probe, setProbe] = useState<Probe>(),
 		[savedProbes, setSavedProbes] = useState<Probe[]>([]),
 		[recordRequest, setRecordRequest] = useState<{
@@ -221,8 +227,21 @@ function App() {
 	}
 	const [flags, setFlags] = useState(defaults),
 		[wide, expand] = useState(false),
-		[left, showLeft] = useState(innerWidth > 820),
-		[right, showRight] = useState(innerWidth > 990);
+		[desktopLeft, showLeft] = useState(true),
+		[desktopRight, showRight] = useState(innerWidth > 990 || innerWidth <= 900);
+	const [compact, setCompact] = useState(innerWidth <= 900);
+	const [drawer, setDrawer] = useState<"left" | "right">();
+	useEffect(() => {
+		const media = window.matchMedia("(max-width: 900px)");
+		function resize() {
+			setCompact(media.matches);
+			setDrawer(undefined);
+		}
+		media.addEventListener("change", resize);
+		return () => media.removeEventListener("change", resize);
+	}, []);
+	const left = compact ? drawer === "left" : desktopLeft;
+	const right = compact ? drawer === "right" : desktopRight;
 	const [dialog, show] = useState(""),
 		[warnings, warn] = useState<string[]>([]),
 		[busy, loading] = useState(""),
@@ -256,24 +275,50 @@ function App() {
 		clip = compare ? active.original : preview || active.clip;
 	const p = usePlayer(clip);
 	useEffect(() => {
-		if (p.playing) setPoseDrag(false);
-	}, [p.playing]);
+		if (p.playing || compare || measure !== "off") {
+			setPoseDrag("locked");
+			previewClip(undefined);
+		}
+	}, [p.playing, compare, measure]);
 	const robotItems = useMemo(() => (robot ? links(robot) : []), [robot]);
 	const items = useMemo(
 		() => [...robotItems, ...active.objects, ...extras],
 		[robotItems, active.objects, extras],
 	);
 	const empty = items.length === 0;
+	const curves = useRef(new Map<number, CurvePreset>());
+	const restoreCamera = useRef<number[] | undefined>(undefined);
+	const restoreSelection = useRef<((items: Item[]) => void) | undefined>(
+		undefined,
+	);
+	const curveState = useMemo(
+		() => ({
+			get preset() {
+				return curves.current.get(active.id);
+			},
+			change: (preset: CurvePreset) => {
+				curves.current.set(active.id, preset);
+			},
+		}),
+		[active.id],
+	);
+	// The robot-only orbit toggle must not swallow an explicitly enabled motion drag.
+	const displayFlags = useMemo(
+		() => (current ? flags.filter((f) => f !== "Orbit drag") : flags),
+		[flags, current],
+	);
 	const stage: Stage = {
+		curves: curveState,
 		items,
 		robot,
 		row: clip.rows[p.frame],
 		selected,
 		marks,
-		flags,
+		flags: displayFlags,
 		mode,
 		measure,
-		poseLocked: current > 0 && !poseDrag,
+		poseLocked: current > 0 && (poseDrag === "locked" || p.playing || compare),
+		ik: poseDrag === "ik" && !p.playing && !compare && measure === "off",
 		lang,
 		probe,
 		clip,
@@ -343,6 +388,10 @@ function App() {
 			future: [],
 		});
 	}
+	function dragInView(o: Item, ops: Change[], finish: boolean) {
+		if ((o.link || o.index >= 0) && stage.poseLocked) return;
+		update(o, ops, finish);
+	}
 	function update(o: Item, ops: Change[], finish: boolean) {
 		p.play(false);
 		if (o.index < 0 && !o.link) {
@@ -355,9 +404,11 @@ function App() {
 			return;
 		}
 		if (compare) return;
-		if (o.link?.type === "continuous")
+		if (o.link?.type === "continuous" || o.link?.eulerAxis)
 			ops = ops.map((op) =>
-				op.index === o.index ? { ...op, continuous: true } : op,
+				op.index === o.index
+					? { ...op, continuous: true, periodic: !!o.link?.eulerAxis }
+					: op,
 			);
 		const next = edit(active.clip, p.frame, ops, blend);
 		if (finish) {
@@ -386,7 +437,7 @@ function App() {
 	function activate(i: number, at = 0) {
 		lastEdit.current = undefined;
 		setSliders(i === 0);
-		setPoseDrag(false);
+		setPoseDrag("locked");
 		setBlend((b) => ({ ...b, hold: 0 }));
 		switchTo(i);
 		p.reset(at);
@@ -486,6 +537,7 @@ function App() {
 		groups: Map<string, Library>,
 		group: Library,
 		motionTab: boolean,
+		restoring = false,
 	) {
 		const shelf = new Map(groups);
 		shelf.delete(libraryKey(group));
@@ -493,7 +545,7 @@ function App() {
 			if (entry.takes.length < 2) shelf.delete(key);
 		const index = Math.min(group.index, group.takes.length - 1);
 		const list = group.takes.map((t) =>
-			t.input ? reconfigure(t, group.robot, folders) : t,
+			t.input && !restoring ? reconfigure(t, group.robot, folders) : t,
 		);
 		setLibraries(shelf);
 		setSkeleton(group.skeleton);
@@ -576,6 +628,9 @@ function App() {
 		}
 	}
 	function reset() {
+		studio.close();
+		curves.current.clear();
+		view.current?.stopRecording();
 		downloads.clear();
 		for (const library of sessionGroups().values())
 			for (const t of library.takes)
@@ -605,11 +660,17 @@ function App() {
 	const callbacks = useRef({
 		select,
 		mark,
-		drag: update,
+		drag: dragInView,
 		placeProbe,
 		updateProbe,
 	});
-	callbacks.current = { select, mark, drag: update, placeProbe, updateProbe };
+	callbacks.current = {
+		select,
+		mark,
+		drag: dragInView,
+		placeProbe,
+		updateProbe,
+	};
 	useLayoutEffect(() => {
 		if (!host.current) return;
 		try {
@@ -627,6 +688,14 @@ function App() {
 	}, []);
 	useLayoutEffect(() => {
 		view.current?.update(stage);
+		if (restoreCamera.current && view.current) {
+			view.current.setCamera(restoreCamera.current);
+			restoreCamera.current = undefined;
+		}
+		if (restoreSelection.current) {
+			restoreSelection.current(items);
+			restoreSelection.current = undefined;
+		}
 	});
 	const retained = useRef(new Set<Robot>());
 	useEffect(() => {
@@ -699,6 +768,10 @@ function App() {
 		openFolder = () => folder.current?.click();
 	async function load(files: Files, demo = false) {
 		if (busy) return;
+		if (files.size === 1) {
+			const project = [...files.values()][0];
+			if (/\.zspmotion$/i.test(project.name)) return restoreProject(project);
+		}
 		const { token, signal } = beginJob();
 		loading("Reading local files");
 		const errors: string[] = [];
@@ -777,7 +850,7 @@ function App() {
 			const motions = paths.filter(
 				(n) =>
 					!heightSet.has(n) &&
-					/\.(npz|npy|csv|json|pkl|pt|pth)$/i.test(n) &&
+					/\.(npz|npy|csv|tsv|json|jsonl|ndjson|pkl|pt|pth)$/i.test(n) &&
 					!(
 						/\.json$/i.test(n) &&
 						robots.length &&
@@ -825,6 +898,7 @@ function App() {
 				}
 			}
 			const failed: MotionIssue[] = [];
+			const unusedColumns: string[] = [];
 			let robotModel =
 				bot && !bot.bvhHierarchy && bot.path !== "builtin://smpl-human"
 					? bot
@@ -839,9 +913,7 @@ function App() {
 				try {
 					const f = files.get(name);
 					if (!f) continue;
-					const text = await f.text();
-					signal.throwIfAborted();
-					const parsed = parseBvh(name, text);
+					const parsed = await readBvh(name, f, signal);
 					await append(register(parsed.robot), take(parsed.clip));
 				} catch (e) {
 					failed.push({ id: sequence++, name, error: String(e) });
@@ -917,9 +989,25 @@ function App() {
 							const group = register(robotModel);
 							const result = prepare(name, d, group.robot, folders);
 							await append(group, take(result.clip, result.input));
+							if (result.input.unused.length)
+								unusedColumns.push(
+									`${name} · ${result.input.unused.length} ${t("unused columns")} · ${result.input.unused.join(", ")}`,
+								);
 						}
 					} catch (e) {
-						failed.push({ id: sequence++, name, data: d, error: String(e) });
+						let error = String(e);
+						if (lang === "zh") {
+							if (e instanceof InvalidSeries)
+								error = `${e.field} · 第 ${e.frame} 帧，第 ${e.column} 列存在无效数据，共 ${e.count} 处。请修正源文件后重新导入。`;
+							if (e instanceof AmbiguousJoint)
+								error = `关节列名重复或存在歧义 · ${e.label} · 请手动映射列`;
+						}
+						failed.push({
+							id: sequence++,
+							name,
+							data: e instanceof InvalidSeries ? undefined : d,
+							error,
+						});
 					}
 				}
 			}
@@ -933,7 +1021,12 @@ function App() {
 			const selectedKey =
 				robots.length && bot
 					? rigKey(bot)
-					: (primary ?? (pendingModel ? "builtin://smpl-human" : fallback));
+					: (primary ??
+						(pendingModel
+							? "builtin://smpl-human"
+							: robot
+								? undefined
+								: fallback));
 			const group = selectedKey ? groups.get(selectedKey) : undefined;
 			if (group) {
 				bot = group.robot;
@@ -952,13 +1045,16 @@ function App() {
 					setTab("Scene");
 				}
 			}
+			if (unusedColumns.length) message(unusedColumns[0]);
 			if (failed.length) {
 				setIssues((old) => [...old, ...failed]);
 				setTab("Motion");
 				message(
 					failed.length === 1
 						? `${failed[0].name} · ${failed[0].error}`
-						: `${failed.length} motions need attention in the Motion tab.`,
+						: lang === "zh"
+							? `有 ${failed.length} 个动作未载入，请查看动作面板。`
+							: `${failed.length} motions need attention in the Motion tab.`,
 				);
 			}
 			if (pyConfigs.length) {
@@ -1023,7 +1119,7 @@ function App() {
 				!pyConfigs.length
 			)
 				errors.push(
-					"Choose a URDF/SDF folder, STL, OBJ, GLB, GLTF, CSV, JSON, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
+					"Choose a URDF/SDF folder, STL, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
 				);
 		} catch (e) {
 			errors.push(String(e));
@@ -1039,14 +1135,35 @@ function App() {
 			}
 		}
 	}
-	function save(ext: string) {
+	async function save(ext: string) {
 		if (!robot) return;
 		let data: string | Uint8Array;
+		const { token, signal } = beginJob();
 		try {
-			data = output(clip, robot, ext);
+			if (
+				typeof Worker !== "undefined" &&
+				clip.rows.length * clip.rows[0].length >= 100000
+			) {
+				loading(lang === "zh" ? "正在导出动作" : "Exporting motion");
+				const model = {
+					path: robot.path,
+					bvhHierarchy: robot.bvhHierarchy,
+					joints: robot.joints.map(({ joint, type }) => ({ joint, type })),
+				};
+				data = await runWorker<string | Uint8Array>(
+					new Worker(new URL("./motion/exportWorker.ts", import.meta.url), {
+						type: "module",
+					}),
+					{ clip, model, ext },
+					signal,
+				);
+				signal.throwIfAborted();
+			} else data = output(clip, robot, ext);
 		} catch (e) {
-			show(String(e));
+			if (token === job.current) show(String(e));
 			return;
+		} finally {
+			if (token === job.current) loading("");
 		}
 		const blob = new Blob([
 			typeof data === "string" ? data : new Uint8Array(data),
@@ -1100,8 +1217,10 @@ function App() {
 			copy.projectedFrom = native;
 		}
 		const track = object(o.name, o.geometry, index, o.source);
-		const placeholder = copy.objects.pop();
-		if (placeholder) dispose(placeholder.body);
+		for (const placeholder of copy.objects) dispose(placeholder.body);
+		copy.objects = active.objects.map((existing, i) =>
+			duplicate(existing, copy.clip.tracks[i].index),
+		);
 		copy.objects.push(track);
 		setTakes([...takes, copy]);
 		setExtras(extras.filter((i) => i !== o));
@@ -1153,6 +1272,150 @@ function App() {
 			</div>
 		);
 	}
+	async function saveProject() {
+		if (!robot || busy) return;
+		const { token, signal } = beginJob();
+		loading(lang === "zh" ? "保存项目" : "Saving project");
+		try {
+			const blob = await pack(
+				{
+					groups: sessionGroups(),
+					selected: selected ? items.indexOf(selected) : -1,
+					probes: savedProbes
+						.filter((p) => !p.origin.item || items.includes(p.origin.item))
+						.map(({ origin, ...probe }) => ({
+							...probe,
+							origin: {
+								item: origin.item ? items.indexOf(origin.item) : -1,
+								local: origin.local.toArray(),
+							},
+						})),
+					current: libraryKey({
+						robot,
+						skeleton,
+						takes,
+						index: current,
+						frame: p.frame,
+					}),
+					curves: curves.current,
+					extras,
+					flags,
+					mode,
+					folders,
+					blend,
+					quality: studio.options,
+					proximity: view.current?.getProximity(),
+					camera: view.current?.getCamera() ?? [],
+					start: p.start,
+					end: p.end,
+					speed: p.speed,
+					loop: p.loop,
+					limits: limitConfig,
+				},
+				signal,
+			);
+			signal.throwIfAborted();
+			download(blob, "Motion-Viewer.zspmotion");
+		} catch (e) {
+			if (token === job.current) show(String(e));
+		} finally {
+			if (token === job.current) loading("");
+		}
+	}
+	async function restoreProject(project: File) {
+		if (
+			!empty &&
+			!window.confirm(
+				lang === "zh"
+					? "打开项目将替换当前会话。未保存的修改会丢失，继续吗？"
+					: "Replace this session? Unsaved changes will be lost.",
+			)
+		)
+			return;
+		const { token, signal } = beginJob();
+		loading(lang === "zh" ? "打开项目" : "Opening project");
+		try {
+			const saved = await unpack(project, createDefaultHuman, signal);
+			const group = saved.groups.get(saved.current);
+			if (!group) throw Error("Missing group");
+			signal.throwIfAborted();
+			reset();
+			curves.current = saved.curves;
+			setFolders(saved.folders);
+			setExtras(saved.extras);
+			openGroup(saved.groups, group, group.index > 0, true);
+			setLimitConfig(saved.limits);
+			setFlags(saved.flags);
+			setMode(saved.mode);
+			setBlend(saved.blend);
+			p.from(saved.start);
+			p.to(saved.end);
+			p.speedTo(saved.speed);
+			p.repeat(saved.loop);
+			studio.setOptions(saved.quality ?? thresholds);
+			view.current?.setProximity(saved.proximity);
+			restoreCamera.current = saved.camera;
+			restoreSelection.current = (loaded) => {
+				choose(loaded[saved.selected]);
+				setSavedProbes(
+					saved.probes.map(({ origin, ...probe }) => ({
+						...probe,
+						id: ++sequence,
+						origin: {
+							item: loaded[origin.item],
+							local: new Vector3().fromArray(origin.local),
+						},
+					})),
+				);
+			};
+			message(lang === "zh" ? "项目已恢复" : "Project restored");
+		} catch (e) {
+			if (token === job.current) show(String(e));
+		} finally {
+			if (token === job.current) loading("");
+		}
+	}
+	function derive(fn: (a: Clip) => Clip) {
+		if (!robot || compare || skeleton) return;
+		try {
+			const result = fn(active.clip);
+			validateClip(result, robot);
+			const copy = take(result);
+			for (const obj of copy.objects) dispose(obj.body);
+			copy.objects = active.objects.map((obj, i) =>
+				duplicate(obj, result.tracks[i].index),
+			);
+			setTakes([...takes, copy]);
+			activate(takes.length);
+			setTab("Motion");
+		} catch (e) {
+			message(String(e));
+		}
+	}
+	const studio = useStudio({
+		compact,
+		stage,
+		takes,
+		current,
+		p,
+		view,
+		limits: limitConfig,
+		activate,
+		patch,
+		message,
+		save: saveProject,
+		open,
+		setIk: (on) => setPoseDrag(on ? "ik" : "locked"),
+		beforeOpen: () => {
+			expand(false);
+			setDrawer(undefined);
+		},
+		derive,
+		commit,
+		readOnly: compare,
+		busy: !!busy,
+		skin: !!skeleton,
+	});
 	const popup = !!(dialog || busy || pending || robotChoice);
 	if (!empty) apply(stage);
 	return (
@@ -1263,6 +1526,8 @@ function App() {
 					</>
 				)}
 				<div className="grow" />
+				{studio.recordingButton}
+				{studio.toolsButton}
 				{robot && (
 					<span className="workspace-mode">
 						{current ? t("Motion") : t("Robot")} · {robot.name}
@@ -1275,10 +1540,28 @@ function App() {
 					</span>
 				) : (
 					<>
-						<button title={t("Assets")} onClick={() => showLeft(!left)}>
+						<button
+							title={t("Assets")}
+							onClick={() => {
+								if (studio.panel) {
+									studio.close();
+									if (compact) setDrawer("left");
+									else showLeft(true);
+								} else if (compact) setDrawer(left ? undefined : "left");
+								else showLeft(!left);
+							}}
+						>
 							<PanelLeft />
 						</button>
-						<button title={t("Inspector")} onClick={() => showRight(!right)}>
+						<button
+							title={t("Inspector")}
+							onClick={() => {
+								if (compact) {
+									studio.close();
+									setDrawer(right ? undefined : "right");
+								} else showRight(!right);
+							}}
+						>
 							<PanelRight />
 						</button>
 						{robot && (
@@ -1311,7 +1594,8 @@ function App() {
 					current ? "workspace motion-workspace" : "workspace robot-workspace"
 				}
 			>
-				{!empty && !wide && left && (
+				{!wide && studio.panel}
+				{!empty && !wide && !studio.panel && left && (
 					<aside>
 						<div className="tabs">
 							{(["Robot", "Motion", "Scene"] as const).map((item) => (
@@ -1442,13 +1726,8 @@ function App() {
 													onClick={() => {
 														for (const o of v.objects) dispose(o.body);
 														setTakes(takes.filter((x) => x !== v));
-														activate(
-															current === i
-																? 0
-																: current > i
-																	? current - 1
-																	: current,
-														);
+														if (current === i) activate(0);
+														else if (current > i) switchTo(current - 1);
 													}}
 												>
 													<X />
@@ -1457,6 +1736,12 @@ function App() {
 										</div>
 									))}
 								</div>
+								{!!active.input?.unused.length && (
+									<section className="warning">
+										{active.input.unused.length} {t("unused columns")} ·{" "}
+										{active.input.unused.join(", ")}
+									</section>
+								)}
 								{active.input && (
 									<MotionSettings
 										key={active.id}
@@ -1636,7 +1921,9 @@ function App() {
 								<Display stage={stage} toggle={toggle} />
 								{robot && (
 									<button
-										title={t("Highlight ground, object, and self contacts")}
+										title={t(
+											"Green for ground, yellow for objects, purple for nearby links, red for self-collisions",
+										)}
 										aria-pressed={flags.includes("Contacts")}
 										onClick={() => toggle("Contacts")}
 									>
@@ -1665,13 +1952,21 @@ function App() {
 								)}
 								{current > 0 ? (
 									<button
-										title={t("Allow dragging robot joints in 3D")}
-										aria-pressed={poseDrag && measure === "off"}
-										disabled={measure !== "off" || compare}
-										onClick={() => setPoseDrag(!poseDrag)}
+										title={
+											stage.ik
+												? lang === "zh"
+													? "关闭 IK 拖动"
+													: "Disable IK drag"
+												: t("Allow dragging robot joints in 3D")
+										}
+										aria-pressed={!stage.poseLocked && measure === "off"}
+										disabled={measure !== "off" || compare || p.playing}
+										onClick={() =>
+											setPoseDrag(stage.poseLocked ? "joint" : "locked")
+										}
 									>
 										<Hand />
-										{t("Drag pose")}
+										{stage.ik ? "IK" : t("Drag pose")}
 									</button>
 								) : (
 									<button
@@ -1707,7 +2002,7 @@ function App() {
 										p.play(false);
 										const next = measure === "points" ? "off" : "points";
 										setMeasure(next);
-										if (next !== "off") setPoseDrag(false);
+										if (next !== "off") setPoseDrag("locked");
 										setMarks([]);
 									}}
 								>
@@ -1721,7 +2016,7 @@ function App() {
 										const next = measure === "ray" ? "off" : "ray";
 										setMeasure(next);
 										if (next === "ray") {
-											setPoseDrag(false);
+											setPoseDrag("locked");
 											setSliders(false);
 										}
 									}}
@@ -1744,17 +2039,22 @@ function App() {
 												: t("Click a surface or ground to place spatial axes")
 											: compare
 												? t("Original · read only")
-												: current > 0 && !poseDrag
-													? t(
-															"Pose drag locked · Drag to orbit · Click Drag pose to edit in 3D",
-														)
-													: flags.includes("Orbit drag") && mode !== "Locked"
+												: stage.ik
+													? lang === "zh"
+														? "IK 拖动 · 按住 Shift 水平移动"
+														: "IK drag · Hold Shift to move horizontally"
+													: stage.poseLocked
 														? t(
-																"Drag anywhere to orbit · Turn off orbit over links to pose",
+																"Pose drag locked · Drag to orbit · Click Drag pose to edit in 3D",
 															)
-														: t(
-																"Drag a joint to pose　·　Shift + drag base to lift",
-															)}
+														: displayFlags.includes("Orbit drag") &&
+																mode !== "Locked"
+															? t(
+																	"Drag anywhere to orbit · Turn off orbit over links to pose",
+																)
+															: t(
+																	"Drag a joint to pose　·　Shift + drag base to lift",
+																)}
 								</div>
 							)}
 						</>
@@ -1766,7 +2066,7 @@ function App() {
 						</button>
 					)}
 				</article>
-				{!empty && !wide && right && (
+				{!empty && !wide && right && !(compact && studio.panel) && (
 					<>
 						<button
 							type="button"
@@ -1894,7 +2194,7 @@ function App() {
 								clear={setMeasuresOff}
 								setMeasure={(m) => {
 									setMeasure(m);
-									if (m !== "off") setPoseDrag(false);
+									if (m !== "off") setPoseDrag("locked");
 								}}
 								placeProbe={placeProbe}
 								updateProbe={updateProbe}
@@ -1916,7 +2216,7 @@ function App() {
 				)}
 			</div>
 			{!empty && current > 0 ? (
-				<Timeline p={p} />
+				<Timeline p={p} markers={studio.markers} />
 			) : (
 				<div className="status">
 					<span>
@@ -1925,7 +2225,7 @@ function App() {
 					</span>
 					<span>
 						{empty
-							? "URDF　 SDF　 STL　 OBJ　 GLB　 CSV　 JSON　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
+							? "URDF　 SDF　 STL　 OBJ　 GLB　 CSV　 TSV　 JSON　 JSONL　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
 							: t("Z-up　 ·　 metres")}
 					</span>
 				</div>

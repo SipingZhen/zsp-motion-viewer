@@ -2,7 +2,9 @@ import type { Clip } from "../motion";
 import type { Robot } from "../robot";
 
 // The ordered channel list is separate from its signature: URDF traversal order may change.
-export function channels(robot: Robot) {
+export function channels(robot: {
+	joints: Pick<Robot["joints"][number], "joint" | "type">[];
+}) {
 	return robot.joints.map((j) => JSON.stringify([j.joint, j.type]));
 }
 export function signature(keys: string[]) {

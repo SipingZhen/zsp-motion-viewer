@@ -1,11 +1,16 @@
+import { seriesKeys, isMotionSeries, InvalidSeries } from "./motion/fields";
 import { Quaternion, Vector3, Euler } from "three";
 import type { Robot } from "./robot";
-import { type Fields, rootHeader } from "./motion/adapters";
+import { type Fields, csvJointHeader, rootHeader } from "./motion/adapters";
 import { viewerUnits } from "./motion/units";
 import { channels } from "./motion/swap";
 import { archive, encodeNpy } from "./motion/numpy";
 export type Track = { name: string; index: number };
-export type ContactTrack = { names: string[]; values: number[][] };
+export type ContactTrack = {
+	edited?: boolean[];
+	names: string[];
+	values: number[][];
+};
 export type Clip = {
 	name: string;
 	rows: number[][];
@@ -30,18 +35,39 @@ export function still(robot?: Robot): Clip {
 		order: robot && channels(robot),
 	};
 }
-export function matrix(value: unknown): number[][] {
-	if (!Array.isArray(value) || !value.length) return [];
-	const rows = Array.isArray(value[0]) ? value : value.map((x) => [x]);
-	if (
-		!rows.every(
-			(r) =>
-				Array.isArray(r) &&
-				r.length === rows[0].length &&
-				r.every(Number.isFinite),
-		)
-	)
+// Unrecognised metadata can be probed permissively. A declared motion channel
+// must never silently become a missing channel and receive the rest pose.
+export function matrix(value: unknown, field?: string): number[][] {
+	if (!Array.isArray(value) || !value.length) {
+		if (field) throw new InvalidSeries(field, 0, 1, 1);
 		return [];
+	}
+	const first = value[0] ?? value.find((x) => x != null);
+	const rows = Array.isArray(first) ? value : value.map((x) => [x]);
+	const width = Array.isArray(first) ? first.length : 1;
+	let count = 0,
+		firstFrame = 0,
+		firstColumn = 0;
+	function invalid(i: number, j: number) {
+		if (count === 0) {
+			firstFrame = i;
+			firstColumn = j + 1;
+		}
+		count++;
+	}
+	for (let i = 0; i < rows.length; i++) {
+		const row = rows[i];
+		if (!Array.isArray(row) || row.length !== width || !width) {
+			invalid(i, Array.isArray(row) ? Math.min(width, row.length) : 0);
+		} else {
+			for (let j = 0; j < width; j++) {
+				if (!Number.isFinite(row[j])) invalid(i, j);
+			}
+		}
+		if (count && !field) return [];
+	}
+	if (count && field)
+		throw new InvalidSeries(field, firstFrame, firstColumn, count);
 	return rows;
 }
 export function recordedRate(d: Fields) {
@@ -75,105 +101,41 @@ export function recordedRate(d: Fields) {
 	}
 }
 function unitQuatScore(rows: number[][], start: number) {
-	if (!rows.length || rows[0].length < start + 4) return 0;
 	const step = Math.max(1, Math.floor(rows.length / 24));
 	let ok = 0,
+		error = 0,
 		total = 0;
 	for (let i = 0; i < rows.length; i += step) {
 		const r = rows[i];
 		const n = Math.hypot(r[start], r[start + 1], r[start + 2], r[start + 3]);
+		error += Math.abs(n - 1);
 		if (Math.abs(n - 1) < 0.08) ok++;
 		total++;
 	}
-	return total ? ok / total : 0;
+	return { valid: ok / total >= 0.9, error: error / total };
 }
 
 export function inspect(d: Fields, robot: Robot) {
-	const keys = Object.keys(d).filter((k) => matrix(d[k]).length);
-	const pick = (...list: string[]) => keys.find((k) => list.includes(k)) || "";
+	const keys = Object.keys(d).filter((k) => {
+		// Scalar counts such as "dof" are metadata, not arrays of samples.
+		if (["dof", "frames"].includes(k) && typeof d[k] === "number") return false;
+		if (
+			!robot.joints.length &&
+			k === "joint_pos" &&
+			Array.isArray(d[k]) &&
+			d[k].every((r) => Array.isArray(r) && !r.length)
+		)
+			return false;
+		return matrix(d[k], isMotionSeries(k) ? k : undefined).length;
+	});
+	const pick = (...list: string[]) => list.find((k) => keys.includes(k)) || "";
 	const fps = recordedRate(d)?.fps ?? 60;
-	const pos = pick(
-		"root_pos",
-		"root_position",
-		"root_pos_w",
-		"root_trans_offset",
-		"transl",
-		"root_positions",
-		"root_translation",
-		"root_trans",
-		"base_pos",
-		"base_position",
-		"pelvis_pos",
-		"body_pos_w",
-		"trans",
-		"rootPos",
-		"global_trans",
-		"robot_root_pos",
-	);
-	const rot = pick(
-		"root_quat",
-		"root_quat_w",
-		"root_rot",
-		"root_rotation",
-		"root_rotations",
-		"base_quat",
-		"base_rot",
-		"pelvis_quat",
-		"pelvis_rot",
-		"body_quat_w",
-		"rootQuat",
-		"root_rpy",
-		"root_euler",
-		"root_rot_aa",
-		"root_aa",
-		"root_axis_angle",
-		"global_orient",
-		"root_orient",
-		"robot_root_rot",
-	);
-	const joint = pick(
-		"joint_pos",
-		"joint_positions",
-		"joint_angles",
-		"dof_pos",
-		"dof_positions",
-		"dof",
-		"joints",
-		"jointPos",
-		"qpos",
-		"q_pos",
-		"joint_q",
-		"motor_pos",
-		"robot_dof_pos",
-		"motion",
-		"q",
-		"actions",
-		"poses",
-		"frames",
-	);
-	const time = pick("time", "times", "timestamp", "timestamps");
-	const obj = pick(
-		"object_pos",
-		"obj_pos",
-		"object_position",
-		"object_positions",
-		"obj_trans",
-		"object_trans",
-		"obj_pos_w",
-		"object_pos_w",
-		"item_pos",
-	);
-	const objRot = pick(
-		"object_quat",
-		"object_rot",
-		"obj_rot",
-		"obj_quat",
-		"object_rotation",
-		"obj_quat_w",
-		"object_quat_w",
-		"object_rot_aa",
-		"obj_rot_aa",
-	);
+	const pos = pick(...seriesKeys.pos);
+	const rot = pick(...seriesKeys.rot);
+	const joint = pick(...seriesKeys.joint);
+	const time = pick(...seriesKeys.time);
+	const obj = pick(...seriesKeys.obj);
+	const objRot = pick(...seriesKeys.objRot);
 	const length = String(d.length_unit ?? "m").toLowerCase();
 	const unit = String(d.angle_unit ?? d.units ?? d.unit ?? "")
 		.toLowerCase()
@@ -189,21 +151,31 @@ export function inspect(d: Fields, robot: Robot) {
 		extraCols >= 0 &&
 		extraCols % 7 === 0 &&
 		extraCols <= 7 * 16;
-	const quatFirst =
-		packed &&
-		unitQuatScore(jointRows, 0) >= 0.9 &&
-		unitQuatScore(jointRows, 3) < 0.9;
+	// Some OmniRetarget positions also have near-unit length. Compare
+	// residuals across frames, retaining position-first for genuine ties.
+	let quatFirst = false;
+	if (packed) {
+		const prefix = unitQuatScore(jointRows, 0),
+			suffix = unitQuatScore(jointRows, 3);
+		quatFirst =
+			prefix.valid &&
+			(!suffix.valid ||
+				(prefix.error < 0.001 &&
+					suffix.error > Math.max(0.00001, 10 * prefix.error)));
+	}
 	const packedOrder: "pos-quat" | "quat-pos" =
 		String(d.packed_order) === "quat-pos" || (!d.packed_order && quatFirst)
 			? "quat-pos"
 			: "pos-quat";
-	const isRotvec = [
-		"root_rot_aa",
-		"root_aa",
-		"root_axis_angle",
-		"global_orient",
-		"root_orient",
-	].includes(rot);
+	const isRotvec =
+		matrix(d[rot])[0]?.length === 3 &&
+		[
+			"root_rot_aa",
+			"root_aa",
+			"root_axis_angle",
+			"global_orient",
+			"root_orient",
+		].includes(rot);
 	return {
 		keys,
 		joint,
@@ -225,6 +197,7 @@ export function inspect(d: Fields, robot: Robot) {
 						(packedOrder === "quat-pos" ||
 						joint === "qpos" ||
 						rot === "body_quat_w" ||
+						rot === "base_quat_w" ||
 						rot === "root_quat_w"
 							? "wxyz"
 							: "xyzw"),
@@ -249,15 +222,32 @@ export function mapping(d: Fields, robot: Robot, opt: Options) {
 		{ length: Math.min(1024, Math.max(0, count)) },
 		(_, i) => (Array.isArray(src) ? String(src[i]) : `Column ${i + 1}`),
 	);
-	const normalize = (v: string) => v.toLowerCase().replace(/_joint$/, "");
-	const map = robot.joints.map((j, i) =>
-		Array.isArray(src)
-			? labels.findIndex((n) => normalize(n) === normalize(j.joint))
-			: count === robot.joints.length
-				? i
-				: -1,
-	);
-	return { map, labels };
+	const normalize = (v: string) =>
+		v
+			.toLowerCase()
+			.replace(/^.*[:/]/, "")
+			.replace(/_dof$/, "")
+			.replace(/_joint$/, "");
+	const map = robot.joints.map((j, i) => {
+		if (!Array.isArray(src)) return count === robot.joints.length ? i : -1;
+		const exact = labels.indexOf(j.joint);
+		if (exact !== -1) return exact;
+		return labels.findIndex((n) => normalize(n) === normalize(j.joint));
+	});
+	const seen = new Map<string, number>();
+	const duplicate = labels.find((label, i) => {
+		const key = normalize(label);
+		const previous = seen.get(key);
+		seen.set(key, i);
+		// Distinct exact URDF names may differ by case or the _joint suffix.
+		return (
+			previous !== undefined &&
+			(label === labels[previous] ||
+				!map.includes(i) ||
+				!map.includes(previous))
+		);
+	});
+	return { map, labels, duplicate };
 }
 export function convert(
 	name: string,
@@ -266,10 +256,10 @@ export function convert(
 	o: Options,
 	map: number[],
 ): Clip {
-	const joint = matrix(d[o.joint]),
-		positions = matrix(d[o.pos]),
-		rotations = matrix(d[o.rot]),
-		time = matrix(d[o.time]);
+	const joint = matrix(d[o.joint], o.joint),
+		positions = matrix(d[o.pos], o.pos),
+		rotations = matrix(d[o.rot], o.rot),
+		time = matrix(d[o.time], o.time);
 	if (
 		!["xyzw", "wxyz", "rpy", "rotvec"].includes(o.order) ||
 		!["Z", "Y"].includes(o.up)
@@ -303,11 +293,11 @@ export function convert(
 			: 0;
 	const packedJointCols =
 		joint[0]?.length - (o.packed ? 7 + packedObjCount * 7 : 0);
+	const sourceNames = d.joint_names ?? d.dof_names ?? d.jointNames;
 	if (
-		d.joint_names &&
-		Array.isArray(d.joint_names) &&
+		Array.isArray(sourceNames) &&
 		joint.length &&
-		d.joint_names.length !== packedJointCols
+		sourceNames.length !== packedJointCols
 	)
 		throw Error("joint_names and joint positions have different lengths");
 	if (o.objRot && !o.obj)
@@ -333,20 +323,39 @@ export function convert(
 		(time.length && time.length !== n)
 	)
 		throw Error("Time must increase strictly in seconds, one value per frame.");
-	const fps = time.length && n > 1 ? (n - 1) / times[n - 1] : o.fps;
-	const objects: { pos: number[][]; rot: number[][]; name: string }[] = [];
+	const fps =
+		time.length && n > 1 && String(d.viewer_format) !== "zsp-motion-v1"
+			? (n - 1) / times[n - 1]
+			: o.fps;
+	const objects: {
+		pos: number[][];
+		rot: number[][];
+		name: string;
+		order?: string;
+	}[] = [];
 	function add(key: string, q: string) {
 		const p = matrix(d[key]),
 			r = matrix(d[q]);
 		if (!p.length) return;
 		if (p[0].length > 96) throw Error("At most 32 objects per field");
-		if (p[0].length % 3 || (r.length && r[0].length !== (p[0].length / 3) * 4))
+		if (p[0].length % 3)
 			throw Error("Object position must have 3 coordinates per object");
+		const order = q.endsWith("_rot_aa")
+			? "rotvec"
+			: q.endsWith("_quat_w")
+				? "wxyz"
+				: o.order === "rpy" || o.order === "rotvec"
+					? String(d.quat_order ?? "xyzw").toLowerCase()
+					: o.order;
+		const stride = order === "rotvec" ? 3 : 4;
+		if (r.length && r[0].length !== (p[0].length / 3) * stride)
+			throw Error(`${q} requires ${stride} rotation components per object`);
 		for (let j = 0; j < p[0].length / 3; j++) {
 			const i = objects.length;
 			objects.push({
 				pos: p.map((a) => a.slice(j * 3, j * 3 + 3)),
-				rot: r.map((a) => a.slice(j * 4, j * 4 + 4)),
+				order,
+				rot: r.map((a) => a.slice(j * stride, (j + 1) * stride)),
 				name: String(
 					(d.object_names as string[])?.[i] ??
 						(d.objects as { name: string }[])?.[i]?.name ??
@@ -392,6 +401,7 @@ export function convert(
 		p: number[] | undefined,
 		q: number[] | undefined,
 		base: number[],
+		order = o.order,
 	) {
 		const out = base.slice(0, 7);
 		if (p) {
@@ -402,14 +412,14 @@ export function convert(
 			v.toArray(out);
 		}
 		if (q) {
-			if (o.order === "rpy" && q.length === 3) {
+			if (order === "rpy" && q.length === 3) {
 				const scale = o.unit === "deg" ? Math.PI / 180 : 1;
 				q = new Quaternion()
 					.setFromEuler(
 						new Euler(q[0] * scale, q[1] * scale, q[2] * scale, "ZYX"),
 					)
 					.toArray();
-			} else if (o.order === "rotvec" && q.length === 3) {
+			} else if (order === "rotvec" && q.length === 3) {
 				const scale = o.unit === "deg" ? Math.PI / 180 : 1;
 				const ax = new Vector3(q[0] * scale, q[1] * scale, q[2] * scale);
 				const angle = ax.length();
@@ -422,7 +432,7 @@ export function convert(
 			if (q.length < 4) throw Error("Rotation needs a quaternion");
 			const [a, b, c, w] = q;
 			const rot =
-				o.order === "wxyz"
+				order === "wxyz"
 					? new Quaternion(b, c, w, a)
 					: new Quaternion(a, b, c, w);
 			if (!rot.lengthSq()) throw Error("Zero quaternion");
@@ -456,42 +466,16 @@ export function convert(
 			);
 		});
 		for (const t of objects)
-			row.push(...transform(t.pos[i], t.rot[i], identity));
+			row.push(...transform(t.pos[i], t.rot[i], identity, t.order));
 		return row;
 	});
-	function extractContacts(): ContactTrack | undefined {
-		for (const key of [
-			"contacts",
-			"foot_contact",
-			"foot_contacts",
-			"contact_states",
-			"contact_mask",
-			"body_contacts",
-			"contact",
-		]) {
-			const arr = matrix(d[key]);
-			if (arr.length === n && arr[0].length > 0 && arr[0].length <= 64) {
-				const rawNames = d.contact_names ?? d.contact_bodies;
-				const cols = arr[0].length;
-				const names = Array.from({ length: cols }, (_, i) => {
-					if (Array.isArray(rawNames) && rawNames[i])
-						return String(rawNames[i]);
-					if (cols === 2 && /foot/i.test(key))
-						return i === 0 ? "Left foot" : "Right foot";
-					return `Contact ${i + 1}`;
-				});
-				return { names, values: arr };
-			}
-		}
-		return undefined;
-	}
 	function aux(v: unknown, velocity = false) {
 		const a = matrix(v);
-		if (a.length !== n || map.some((i) => i < 0 || i >= a[0].length)) return;
+		if (a.length !== n || !map.some((i) => i >= 0 && i < a[0].length)) return;
 		return a.map((r) =>
 			map.map(
 				(k, i) =>
-					r[k] *
+					(r[k] ?? Number.NaN) *
 					(!velocity
 						? 1
 						: robot.joints[i].type === "prismatic"
@@ -524,11 +508,59 @@ export function convert(
 		})),
 		velocity: aux(d.joint_vel ?? d.dof_vel, true),
 		effort: aux(d.joint_effort ?? d.torques),
-		contacts: extractContacts(),
+		contacts: extractContacts(d, n),
 	};
 }
-export function validateClip(clip: Clip, robot: Robot) {
-	const { rows, tracks, times, fps, order } = clip;
+export function extractContacts(
+	d: Fields,
+	n: number,
+): ContactTrack | undefined {
+	for (const key of [
+		"contacts",
+		"foot_contact",
+		"foot_contacts",
+		"contact_states",
+		"contact_mask",
+		"body_contacts",
+		"contact",
+	]) {
+		const arr = matrix(d[key]);
+		if (arr.length === n && arr[0].length > 0 && arr[0].length <= 64) {
+			const rawNames = d.contact_names ?? d.contact_bodies;
+			const cols = arr[0].length;
+			const names = Array.from({ length: cols }, (_, i) => {
+				if (Array.isArray(rawNames) && rawNames[i]) return String(rawNames[i]);
+				if (cols === 2 && /foot/i.test(key))
+					return i === 0 ? "Left foot" : "Right foot";
+				return `Contact ${i + 1}`;
+			});
+			const mask = matrix(d.contact_edited);
+			return {
+				names,
+				values: arr,
+				edited: mask.length === n ? mask.map((r) => !!r[0]) : undefined,
+			};
+		}
+	}
+	return undefined;
+}
+export type ExportModel = Pick<Robot, "path" | "bvhHierarchy"> &
+	Parameters<typeof channels>[0];
+export function validateClip(clip: Clip, robot: ExportModel) {
+	const { rows, tracks, times, fps, order, contacts } = clip;
+	if (
+		contacts &&
+		(!contacts.names.length ||
+			contacts.values.length !== rows.length ||
+			contacts.values.some(
+				(r) => r.length !== contacts.names.length || !r.every(Number.isFinite),
+			) ||
+			(contacts.edited &&
+				(contacts.edited.length !== rows.length ||
+					!contacts.edited.every((v) => typeof v === "boolean"))))
+	)
+		throw Error("Invalid contact tracks");
+
 	const actual = channels(robot);
 	const offset = 7 + actual.length;
 	if (
@@ -554,9 +586,16 @@ export function validateClip(clip: Clip, robot: Robot) {
 		)
 	)
 		throw Error("Invalid motion data or joint count for the current model");
+	const offsets = [3, ...tracks.map((t) => t.index + 3)];
+	for (let i = 0; i < rows.length; i++)
+		for (const k of offsets) {
+			const r = rows[i];
+			if (Math.abs(Math.hypot(r[k], r[k + 1], r[k + 2], r[k + 3]) - 1) > 1e-4)
+				throw Error(`Invalid quaternion · frame ${i}, column ${k + 1}`);
+		}
 }
 
-export function output(clip: Clip, robot: Robot, ext: string) {
+export function output(clip: Clip, robot: ExportModel, ext: string) {
 	validateClip(clip, robot);
 	const { rows, tracks, times, fps } = clip;
 	const names = robot.joints.map((j) => j.joint);
@@ -565,7 +604,7 @@ export function output(clip: Clip, robot: Robot, ext: string) {
 		const headers = [
 			"time",
 			...rootHeader,
-			...names,
+			...names.map(csvJointHeader),
 			...tracks.flatMap((_, i) =>
 				rootHeader.map((s) => s.replace("root", `object${i}`)),
 			),
@@ -583,6 +622,24 @@ export function output(clip: Clip, robot: Robot, ext: string) {
 		time: times.map((t) => [t]),
 		fps: [[fps]],
 	};
+	if (clip.contacts) {
+		fields.contacts = clip.contacts.values;
+		fields.contact_names = clip.contacts.names;
+		if (clip.contacts.edited)
+			fields.contact_edited = clip.contacts.edited.map((v) => [Number(v)]);
+	}
+	for (const [key, values] of [
+		["joint_vel", clip.velocity],
+		["joint_effort", clip.effort],
+	] as const)
+		if (
+			values &&
+			values.length === rows.length &&
+			values.every(
+				(row) => row.length === names.length && row.every(Number.isFinite),
+			)
+		)
+			fields[key] = values;
 	if (tracks.length) {
 		fields.object_names = tracks.map((t) => t.name);
 		fields.object_pos = rows.map((r) =>

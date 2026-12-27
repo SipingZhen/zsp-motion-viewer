@@ -1,11 +1,26 @@
+import { ghost } from "./studio/ghost";
+import { chainFor, solve } from "./studio/ik";
+import { preservePose } from "./studio/quality";
+import { startVideo } from "./studio/video";
+import type { CurvePreset } from "./Analysis";
 import { centerOfMass, marker } from "./inertia";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { dispose, type Link, type Robot, pose } from "./robot";
 import type { Change } from "./motion/editor";
 import type { Clip } from "./motion";
-import { axisDirs, axisVector, castProbe, type AxisDir, type Probe } from "./probe";
-import { applyContactVisuals, detectContacts } from "./contact";
+import {
+	axisDirs,
+	axisVector,
+	castProbe,
+	type AxisDir,
+	type Probe,
+} from "./probe";
+import {
+	applyContactVisuals,
+	DEFAULT_NEAR_CM,
+	detectContacts,
+} from "./contact";
 export type MeasureMode = "off" | "points" | "ray";
 export type Item = {
 	name: string;
@@ -55,6 +70,9 @@ export type Stage = {
 	marks: Mark[];
 	measure: MeasureMode;
 	poseLocked?: boolean;
+	ik?: boolean;
+	reference?: number[];
+	curves?: { preset?: CurvePreset; change: (preset: CurvePreset) => void };
 	lang?: "zh" | "en";
 	probe?: Probe;
 	mode: string;
@@ -159,6 +177,37 @@ export function viewer(
 	const contactLegend = document.createElement("div");
 	contactLegend.className = "contact-legend";
 	contactLegend.hidden = true;
+	const counts = document.createElement("span");
+	counts.className = "contact-counts";
+	const threshold = document.createElement("input");
+	threshold.type = "number";
+	threshold.min = "0";
+	threshold.step = "any";
+	let nearCm = DEFAULT_NEAR_CM;
+	threshold.value = String(nearCm);
+	threshold.oninput = () => {
+		const value = threshold.valueAsNumber;
+		if (!Number.isFinite(value) || value < 0) return;
+		nearCm = value;
+		if (state) update(state);
+	};
+	threshold.onblur = () => {
+		threshold.value = String(nearCm);
+	};
+	const unit = document.createElement("label");
+	unit.className = "near-distance";
+	unit.append("≤", threshold, "cm");
+	const assembly = document.createElement("label");
+	assembly.className = "contact-assembly";
+	const ignoreAssembly = document.createElement("input");
+	ignoreAssembly.type = "checkbox";
+	ignoreAssembly.checked = true;
+	ignoreAssembly.onchange = () => {
+		if (state) update(state);
+	};
+	const caption = document.createTextNode("");
+	assembly.append(ignoreAssembly, caption);
+	contactLegend.append(counts, unit, assembly);
 	el.append(contactLegend);
 	const contactMarkers = new T.Group();
 
@@ -306,8 +355,11 @@ export function viewer(
 		contactMarkers,
 	);
 	let state: Stage | undefined;
+	let overlay: ReturnType<typeof ghost> | undefined;
+	let video: ReturnType<typeof startVideo> | undefined;
 	const draw = () => {
 		renderer.render(scene, camera);
+		video?.frame();
 		if (line.visible) {
 			const ndc = dots[0].position
 				.clone()
@@ -411,6 +463,7 @@ export function viewer(
 					!s.probe &&
 					!s.poseLocked &&
 					s.mode !== "Locked" &&
+					!s.ik &&
 					s.flags.includes("Orbit drag"))
 			)
 				return;
@@ -472,6 +525,7 @@ export function viewer(
 			if (
 				s.measure === "off" &&
 				s.mode !== "Locked" &&
+				!s.ik &&
 				s.flags.includes("Orbit drag")
 			)
 				return;
@@ -526,6 +580,59 @@ export function viewer(
 				return;
 			}
 			actions.select(item);
+			if (s.ik && item.link && s.robot && !e.altKey) {
+				const robot = s.robot;
+				const effector =
+					hit.object instanceof T.SkinnedMesh
+						? robot.links.reduce(
+								(best, l) =>
+									l.node
+										.getWorldPosition(new T.Vector3())
+										.distanceToSquared(hit.point) <
+									best.node
+										.getWorldPosition(new T.Vector3())
+										.distanceToSquared(hit.point)
+										? l
+										: best,
+								item.link,
+							)
+						: item.link;
+				const chain = chainFor(robot, effector);
+				if (chain.length) {
+					const local = effector.node.worldToLocal(hit.point.clone());
+					const plane = new T.Plane().setFromNormalAndCoplanarPoint(
+						e.shiftKey
+							? new T.Vector3(0, 0, 1)
+							: camera.getWorldDirection(new T.Vector3()),
+						hit.point,
+					);
+					const initial = s.row;
+					canvas.setPointerCapture(e.pointerId);
+					active = (pointer, finish) => {
+						cast(pointer);
+						const point =
+							ray.ray.intersectPlane(plane, new T.Vector3()) ?? hit.point;
+						const restore = preservePose(robot);
+						try {
+							const { row } = solve(robot, initial, effector, [local], [point]);
+							actions.drag(
+								item,
+								chain.map((j) => ({
+									index: j.index,
+									value: row[j.index],
+									min: j.min,
+									max: j.max,
+									continuous: j.type === "continuous",
+								})),
+								finish,
+							);
+						} finally {
+							restore();
+						}
+					};
+					return;
+				}
+			}
 			let owner = item;
 			while (owner.link?.parent && (owner.index < 0 || e.altKey)) {
 				const parent = owner.link.parent;
@@ -616,7 +723,9 @@ export function viewer(
 	canvas.addEventListener("pointermove", (e) => active?.(e, false));
 	function end(e: PointerEvent) {
 		if (pendingSelect) {
-			if (Math.hypot(e.clientX - pendingSelect.x, e.clientY - pendingSelect.y) < 4)
+			if (
+				Math.hypot(e.clientX - pendingSelect.x, e.clientY - pendingSelect.y) < 4
+			)
 				actions.select(pendingSelect.item);
 			pendingSelect = undefined;
 		}
@@ -802,6 +911,17 @@ export function viewer(
 	function update(s: Stage) {
 		const prev = state;
 		state = s;
+		if (overlay && (prev?.robot !== s.robot || !s.reference)) {
+			overlay.dispose();
+			overlay = undefined;
+		}
+		if (s.reference && s.robot) {
+			if (!overlay) {
+				overlay = ghost(s.robot);
+				scene.add(overlay.root);
+			}
+			overlay.update(s.reference);
+		}
 		const has = (n: string) => s.flags.includes(n);
 		const changed = prev?.items !== s.items;
 		if (changed) {
@@ -904,8 +1024,7 @@ export function viewer(
 			probeRoot.updateMatrixWorld(true);
 			for (const [dir, ax] of axisLines) {
 				const mat = ax.material as T.LineDashedMaterial;
-				mat.opacity =
-					dir === s.probe.dir ? 1 : dir[0] === "+" ? 0.72 : 0.35;
+				mat.opacity = dir === s.probe.dir ? 1 : dir[0] === "+" ? 0.72 : 0.35;
 			}
 			const endPt = res.hit
 				? res.hit.point
@@ -930,7 +1049,13 @@ export function viewer(
 		const showContacts = has("Contacts");
 		const prevContacts = prev?.flags.includes("Contacts") ?? false;
 		if (showContacts) {
-			const summary = detectContacts(s.robot, s.items, s.row);
+			const summary = detectContacts(
+				s.robot,
+				s.items,
+				s.row,
+				nearCm / 100,
+				ignoreAssembly.checked,
+			);
 			applyContactVisuals(
 				s.robot,
 				s.items,
@@ -940,10 +1065,25 @@ export function viewer(
 			);
 			contactLegend.hidden = false;
 			const zh = s.lang === "zh";
-			contactLegend.innerHTML =
+			if (prev?.robot !== s.robot || !prevContacts)
+				assembly.hidden =
+					!s.robot || !!s.robot.root.getObjectByProperty("isSkinnedMesh", true);
+			caption.data = zh ? "忽略正常装配间隙" : "Ignore assembly gaps";
+			assembly.title = zh
+				? "仅影响紫色预警。同一刚体和直接连接的组件不提示，附近组件上限 1–2 cm。"
+				: "Purple warnings only. Skip rigid attachments and adjacent joints, cap nearby assemblies at 1–2 cm.";
+			threshold.setAttribute(
+				"aria-label",
+				zh ? "过近阈值（厘米）" : "Proximity threshold (cm)",
+			);
+			unit.title = zh
+				? "紫色预警距离（厘米），设为 0 关闭"
+				: "Purple warning distance in cm. Set to 0 to disable.";
+			counts.innerHTML =
 				`<span class="c-dot c-ground"></span>${zh ? "地面" : "Ground"} <b>${summary.ground}</b>` +
 				`<span class="c-dot c-object"></span>${zh ? "物体" : "Object"} <b>${summary.object}</b>` +
-				`<span class="c-dot c-self"></span>${zh ? "自身" : "Self"} <b>${summary.self}</b>`;
+				`<span class="c-dot c-self"></span>${zh ? "自碰撞" : "Self"} <b>${summary.self}</b>` +
+				`<span class="c-dot c-near"></span>${zh ? "过近" : "Near"} <b>${summary.near}</b>`;
 		} else if (prevContacts || changed) {
 			applyContactVisuals(
 				s.robot,
@@ -958,6 +1098,36 @@ export function viewer(
 		else draw();
 	}
 	return {
+		getProximity() {
+			return { nearCm, ignoreAssembly: ignoreAssembly.checked };
+		},
+		setProximity(options?: { nearCm: number; ignoreAssembly: boolean }) {
+			nearCm = options?.nearCm ?? DEFAULT_NEAR_CM;
+			threshold.value = String(nearCm);
+			ignoreAssembly.checked = options?.ignoreAssembly ?? true;
+		},
+		getCamera() {
+			return [...camera.position.toArray(), ...controls.target.toArray()];
+		},
+		setCamera(data: number[]) {
+			if (data.length !== 6 || !data.every(Number.isFinite)) return;
+			camera.position.fromArray(data);
+			controls.target.fromArray(data, 3);
+			controls.update();
+			draw();
+		},
+		record(name: string, done: (err?: string) => void) {
+			if (video) return;
+			video = startVideo(canvas, name, (error) => {
+				video = undefined;
+				done(error);
+			});
+			draw();
+		},
+		stopRecording() {
+			draw();
+			video?.stop();
+		},
 		orient(side: string) {
 			const dirs: Record<string, number[]> = {
 				Front: [1, 0, 0],
@@ -986,6 +1156,8 @@ export function viewer(
 				window.removeEventListener("keyup", onKeyUp);
 				window.removeEventListener("blur", stopNav);
 			}
+			video?.stop();
+			overlay?.dispose();
 			observer.disconnect();
 			controls.dispose();
 			dispose(scene);
