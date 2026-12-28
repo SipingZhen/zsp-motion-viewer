@@ -333,6 +333,10 @@ const zhDict = {
 		"其他源字段、网格、力矩与速度字段不会被导出。",
 
 	// Help text
+	"Found a problem? ": "遇到问题？欢迎",
+	"Open an issue": "提交 Issue",
+	". If you find this tool useful, please give it a star on GitHub!":
+		"。如果这个工具对你有帮助，欢迎在 GitHub 上点个 Star！",
 	"help:1":
 		"拖入包含网格的 URDF 文件夹即可加载机器人；仅拖入机器人动作文件会自动加载默认 Unitree G1，拖入人体动作数据（AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH）会自动切换内置人体模型。在「动作设置」中可按文件或文件夹调整 FPS、单位与坐标系。",
 	"help:2":

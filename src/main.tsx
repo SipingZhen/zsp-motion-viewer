@@ -220,6 +220,8 @@ function Welcome({
 		</div>
 	);
 }
+const repository = "https://github.com/SipingZhen/zsp-motion-viewer";
+
 function App() {
 	const { lang, setLang, t } = useLang();
 	const [robot, setRobot] = useState<Robot>(),
@@ -2685,6 +2687,27 @@ function App() {
 								</h2>
 								{dialog === "Help" && (
 									<>
+										<p>
+											<a
+												href={repository}
+												target="_blank"
+												rel="noopener noreferrer"
+											>
+												GitHub · zsp-motion-viewer
+											</a>
+											<br />
+											{t("Found a problem? ")}
+											<a
+												href={`${repository}/issues/new`}
+												target="_blank"
+												rel="noopener noreferrer"
+											>
+												{t("Open an issue")}
+											</a>
+											{t(
+												". If you find this tool useful, please give it a star on GitHub!",
+											)}
+										</p>
 										<p>{t("help:1")}</p>
 										<p>{t("help:2")}</p>
 										<p>{t("help:3")}</p>

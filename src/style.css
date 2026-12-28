@@ -575,6 +575,10 @@ footer input[type="number"] {
 	font-size: 13px;
 	color: #c3c6c9;
 }
+.modal a {
+	color: var(--a);
+	text-underline-offset: 3px;
+}
 .modal .close {
 	position: absolute;
 	top: 14px;
