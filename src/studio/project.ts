@@ -3,10 +3,16 @@ import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
 import { type Files, resolve } from "../files";
 import type { CurvePreset } from "../Analysis";
 import { type Clip, validateClip } from "../motion";
-import { type Library, type Take, take, libraryKey } from "../motion/library";
+import {
+	type Library,
+	type Take,
+	take,
+	libraryKey,
+	sourceReference,
+} from "../motion/library";
 
 import type { Folders } from "../motion/settings";
-import { type Robot, urdf, g1, mesh, dispose } from "../robot";
+import { type Robot, urdf, g1, bumi, mesh, dispose } from "../robot";
 import { type Item, object } from "../scene";
 import { axisDirs, type Probe } from "../probe";
 import { validateBounds, type RobotLimitConfig } from "../limits";
@@ -135,16 +141,15 @@ export async function pack(session: Session, signal: AbortSignal) {
 		const model = skeleton ?? robot;
 		const kind = model.bvhHierarchy
 			? "bvh"
-			: model.builtinG1
-				? "g1"
-				: model.path === "builtin://smpl-human"
-					? "human"
-					: "urdf";
+			: (model.builtin ??
+				(model.path === "builtin://smpl-human" ? "human" : "urdf"));
 		const files =
 			kind === "urdf"
 				? await assets(model.files, [model.path, ...(model.usedMeshes ?? [])])
 				: [];
 		const saved = [];
+		// Runtime IDs change on reload. Store references relative to this library.
+		const indices = new Map(group.takes.map((t, i) => [t.id, i]));
 		for (const t of group.takes) {
 			signal.throwIfAborted();
 			// Undo snapshots share most rows. Store every distinct row only once.
@@ -176,6 +181,7 @@ export async function pack(session: Session, signal: AbortSignal) {
 			};
 			saved.push({
 				...data,
+				sourceIndex: sourceReference(t, indices),
 				curves: curves.get(t.id),
 				tag: t.tag,
 				favorite: t.favorite,
@@ -197,6 +203,7 @@ export async function pack(session: Session, signal: AbortSignal) {
 		}
 		return {
 			kind,
+			importOrder: model.importOrder,
 			files,
 			path: model.path,
 			name: model.name,
@@ -250,6 +257,7 @@ function loadLimits(config: SavedLimits) {
 	return { ...config, joints: new Map(config.joints) };
 }
 type PackedGroup = {
+	importOrder?: number;
 	limits?: SavedLimits;
 	alternateLimits?: SavedLimits;
 	kind: string;
@@ -282,6 +290,7 @@ type PackedHistory = {
 	};
 };
 type PackedTake = PackedHistory & {
+	sourceIndex?: number | null;
 	alternate?: PackedHistory;
 	projected?: number;
 	curves?: CurvePreset;
@@ -391,7 +400,7 @@ export async function unpack(
 		for (const g of project.groups as PackedGroup[]) {
 			signal.throwIfAborted();
 			if (
-				!["urdf", "human", "g1", "bvh"].includes(g.kind) ||
+				!["urdf", "human", "g1", "bumi", "bvh"].includes(g.kind) ||
 				(g.skin && g.kind !== "bvh") ||
 				!Number.isInteger(g.index) ||
 				typeof g.name !== "string"
@@ -407,8 +416,16 @@ export async function unpack(
 						? await createHuman(signal)
 						: g.kind === "g1"
 							? await g1(signal)
-							: await urdf(files(g.files), g.path);
+							: g.kind === "bumi"
+								? await bumi(signal)
+								: await urdf(files(g.files), g.path);
 			owned.push(model.root);
+			if (g.kind === "urdf") {
+				const order = g.importOrder ?? groups.size + 1;
+				if (!Number.isSafeInteger(order) || order < 1 || order > 1000000000)
+					throw Error("Invalid robot order");
+				model.importOrder = order;
+			}
 			const robot = g.skin ? await createHuman(signal) : model;
 			if (g.skin) owned.push(robot.root);
 			const group: Library = {
@@ -511,6 +528,21 @@ export async function unpack(
 					curves.set(result.id, t.curves);
 				}
 				group.takes.push(result);
+			}
+			for (const [i, { sourceIndex }] of g.takes.entries()) {
+				if (sourceIndex === undefined) continue;
+				if (sourceIndex === null) {
+					group.takes[i].sourceId = null;
+					continue;
+				}
+				if (
+					!Number.isSafeInteger(sourceIndex) ||
+					sourceIndex < 1 ||
+					sourceIndex >= group.takes.length ||
+					sourceIndex === i
+				)
+					throw Error("Invalid motion source");
+				group.takes[i].sourceId = group.takes[sourceIndex].id;
 			}
 			if (
 				!group.takes[group.index] ||

@@ -33,6 +33,20 @@ async function reset() {
 	await p.getByTestId("try-g1").waitFor();
 }
 const open = p.locator("input[type=file]").first();
+async function reopenProject() {
+	await tab(6);
+	const saved = p.waitForEvent("download");
+	await sheet.getByRole("button", { name: /保存项目|Save project/ }).click();
+	const project = await saved;
+	const buffer = await readFile(await project.path());
+	await reset();
+	await open.setInputFiles({
+		name: project.suggestedFilename(),
+		mimeType: "application/octet-stream",
+		buffer,
+	});
+	await frame.waitFor();
+}
 try {
 	await start();
 	await p.getByTestId("try-g1").click();
@@ -96,6 +110,12 @@ try {
 	await fps.waitFor();
 	assert.equal(await checked(), 1);
 	assert.equal(await fps.inputValue(), "30");
+	await reopenProject();
+	await openBatch();
+	await tab(1);
+	await labels.waitFor();
+	assert.match(await labels.innerText(), /Raise_30fps/);
+	assert.match(await labels.innerText(), /Arms\/Raise.npz/);
 	await reset();
 	const fixture = "docs/review-cases/contact-120hz.json";
 	await open.setInputFiles([fixture, "docs/review-cases/bHuman.json"]);
@@ -114,18 +134,114 @@ try {
 	await tab(1);
 	await sheet.getByRole("button", { name: /并排对比|Side by side/ }).click();
 	const reference = sheet.getByLabel(/参考动作|Reference · blue/);
-	const human = await reference
-		.locator("option")
-		.filter({ hasText: "bHuman" })
-		.getAttribute("value");
-	await reference.selectOption(human);
-	assert.ok(await sheet.getByLabel(/对齐首帧|Align initial/).isChecked());
-	await labels.waitFor();
-	assert.match(await labels.innerText(), /bHuman/);
+	assert.equal(
+		await reference.locator("option").filter({ hasText: "bHuman" }).count(),
+		0,
+	);
+	const multi = p.getByTestId("compare-demo");
+	const left = sheet.getByLabel(/左侧机器人|Left robot/);
+	const right = sheet.getByLabel(/右侧机器人|Right robot/);
+	await multi.click();
+	await right.waitFor();
+	assert.equal(await left.inputValue(), "g1");
+	assert.equal(await right.inputValue(), "bumi");
+	await right.selectOption("builtin://smpl-human");
+	await labels.filter({ hasText: "bHuman" }).waitFor();
 	assert.equal(await sheet.locator("select").last().isDisabled(), true);
+	await reset();
+	await p.getByTestId("try-bumi").click();
+	await frame.waitFor();
+	assert.match(await p.locator(".workspace-mode").innerText(), /Bumi/);
+	const quality = p.waitForEvent("download", { timeout: 60000 });
+	await p.getByTestId("quality-csv").click();
+	const bumiReport = await readFile(await (await quality).path(), "utf8");
+	assert.match(bumiReport, /"Bumi\/Walk","(通过|Pass)",60,360/);
+	await tab(1);
+	await p.getByTestId("compare-demo").click();
+	await labels.filter({ hasText: "Examples/Walk" }).waitFor();
+	assert.equal(await left.inputValue(), "g1");
+	assert.equal(await right.inputValue(), "bumi");
+	await p.locator(".studio-trigger").click();
+	await p.locator(".clip-list .parked").click();
+	await p.getByTestId("compare-demo").click();
+	await labels.filter({ hasText: "Bumi/Walk" }).waitFor();
+	assert.ok(await sheet.getByLabel(/分别跟随|Track each/).isChecked());
+	await frame.fill("359");
+	assert.match(await labels.innerText(), /Bumi\/Walk/);
+	await p.setViewportSize({ width: 390, height: 820 });
+	await title("Expand").click();
+	await sheet.waitFor({ state: "hidden" });
+	assert.ok(await labels.isVisible());
+	await p.locator(".studio-trigger").click();
+	await right.waitFor();
+	assert.equal(await right.inputValue(), "bumi");
+	assert.equal(await frame.inputValue(), "359");
+	await p.setViewportSize({ width: 1366, height: 800 });
+	const leftMotion = sheet.getByLabel(/左侧动作|Left motion/);
+	const rightMotion = sheet.getByLabel(/右侧动作|Right motion/);
+	await leftMotion.selectOption({ label: "Examples/Wave" });
+	await right.selectOption("g1");
+	assert.equal(await left.inputValue(), "bumi");
+	assert.equal(await right.inputValue(), "g1");
+	assert.equal(
+		await rightMotion.locator("option:checked").innerText(),
+		"Examples/Wave",
+	);
+	await reset();
+	const wheel = await readFile("docs/review-cases/wheel.urdf", "utf8");
+	const model = (name) => ({
+		name: name + ".urdf",
+		mimeType: "text/xml",
+		buffer: Buffer.from(wheel.replace('name="wheel"', `name="${name}"`)),
+	});
+	await open.setInputFiles(model("First"));
+	await btn("Motion").click();
+	await multi.click();
+	await left.waitFor();
+	assert.equal(await left.inputValue(), "urdf:1");
+	assert.equal(await right.inputValue(), "g1");
+	await frame.fill("35");
+	assert.equal(await frame.inputValue(), "35");
+	await title("Play").click();
+	await title("Pause").waitFor();
+	await p.evaluate(() => window.dispatchEvent(new Event("blur")));
+	await title("Play").waitFor();
+	await open.setInputFiles([model("Second"), model("Third")]);
+	await right
+		.locator('option[value="urdf:2"]:checked')
+		.waitFor({ state: "attached" });
+	assert.equal(await left.inputValue(), "urdf:1");
+	await p.locator(".studio-trigger").click();
+	const current = p.getByLabel(/当前机器人|Current robot/, { exact: true });
+	await current.selectOption("urdf:2");
+	await p.locator(".workspace-mode").filter({ hasText: "Second" }).waitFor();
+	assert.equal(await current.inputValue(), "urdf:2");
+	await open.setInputFiles("docs/review-cases/turn.json");
+	await frame.waitFor();
+	const binding = p.getByLabel(/动作绑定机器人|Bind motion to robot/);
+	assert.equal(await binding.inputValue(), "urdf:2");
+	await binding.selectOption("urdf:3");
+	assert.equal(await current.inputValue(), "urdf:3");
+	await multi.click();
+	assert.equal(await left.inputValue(), "urdf:1");
+	assert.equal(await right.inputValue(), "urdf:2");
+	await right.selectOption("urdf:3");
+	await labels.filter({ hasText: "turn.json" }).waitFor();
+	await frame.fill("4");
+	await left.selectOption("urdf:3");
+	assert.equal(await left.inputValue(), "urdf:3");
+	assert.equal(await right.inputValue(), "urdf:1");
+	await sheet.getByRole("button", { name: /同机器人对比|Same robot/ }).click();
+	assert.ok(await reference.isVisible());
+	assert.equal(await reference.locator("option").count(), 1);
+	await reopenProject();
+	assert.equal(await current.inputValue(), "urdf:3");
+	await multi.click();
+	assert.equal(await left.inputValue(), "urdf:1");
+	assert.equal(await right.inputValue(), "urdf:2");
 	assert.deepEqual(errors, []);
 	console.log(
-		"Motion tree, persistent preview selection, CSV, split view and 120 Hz contacts passed",
+		"Motion tree, persistent preview selection, CSV, split view, 120 Hz contacts, Bumi, user robot defaults and rebinding passed",
 	);
 } finally {
 	await browser.close();

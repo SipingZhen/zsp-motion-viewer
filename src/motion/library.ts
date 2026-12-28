@@ -16,7 +16,8 @@ type History = {
 };
 export type Take = History & {
 	id: number;
-	sourceId?: number;
+	// null means the source was moved or deleted. Never substitute an unrelated clip.
+	sourceId?: number | null;
 	favorite?: boolean;
 	tag?: "pass" | "review" | "reject";
 	objects: Item[];
@@ -36,6 +37,26 @@ export type Library = {
 };
 
 let nextId = 0;
+
+export function sourceReference(t: Take, ids: Map<number, number>) {
+	return t.sourceId == null ? t.sourceId : (ids.get(t.sourceId) ?? null);
+}
+
+// A fork of a built-in library gets new IDs, including the links between derived clips and their sources.
+export function forkMotions(
+	takes: Take[],
+	clone: (item: Item, index: number) => Item,
+) {
+	const copies = takes.map((t) => ({
+		...t,
+		id: ++nextId,
+		objects: t.objects.map((item) => clone(item, item.index)),
+	}));
+	const ids = new Map(takes.map((t, i) => [t.id, copies[i].id]));
+	for (const copy of copies) copy.sourceId = sourceReference(copy, ids);
+	return copies;
+}
+
 export function take(c: Clip, input?: MotionInput): Take {
 	return {
 		id: ++nextId,
@@ -54,11 +75,18 @@ export function rigKey(robot: Robot) {
 	return signature(channels(robot));
 }
 
-export function libraryKey(group: Library) {
-	return rigKey(group.skeleton ?? group.robot);
+// Two models with identical channels may still have different geometry and motions.
+export function modelKey(robot: Robot) {
+	return robot.importOrder !== undefined
+		? `urdf:${robot.importOrder}`
+		: (robot.builtin ?? rigKey(robot));
 }
 
-function mapHistory(h: History, map: (c: Clip) => Clip): History {
+export function libraryKey(group: Library) {
+	return modelKey(group.skeleton ?? group.robot);
+}
+
+export function mapHistory(h: History, map: (c: Clip) => Clip): History {
 	return {
 		clip: map(h.clip),
 		original: map(h.original),
@@ -73,7 +101,7 @@ export function bindRobot(
 	saved: Library | undefined,
 	folders: Folders,
 ): Library {
-	if (saved && libraryKey(saved) !== rigKey(robot))
+	if (saved && rigKey(saved.skeleton ?? saved.robot) !== rigKey(robot))
 		throw Error("Incompatible motion library");
 	validateBounds(robot, saved?.limits);
 	const order = channels(robot);

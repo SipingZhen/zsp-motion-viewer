@@ -53,6 +53,15 @@ export function resolve(files: Files, base: string, uri: string) {
 			(k) => k === suffix || k.endsWith(`/${suffix}`),
 		);
 		if (hits.length === 1) return hits[0];
+		if (hits.length > 1 && uri.startsWith("package://")) {
+			// Multiple copies of the same package can be dropped together.
+			const parent = base.split("/").slice(0, -1);
+			while (parent.length) {
+				const local = `${parent.join("/")}/${suffix}`;
+				if (files.has(local)) return local;
+				parent.pop();
+			}
+		}
 		if (hits.length > 1) throw Error(`Ambiguous mesh path: ${uri}`);
 		if (!suffix.includes("/")) break;
 		suffix = suffix.slice(suffix.indexOf("/") + 1);

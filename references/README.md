@@ -30,3 +30,9 @@
 - G1 来自项目 public/g1，包含 Unitree 官方 URDF 和 Menagerie STL，附两份源许可。Go2 来自 [Unitree ROS](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2_description)，在本地将七个 DAE 转为 GLB，更新 URDF 路径，使用网格内材质。保留 [许可](robots/Go2/LICENSE)。
 - [LAFAN1 重定向数据集](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 的四个原始 CSV 仅供本地参考，不纳入应用构建。使用前阅读同目录 README 和 LICENSE，注意其中有关原始动捕数据的非商业和禁止演绎条款。
 - SCARA 模型及其余动作是本项目制作的样例。walk.py 按实际 G1 URDF 建立腿部运动学，固定支撑脚，逐帧求解摆动脚和骨盆的相对姿态。generate.py 生成另外五个合成动作。g1_examples.py 基于 Walk 首帧生成 Arms、Core、Greeting 目录下的五个测试动作。在有 NumPy、SciPy 的 Python 3 环境中运行这些脚本会重写对应的合成文件，直接使用时无需 Python。
+
+## 内置 Bumi 示例
+
+首页「试用 Bumi」会按需读取 `public/bumi/Bumi.urdf` 和 `public/bumi/meshes.zip`。模型来自 Noetix 的 `legged_bumi_description` 包（BUMI_V3.0_260119，作者 Brain Huang，包清单标注 BSD）。URDF 调整了显示名称和网格相对路径，压缩包保留 22 个原始 STL。手动导入时请先将网格解压到 URDF 所在的文件夹。
+
+`motions/Bumi/walk_forward.npz` 为合成演示，360 帧、60 FPS、21 个活动关节。运行 `python references/walk.py --bumi` 可重新生成。步态与 G1 的演示同步，腿部逆运动学使用 Bumi 的关节轴、限位和足底高度。

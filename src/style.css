@@ -323,6 +323,7 @@ h1 {
 	font-size: 14px;
 }
 .welcome .example-row {
+	flex-wrap: wrap;
 	margin: 4px 0 0;
 	gap: 8px;
 }
@@ -1845,4 +1846,46 @@ article {
 }
 .split-labels span:last-child {
 	color: var(--a);
+}
+.clip-shortcuts {
+	padding: 10px 10px 0;
+	gap: 6px;
+}
+.clip-shortcuts button {
+	flex: 1;
+	font-size: 12px;
+	padding: 5px 2px;
+}
+.robot-select {
+	display: grid;
+	gap: 4px;
+	color: var(--muted);
+	min-width: 0;
+}
+.robot-select select {
+	width: 100%;
+	text-overflow: ellipsis;
+}
+aside > .robot-select {
+	padding: 8px 12px;
+}
+.studio .compare-mode {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 5px;
+}
+.compare-mode button {
+	font-size: 12px;
+	padding: 6px 3px;
+}
+.studio .pair-pickers {
+	gap: 6px;
+}
+.pair-pickers .robot-select {
+	color: var(--a);
+}
+.compare-mode button[aria-pressed="true"] {
+	color: var(--a);
+	background: var(--selected);
+	border-color: #5380a9;
 }

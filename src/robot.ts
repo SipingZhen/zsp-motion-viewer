@@ -93,7 +93,8 @@ export type Robot = {
 	inertials: Inertial[];
 	usedMeshes?: Set<string>;
 	bvhHierarchy?: string;
-	builtinG1?: boolean;
+	builtin?: "g1" | "bumi";
+	importOrder?: number;
 };
 function num(raw: string | null, fallback: number) {
 	if (raw === null) return fallback;
@@ -386,7 +387,40 @@ export async function g1(signal?: AbortSignal) {
 		}),
 	);
 	const model = await urdf(files, "G1.urdf");
-	model.builtinG1 = true;
+	model.builtin = "g1";
 	model.name = "Unitree G1";
+	return model;
+}
+
+export async function bumi(signal?: AbortSignal) {
+	const base = `${import.meta.env.BASE_URL}bumi/`;
+	const [source, meshes, { unzip }] = await Promise.all([
+		fetch(`${base}Bumi.urdf`, { signal }),
+		fetch(`${base}meshes.zip`, { signal }),
+		import("fflate"),
+	]);
+	if (!source.ok || !meshes.ok) throw Error("Cannot load Bumi model");
+	const bytes = new Uint8Array(await meshes.arrayBuffer());
+	const entries = await new Promise<Record<string, Uint8Array>>(
+		(resolve, reject) => {
+			const stop = unzip(bytes, (error, data) => {
+				signal?.removeEventListener("abort", cancel);
+				if (error) reject(error);
+				else resolve(data);
+			});
+			function cancel() {
+				stop();
+				reject(signal?.reason);
+			}
+			if (signal?.aborted) cancel();
+			else signal?.addEventListener("abort", cancel, { once: true });
+		},
+	);
+	const path = "Bumi.urdf";
+	const files: Files = new Map([[path, new File([await source.text()], path)]]);
+	for (const [name, data] of Object.entries(entries))
+		files.set(name, new File([new Uint8Array(data)], name));
+	const model = await urdf(files, path);
+	model.builtin = "bumi";
 	return model;
 }

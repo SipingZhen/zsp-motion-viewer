@@ -295,6 +295,8 @@ export function viewer(
 	let overlay: ReturnType<typeof ghost> | undefined;
 	let video: ReturnType<typeof startVideo> | undefined;
 	const splitCamera = new T.PerspectiveCamera();
+	const rightCamera = new T.PerspectiveCamera();
+	const splitOrigin = new T.Vector3();
 	const viewportSize = new T.Vector2();
 	function drawSplit() {
 		const { x: w, y: h } = renderer.getSize(viewportSize);
@@ -303,6 +305,16 @@ export function viewer(
 		splitCamera.aspect = half / h;
 		splitCamera.zoom *= Math.min(0.88, splitCamera.aspect / 0.78);
 		splitCamera.updateProjectionMatrix();
+		// Keep both walks in frame without changing the user's orbit or the error metrics.
+		if (state?.splitTrack && state.mode !== "Follow") {
+			splitCamera.position.x += state.row[0] - splitOrigin.x;
+			splitCamera.position.y += state.row[1] - splitOrigin.y;
+		}
+		rightCamera.copy(splitCamera);
+		if (state?.splitTrack && state.reference) {
+			rightCamera.position.x += state.reference[0] - state.row[0];
+			rightCamera.position.y += state.reference[1] - state.row[1];
+		}
 		// Both passes share lights, floor and orbit. Only the left pass owns interactive helpers.
 		const currentOnly = [
 			group,
@@ -326,7 +338,7 @@ export function viewer(
 			if (overlay) overlay.root.visible = true;
 			renderer.setScissor(half, 0, w - half, h);
 			renderer.setViewport(half, 0, w - half, h);
-			renderer.render(scene, splitCamera);
+			renderer.render(scene, rightCamera);
 		} finally {
 			if (overlay) overlay.root.visible = true;
 			for (const obj of currentOnly) obj.visible = true;
@@ -360,6 +372,23 @@ export function viewer(
 		const box = new T.Box3();
 		for (const o of item ? [item] : state?.items || [])
 			box.expandByObject(o.geometry);
+		const pair = !item && state?.split && state.referenceRobot !== state.robot;
+		if (pair && state?.reference && overlay) {
+			// Express the right model in left viewport coordinates before fitting both at one scale.
+			const bounds = new T.Box3();
+			overlay.root.traverseVisible((part) => {
+				if (part instanceof T.Mesh) bounds.expandByObject(part);
+			});
+			if (state.splitTrack)
+				bounds.translate(
+					new T.Vector3(
+						state.row[0] - state.reference[0],
+						state.row[1] - state.reference[1],
+						0,
+					),
+				);
+			box.union(bounds);
+		}
 		const center = box.isEmpty()
 			? new T.Vector3(0, 0, 0.55)
 			: box.getCenter(new T.Vector3());
@@ -368,7 +397,7 @@ export function viewer(
 			? 1.5
 			: Math.max(0.12, size.z, Math.hypot(size.x, size.y));
 		// Frame a short walk from the side so its travel stays visible without camera tracking.
-		let distance = (radius * 2.22) / Math.min(1, camera.aspect);
+		let distance = (radius * (pair ? 2.48 : 2.22)) / Math.min(1, camera.aspect);
 		const direction = new T.Vector3(1, -0.64, 0.36);
 		if (
 			!item &&
@@ -382,17 +411,20 @@ export function viewer(
 			const travel = pathBox.getSize(pos);
 			const span = Math.hypot(travel.x, travel.y);
 			if (span > radius * 0.4 && span < radius * 2.8) {
-				const mid = pathBox.getCenter(pos);
-				center.x = mid.x;
-				center.y = mid.y;
 				if (travel.x >= travel.y) direction.set(0.23, -1, 0.23);
-				distance = Math.max(
-					distance,
-					((span + 0.55 * radius) * 1.91) / camera.aspect,
-				);
+				if (!state.splitTrack) {
+					const mid = pathBox.getCenter(pos);
+					center.x = mid.x;
+					center.y = mid.y;
+					distance = Math.max(
+						distance,
+						((span + 0.55 * radius) * 1.91) / camera.aspect,
+					);
+				}
 			}
 		}
 		controls.target.copy(center);
+		if (state?.splitTrack) splitOrigin.fromArray(state.row);
 		fog.density = Math.min(0.143, 0.25 / radius);
 		controls.maxDistance = Math.max(250, radius * 8);
 		camera.far = Math.max(1000, radius * 10);
@@ -903,6 +935,8 @@ export function viewer(
 	function update(s: Stage) {
 		const prev = state;
 		state = s;
+		if (s.splitTrack && (!prev?.splitTrack || prev.mode !== s.mode))
+			splitOrigin.copy(controls.target);
 		const settings = s.ghosts;
 		if (prev?.robot !== s.robot || prev?.ghosts !== settings) {
 			for (const echo of echoes.values()) echo.dispose();
@@ -1123,7 +1157,19 @@ export function viewer(
 			);
 			contactLegend.hidden = true;
 		}
-		if (changed || (prev?.mode !== s.mode && s.mode === "Follow")) focus();
+		const pairChanged =
+			s.split &&
+			s.referenceRobot !== s.robot &&
+			s.mode !== "Locked" &&
+			(!prev?.split ||
+				prev.referenceRobot !== s.referenceRobot ||
+				prev.splitTrack !== s.splitTrack);
+		if (
+			changed ||
+			pairChanged ||
+			(prev?.mode !== s.mode && s.mode === "Follow")
+		)
+			focus();
 		else draw();
 	}
 	return {

@@ -3,7 +3,13 @@ import { numpy } from "./motion/numpy";
 import type { Robot } from "./robot";
 
 // The in-app demos and local reference files must use exactly the same poses.
-const demos = [
+const bumiDemos = [
+	[
+		"Bumi/Walk",
+		new URL("../references/motions/Bumi/walk_forward.npz", import.meta.url),
+	],
+] as const;
+const g1Demos = [
 	[
 		"Examples/Walk",
 		new URL("../references/motions/G1/walk_forward.npz", import.meta.url),
@@ -43,6 +49,7 @@ export async function demoClips(
 	signal: AbortSignal,
 	folders: Folders,
 ) {
+	const demos = robot.builtin === "bumi" ? bumiDemos : g1Demos;
 	return Promise.all(
 		demos.map(async ([name, url]) => {
 			const r = await fetch(url, { signal });

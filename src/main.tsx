@@ -46,7 +46,7 @@ import {
 	Languages,
 } from "lucide-react";
 import { dropped, indexFiles, type Files, meshPattern } from "./files";
-import { dispose, g1, mesh, urdf, type Robot } from "./robot";
+import { dispose, bumi, g1, mesh, urdf, type Robot } from "./robot";
 import {
 	links,
 	object,
@@ -86,9 +86,19 @@ import {
 	defaults,
 	type Source,
 } from "./RobotTools";
-import { channels } from "./motion/swap";
+import { channels, remapper } from "./motion/swap";
+import { RobotSelect } from "./RobotSelect";
+import {
+	defaultPair,
+	identifyImport,
+	modelOptions,
+	robotForMotion,
+} from "./motion/roster";
 import {
 	bindRobot,
+	forkMotions,
+	modelKey,
+	mapHistory,
 	bvhView,
 	libraryKey,
 	rigKey,
@@ -123,11 +133,11 @@ function Welcome({
 }: {
 	open: () => void;
 	folder: () => void;
-	demo: () => void;
+	demo: (name: "g1" | "bumi") => void;
 	demoHuman: () => void;
 }) {
 	const gradient = useId();
-	const { t } = useLang();
+	const { t, lang } = useLang();
 	return (
 		<div className="welcome">
 			<svg
@@ -176,9 +186,22 @@ function Welcome({
 				</button>
 			</div>
 			<div className="row example-row">
-				<button className="example" data-testid="try-g1" onClick={demo}>
+				<button
+					className="example"
+					data-testid="try-g1"
+					onClick={() => demo("g1")}
+				>
 					<Play />
 					{t("Try Unitree G1")} <ChevronRight />
+				</button>
+				<button
+					className="example"
+					data-testid="try-bumi"
+					onClick={() => demo("bumi")}
+				>
+					<Play />
+					{lang === "zh" ? "试用 Bumi" : "Try Bumi"}
+					<ChevronRight />
 				</button>
 				<button className="example" data-testid="try-human" onClick={demoHuman}>
 					<Play />
@@ -250,11 +273,7 @@ function App() {
 		[drag, dragOver] = useState(false);
 	const [folders, setFolders] = useState<Folders>(() => new Map());
 	const [issues, setIssues] = useState<MotionIssue[]>([]);
-	const [pending, ask] = useState<Request>(),
-		[robotChoice, pickRobot] = useState<{
-			names: string[];
-			done: (key: string) => void;
-		}>();
+	const [pending, ask] = useState<Request>();
 	const [blend, setBlend] = useState<Blend>(defaultBlend),
 		[preview, previewClip] = useState<Clip>(),
 		[compare, original] = useState(false),
@@ -556,8 +575,7 @@ function App() {
 	) {
 		const shelf = new Map(groups);
 		shelf.delete(libraryKey(group));
-		for (const [key, entry] of shelf)
-			if (entry.takes.length < 2) shelf.delete(key);
+
 		const index = Math.min(group.index, group.takes.length - 1);
 		const list = group.takes.map((t) =>
 			t.input && !restoring ? reconfigure(t, group.robot, folders) : t,
@@ -774,7 +792,6 @@ function App() {
 			if (e.key === "Escape") {
 				if (meshFile) previewMesh(undefined);
 				else if (pending) pending.done();
-				else if (robotChoice) robotChoice.done("");
 				else if (busy) cancelJob();
 				else {
 					show("");
@@ -794,10 +811,11 @@ function App() {
 				return;
 			if (e.code === "Space") {
 				e.preventDefault();
-				p.toggle();
+				(studio.otherPlayer ?? p).toggle();
 			}
-			if (!e.shiftKey && e.key === "ArrowLeft") p.seek(p.frame - 1);
-			if (!e.shiftKey && e.key === "ArrowRight") p.seek(p.frame + 1);
+			const player = studio.otherPlayer ?? p;
+			if (!e.shiftKey && e.key === "ArrowLeft") player.seek(player.frame - 1);
+			if (!e.shiftKey && e.key === "ArrowRight") player.seek(player.frame + 1);
 			if (
 				e.key.toLowerCase() === "f" &&
 				!e.ctrlKey &&
@@ -816,7 +834,7 @@ function App() {
 				history(!e.shiftKey);
 			}
 		}
-		const pause = () => p.play(false);
+		const pause = () => (studio.otherPlayer ?? p).play(false);
 		window.addEventListener("keydown", keys);
 		window.addEventListener("blur", pause);
 		return () => {
@@ -826,7 +844,7 @@ function App() {
 	});
 	const open = () => file.current?.click(),
 		openFolder = () => folder.current?.click();
-	async function load(files: Files, demo = false) {
+	async function load(files: Files, demo?: "g1" | "bumi") {
 		if (busy) return;
 		if (files.size === 1) {
 			const project = [...files.values()][0];
@@ -842,7 +860,7 @@ function App() {
 		let fallback: string | undefined;
 		function register(model: Robot, replace = false) {
 			staged.add(model);
-			const key = rigKey(model);
+			const key = modelKey(model);
 			const saved = groups.get(key);
 			const group =
 				replace || !saved ? bindRobot(model, saved, folders) : saved;
@@ -878,31 +896,44 @@ function App() {
 		}
 		try {
 			const paths = [...files.keys()].sort();
-			const robots = paths.filter((n) => /\.urdf$/i.test(n));
+			const robots = [...files.keys()].filter((n) => /\.urdf$/i.test(n));
 			let bot = robot;
-			if (robots.length || demo) {
-				const path =
-					robots.length > 1
-						? await new Promise<string>((done) =>
-								pickRobot({ names: robots, done }),
-							)
-						: robots[0];
-				pickRobot(undefined);
-				if (!demo && !path) return;
+			if (demo) {
 				loading("Building robot");
-				bot = demo ? await g1(signal) : await urdf(files, path);
-				staged.add(bot);
-				signal.throwIfAborted();
-				let group = register(bot, true);
-				errors.push(...bot.warnings);
-				if (demo) {
-					const { demoClips } = await import("./demo");
-					for (const { clip, input } of await demoClips(bot, signal, folders))
-						group = await append(group, take(clip, input));
-					publish(group, true);
-					return;
+				const group = await loadDemo(demo, signal, staged);
+				groups.set(libraryKey(group), group);
+				publish(group, true);
+				return;
+			}
+			const imported: Robot[] = [];
+			for (const path of robots) {
+				loading(`URDF · ${path}`);
+				try {
+					const model = await urdf(files, path);
+					staged.add(model);
+					signal.throwIfAborted();
+					await identifyImport(model, groups);
+					const key = modelKey(model);
+					const previous = groups.get(key);
+					// Keep the compatible G1/Bumi playback position without sharing editable objects or IDs.
+					const compatible =
+						!previous &&
+						[...groups.values()].find(
+							(g) => g.robot.builtin && rigKey(g.robot) === rigKey(model),
+						);
+					if (compatible) {
+						const group = bindRobot(model, compatible, folders);
+						group.takes = forkMotions(group.takes, duplicate);
+						groups.set(key, group);
+					} else register(model, true);
+					imported.push(model);
+					errors.push(...model.warnings.map((w) => `${path} · ${w}`));
+				} catch (error) {
+					signal.throwIfAborted();
+					errors.push(`${path} · ${String(error)}`);
 				}
 			}
+			if (imported.length) bot = imported[0];
 			const heightfields = paths.filter((n) =>
 				/(?:^|\/)[^/]*(?:height|terrain|elevation)[^/]*\.npy$/i.test(n),
 			);
@@ -920,7 +951,10 @@ function App() {
 			);
 			const pyConfigs = paths.filter((n) => /\.py$/i.test(n));
 			const sdfs = paths.filter((n) => /\.sdf$/i.test(n));
-			const usedMeshes = new Set<string>(bot?.usedMeshes ?? []);
+			const usedMeshes = new Set<string>([
+				...(bot?.usedMeshes ?? []),
+				...imported.flatMap((m) => [...(m.usedMeshes ?? [])]),
+			]);
 			const objects: Item[] = [];
 			for (const path of sdfs) {
 				loading(`Opening ${path}`);
@@ -1062,7 +1096,9 @@ function App() {
 								// An existing compatible robot can have a different traversal order.
 								robotModel = register(robotModel).robot;
 							}
-							const group = register(robotModel);
+							const group = register(
+								robotForMotion(path, imported) ?? robotModel,
+							);
 							const result = prepare(name, d, group.robot, folders);
 							await append(group, take(result.clip, result.input));
 							if (result.input.unused.length)
@@ -1089,8 +1125,8 @@ function App() {
 			}
 			signal.throwIfAborted();
 			const selectedKey =
-				robots.length && bot
-					? rigKey(bot)
+				imported.length && bot
+					? modelKey(bot)
 					: (primary ??
 						(pendingModel
 							? "builtin://smpl-human"
@@ -1100,7 +1136,28 @@ function App() {
 			const group = selectedKey ? groups.get(selectedKey) : undefined;
 			if (group) {
 				bot = group.robot;
-				publish(group, added.has(libraryKey(group)) || !!failed.length);
+				if (
+					studio.multiActive &&
+					imported.length &&
+					!failed.length &&
+					!pyConfigs.length
+				) {
+					const pair = defaultPair(modelOptions(groups));
+					if (pair.every((key) => groups.has(key))) {
+						displayPair(groups, pair);
+						for (const entry of groups.values()) staged.delete(entry.robot);
+					} else {
+						publish(group, true);
+						studio.close();
+					}
+				} else {
+					publish(group, added.has(libraryKey(group)) || !!failed.length);
+					if (
+						studio.multiActive &&
+						(failed.length || libraryKey(group) !== activeKey)
+					)
+						studio.close();
+				}
 			}
 			if (pendingModel) {
 				const { name, data, bytes } = pendingModel;
@@ -1469,11 +1526,150 @@ function App() {
 			message(String(e));
 		}
 	}
+	const activeKey = robot ? modelKey(skeleton ?? robot) : "";
+	const models = modelOptions(sessionGroups());
+	async function loadDemo(
+		key: string,
+		signal: AbortSignal,
+		staged: Set<Robot>,
+	) {
+		if (key !== "g1" && key !== "bumi") throw Error("Unknown robot");
+		const model = await (key === "g1" ? g1(signal) : bumi(signal));
+		staged.add(model);
+		signal.throwIfAborted();
+		const group = bindRobot(model, undefined, folders);
+		const { demoClips } = await import("./demo");
+		for (const { clip, input } of await demoClips(model, signal, folders)) {
+			validateClip(clip, model);
+			group.takes.push(take(clip, input));
+		}
+		group.index = 1;
+		return group;
+	}
+	async function withModels(
+		keys: string[],
+		apply: (groups: Map<string, Library>) => void,
+	) {
+		if (busy) return;
+		const groups = sessionGroups();
+		const staged = new Set<Robot>();
+		const { token, signal } = beginJob();
+		try {
+			for (const key of keys)
+				if (!groups.has(key)) {
+					loading("Building robot");
+					groups.set(key, await loadDemo(key, signal, staged));
+				}
+			signal.throwIfAborted();
+			apply(groups);
+			staged.clear();
+		} catch (error) {
+			if (!signal.aborted) message(String(error));
+		} finally {
+			for (const model of staged) dispose(model.root);
+			if (token === job.current) loading("");
+		}
+	}
+	function switchModel(key: string) {
+		void withModels([key], (groups) => {
+			const target = groups.get(key);
+			if (target) openGroup(groups, target, true);
+		});
+	}
+	function displayPair(
+		groups: Map<string, Library>,
+		[left, right]: [string, string],
+		[leftId, rightId]: [number?, number?] = [],
+	) {
+		const first = groups.get(left),
+			second = groups.get(right);
+		if (!first || !second || first === second)
+			throw Error("Choose two different robots");
+		function selectedIndex(group: Library, id?: number) {
+			const selected = group.takes.findIndex((t) => t.id === id);
+			return selected >= 0
+				? selected
+				: group.index || (group.takes.length > 1 ? 1 : 0);
+		}
+		const index = selectedIndex(first, leftId);
+		const reference = selectedIndex(second, rightId);
+		groups.set(right, { ...second, index: reference, frame: 0 });
+		openGroup(groups, { ...first, index, frame: 0 }, true);
+		studio.compareWith(second.takes[reference].id);
+	}
+	function compareModels(
+		pair = defaultPair(models),
+		selected?: [number?, number?],
+	) {
+		void withModels(pair, (groups) => displayPair(groups, pair, selected));
+	}
+	function bindMotion(key: string) {
+		if (!robot || !current || key === activeKey) return;
+		void withModels([key], (groups) => {
+			const source = groups.get(activeKey),
+				target = groups.get(key);
+			if (!source || !target) throw Error("Unknown robot");
+			const add = (motion: Take) => {
+				const updated = {
+					...target,
+					takes: [...target.takes, motion],
+					index: target.takes.length,
+					frame: 0,
+				};
+				openGroup(groups, updated, true);
+			};
+			if (rigKey(robot) === rigKey(target.robot)) {
+				const remap = remapper(channels(robot), channels(target.robot));
+				const motion = reconfigure(
+					{ ...active, ...mapHistory(active, remap) },
+					target.robot,
+					folders,
+				);
+				validateClip(motion.clip, target.robot);
+				groups.set(activeKey, {
+					...source,
+					takes: takes.filter((t) => t !== active),
+					index: 0,
+					frame: 0,
+				});
+				add(motion);
+				return;
+			}
+			const input = active.input;
+			if (!input) throw Error("No original motion fields");
+			const shelf = new Map(groups);
+			shelf.delete(activeKey);
+			setLibraries(shelf);
+			ask({
+				name: input.name,
+				d: input.data,
+				robot: target.robot,
+				options: sourceOptions(input.name, input.data, target.robot, folders),
+				done: (manual) => {
+					if (manual) {
+						const result = prepare(
+							input.name,
+							input.data,
+							target.robot,
+							folders,
+							manual,
+						);
+						add(take(result.clip, result.input));
+					}
+					ask(undefined);
+				},
+			});
+		});
+	}
 	const studio = useStudio({
+		compareModels,
+		models,
+		activeKey,
 		libraries,
 		batchSettings,
 		extras,
 		compact,
+		wide,
 		stage,
 		takes,
 		current,
@@ -1496,7 +1692,7 @@ function App() {
 		busy: !!busy,
 		skin: !!skeleton,
 	});
-	const popup = !!(dialog || busy || pending || robotChoice);
+	const popup = !!(dialog || busy || pending);
 	if (!empty) apply(stage);
 	return (
 		<main
@@ -1623,12 +1819,14 @@ function App() {
 						<button
 							title={t("Assets")}
 							onClick={() => {
+								expand(false);
 								if (studio.panel) {
 									studio.close();
 									if (compact) setDrawer("left");
 									else showLeft(true);
-								} else if (compact) setDrawer(left ? undefined : "left");
-								else showLeft(!left);
+								} else if (compact)
+									setDrawer(left && !wide ? undefined : "left");
+								else showLeft(wide || !left);
 							}}
 						>
 							<PanelLeft />
@@ -1636,10 +1834,11 @@ function App() {
 						<button
 							title={t("Inspector")}
 							onClick={() => {
+								expand(false);
 								if (compact) {
 									studio.close();
-									setDrawer(right ? undefined : "right");
-								} else showRight(!right);
+									setDrawer(right && !wide ? undefined : "right");
+								} else showRight(wide || !right);
 							}}
 						>
 							<PanelRight />
@@ -1693,6 +1892,14 @@ function App() {
 								</button>
 							))}
 						</div>
+						{robot && (tab === "Robot" || tab === "Motion") && (
+							<RobotSelect
+								label={lang === "zh" ? "当前机器人" : "Current robot"}
+								options={models}
+								value={activeKey}
+								change={switchModel}
+							/>
+						)}
 						{tab === "Robot" &&
 							(robot ? (
 								<>
@@ -1761,6 +1968,7 @@ function App() {
 											</button>
 										)}
 									</section>
+									<div className="row clip-shortcuts">{studio.multiButton}</div>
 									<MeshList key={robot.path} robot={robot} preview={openMesh} />
 									<div className="structure-label">{t("Structure")}</div>
 									<div className="list">{robotItems.map(itemRow)}</div>
@@ -1784,6 +1992,23 @@ function App() {
 										<Plus />
 									</button>
 								</section>
+								{robot && (
+									<div className="row clip-shortcuts">
+										<button
+											className="secondary"
+											data-testid="quality-csv"
+											disabled={
+												!takes.some(
+													(t, i) => i > 0 && !batchSettings.excluded.has(t.id),
+												)
+											}
+											onClick={studio.exportQuality}
+										>
+											{lang === "zh" ? "质检 CSV" : "Quality CSV"}
+										</button>
+										{studio.multiButton}
+									</div>
+								)}
 								<MotionTree
 									key={takes[0].id}
 									takes={takes}
@@ -1842,6 +2067,20 @@ function App() {
 										</button>
 									</div>
 								</MotionTree>
+								{current > 0 && robot && active.input && !skeleton && (
+									<RobotSelect
+										label={
+											lang === "zh" ? "动作绑定机器人" : "Bind motion to robot"
+										}
+										options={models.filter(
+											(o) =>
+												!o.key.startsWith("bvh:") &&
+												o.key !== "builtin://smpl-human",
+										)}
+										value={activeKey}
+										change={bindMotion}
+									/>
+								)}
 								{current > 0 && robot && (
 									<Ghosts robot={robot} value={ghosts} change={setGhosts} />
 								)}
@@ -2006,7 +2245,7 @@ function App() {
 						<Welcome
 							open={open}
 							folder={openFolder}
-							demo={() => load(new Map(), true)}
+							demo={(name) => load(new Map(), name)}
 							demoHuman={async () => {
 								const { buildBvhDemoText } = await import("./motion/bvh");
 								const name = "walk_demo.bvh";
@@ -2275,7 +2514,9 @@ function App() {
 					</>
 				)}
 			</div>
-			{!empty && current > 0 ? (
+			{studio.otherPlayer ? (
+				<Timeline p={studio.otherPlayer} />
+			) : !empty && current > 0 ? (
 				<Timeline p={p} markers={studio.markers} />
 			) : (
 				<div className="status">
@@ -2299,18 +2540,6 @@ function App() {
 					<div className="modal">
 						{pending ? (
 							<Mapping request={pending} key={pending.name} />
-						) : robotChoice ? (
-							<>
-								<h2>{t("Select robot")}</h2>
-								{robotChoice.names.map((n) => (
-									<button key={n} onClick={() => robotChoice.done(n)}>
-										{n}
-									</button>
-								))}
-								<button onClick={() => robotChoice.done("")}>
-									{t("Cancel")}
-								</button>
-							</>
 						) : busy ? (
 							<>
 								<h3>

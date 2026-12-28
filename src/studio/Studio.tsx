@@ -19,10 +19,12 @@ import {
 	Square,
 } from "lucide-react";
 import type { Clip } from "../motion";
-import type { Library, Take } from "../motion/library";
+import { RobotSelect } from "../RobotSelect";
+import type { ModelOption } from "../motion/roster";
+import { libraryKey, type Library, type Take } from "../motion/library";
 import type { RobotLimitConfig } from "../limits";
 import type { Item, Stage, viewer } from "../view";
-import { LoopBound, type usePlayer } from "../Timeline";
+import { LoopBound, usePlayer } from "../Timeline";
 import { useLang } from "../i18n";
 import {
 	scan,
@@ -39,9 +41,16 @@ import "./studio.css";
 
 const Batch = lazy(() => import("./Batch"));
 type Inputs = {
+	compareModels: (
+		pair?: [string, string],
+		selected?: [number?, number?],
+	) => void;
+	models: ModelOption[];
+	activeKey: string;
 	libraries: Map<string, Library>;
 	batchSettings: import("../motion/useBatch").BatchSettings;
 	compact: boolean;
+	wide: boolean;
 	stage: Stage;
 	extras: Item[];
 	takes: Take[];
@@ -182,10 +191,14 @@ function Markers({
 	);
 }
 export function useStudio({
+	compareModels,
+	models,
+	activeKey,
 	libraries,
 	batchSettings,
 	extras,
 	compact,
+	wide,
 	stage,
 	takes,
 	current,
@@ -223,6 +236,7 @@ export function useStudio({
 		>(undefined);
 	const [filter, setFilter] = useState<Kind | "">(""),
 		[page, toPage] = useState(0);
+	const [trackBoth, setTrackBoth] = useState(false);
 	const [split, setSplit] = useState(false);
 	const [reference, setReference] = useState(-1),
 		[offset, setOffset] = useState(0),
@@ -244,40 +258,103 @@ export function useStudio({
 		() => takes.filter((_t, i) => i > 0 && i !== current),
 		[takes, current],
 	);
-	const external = useMemo(
+	const [rightId, setRightId] = useState<number>();
+	const rightGroup = useMemo(
 		() =>
-			[...libraries.values()].flatMap((group) =>
-				group.takes.slice(1).map((take) => ({ take, model: group.robot })),
-			),
-		[libraries],
+			rightId === undefined
+				? undefined
+				: [...libraries.values()].find((group) =>
+						group.takes.some((t) => t.id === rightId),
+					),
+		[libraries, rightId],
 	);
-	const externalRef = split
-		? external.find((v) => v.take.id === reference)
-		: undefined;
-	const refRobot = externalRef?.model ?? robot;
-	const refTake =
-		externalRef?.take ??
-		(reference === -1
-			? (other.find((t) => t.id === active.sourceId) ?? other[0])
-			: other.find((t) => t.id === reference));
+	const rightKey = rightGroup && libraryKey(rightGroup);
+	const multi = !!rightGroup && shown && tab === 1;
+	const refRobot = multi ? rightGroup.robot : robot;
+	const referenceId = reference === -1 ? active.sourceId : reference;
+	const refTake = multi
+		? rightGroup.takes.find((t) => t.id === rightId)
+		: referenceId === undefined
+			? other[0]
+			: other.find((t) => t.id === referenceId);
 	const ref = refTake?.clip ?? active.original;
 	const next = other.find((t) => t.id === second) ?? other[0];
-	const comparing = shown && tab === 1 && current > 0;
+	const comparing = shown && tab === 1 && (current > 0 || multi);
 	const comparingChannel =
-		!externalRef && robot?.joints.some((j) => j.joint === channel)
-			? channel
-			: "";
+		!multi && robot?.joints.some((j) => j.joint === channel) ? channel : "";
+	// A static left robot must not turn a moving right clip into a one-frame timeline.
+	const rightClock = usePlayer(ref);
+	const rightDrives = multi && clip.rows.length === 1 && ref.rows.length > 1;
+	const clock = rightDrives ? rightClock : p;
+	const stopRight = rightClock.play;
+	useEffect(() => {
+		if (!rightDrives || busy) stopRight(false);
+	}, [rightDrives, busy, stopRight]);
+	function chooseRight(id: number) {
+		p.seek(0);
+		rightClock.reset();
+		setRightId(id);
+	}
+	const leftClip = useMemo(
+		() =>
+			rightDrives
+				? {
+						...clip,
+						rows: ref.times.map(() => clip.rows[0]),
+						times: ref.times,
+						fps: ref.fps,
+					}
+				: clip,
+		[rightDrives, clip, ref],
+	);
+	const rightClip = useMemo(
+		() =>
+			multi && ref.rows.length === 1
+				? {
+						...ref,
+						rows: clip.times.map(() => ref.rows[0]),
+						times: clip.times,
+						fps: clip.fps,
+					}
+				: ref,
+		[multi, clip, ref],
+	);
 	const stats = useMemo(
 		() =>
 			comparing && robot
-				? errors(clip, ref, robot, comparingChannel, offset, align, refRobot)
+				? errors(
+						leftClip,
+						rightClip,
+						robot,
+						comparingChannel,
+						offset,
+						align,
+						refRobot,
+					)
 				: undefined,
-		[comparing, clip, ref, robot, comparingChannel, offset, align, refRobot],
+		[
+			comparing,
+			leftClip,
+			rightClip,
+			robot,
+			comparingChannel,
+			offset,
+			align,
+			refRobot,
+		],
 	);
 	if (comparing && refRobot) {
 		stage.referenceRobot = refRobot;
-		stage.reference = referenceRow(clip, ref, refRobot, p.frame, offset, align);
-		stage.split = split;
+		stage.reference = referenceRow(
+			leftClip,
+			rightClip,
+			refRobot,
+			clock.frame,
+			offset,
+			align,
+		);
+		stage.split = split || multi;
+		stage.splitTrack = stage.split && trackBoth && stage.mode !== "Locked";
 	}
 	const feet = useMemo(() => (robot ? feetOf(robot) : []), [robot]),
 		target = feet.find((l) => l.name === foot) ?? feet[0];
@@ -390,7 +467,7 @@ export function useStudio({
 		if (owner.current.id === active.id && owner.current.robot === robot) return;
 		owner.current = { id: active.id, robot };
 		setReference(-1);
-		if (active.sourceId) {
+		if (active.sourceId !== undefined) {
 			setOffset(0);
 			setSplit(true);
 		}
@@ -404,6 +481,10 @@ export function useStudio({
 	}, [clip, busy]);
 	useEffect(() => {
 		if (!robot) {
+			setSplit(false);
+			setTrackBoth(false);
+			setAlign(false);
+			setOffset(0);
 			show(false);
 			view.current?.stopRecording();
 		}
@@ -415,6 +496,7 @@ export function useStudio({
 			beforeOpen();
 			pauseScan(false);
 		} else {
+			setRightId(undefined);
 			setBatch(undefined);
 			showBatch(false);
 			lockJob.current?.abort();
@@ -537,14 +619,14 @@ export function useStudio({
 		<button
 			className="studio-trigger"
 			title={title}
-			aria-pressed={shown}
-			onClick={() => toggle(!shown)}
+			aria-pressed={shown && !wide}
+			onClick={() => toggle(wide || !shown)}
 		>
 			<PanelsTopLeft />
 			<span>{title}</span>
 		</button>
 	);
-	const needsMotion = [0, 1, 2, 3].includes(tab) && !current;
+	const needsMotion = [0, 1, 2, 3].includes(tab) && !current && !multi;
 	const device = tr("当前动作", "Current clip");
 	const markers = report && (
 		<Markers
@@ -561,6 +643,17 @@ export function useStudio({
 			onClick={stop}
 		>
 			<Square /> REC
+		</button>
+	);
+	const multiButton = (
+		<button
+			data-testid="compare-demo"
+			className="secondary"
+			aria-pressed={multi}
+			disabled={busy || !!batch}
+			onClick={() => compareModels()}
+		>
+			{tr("多机器人对比", "Multi-robot")}
 		</button>
 	);
 	const panel = shown && robot && (
@@ -583,6 +676,7 @@ export function useStudio({
 							aria-pressed={i === tab}
 							onClick={() => {
 								select(i);
+								if (i !== 1) setRightId(undefined);
 								if (ik) setIk(false);
 								pauseScan(false);
 								lockJob.current?.abort();
@@ -594,7 +688,92 @@ export function useStudio({
 					))}
 				</div>
 			</div>
-			{tab !== 5 && (
+			{tab === 1 && (
+				<section className="compare-mode">
+					<button
+						aria-pressed={!multi}
+						onClick={() => {
+							setRightId(undefined);
+							setSplit(true);
+							setTrackBoth(false);
+							setReference(-1);
+							setOffset(0);
+							setAlign(false);
+						}}
+					>
+						{tr("同机器人对比", "Same robot")}
+					</button>
+					{multiButton}
+				</section>
+			)}
+			{multi && rightKey && (
+				<section className="pair-pickers">
+					<RobotSelect
+						label={tr("左侧机器人", "Left robot")}
+						options={models}
+						value={activeKey}
+						change={(key) =>
+							compareModels(
+								key === rightKey ? [rightKey, activeKey] : [key, rightKey],
+								key === rightKey ? [rightId, active.id] : [undefined, rightId],
+							)
+						}
+					/>
+					<label>
+						{tr("左侧动作", "Left motion")}
+						<select
+							value={current}
+							onChange={(e) => {
+								rightClock.reset();
+								activate(+e.target.value);
+							}}
+						>
+							{takes.map((t, i) => (
+								<option key={t.id} value={i}>
+									{i ? t.clip.name : tr("初始姿态", "Rest pose")}
+								</option>
+							))}
+						</select>
+					</label>
+					<RobotSelect
+						label={tr("右侧机器人", "Right robot")}
+						options={models}
+						value={rightKey}
+						change={(key) =>
+							compareModels(
+								key === activeKey ? [rightKey, activeKey] : [activeKey, key],
+								key === activeKey
+									? [rightId, active.id]
+									: [active.id, undefined],
+							)
+						}
+					/>
+					<label>
+						{tr("右侧动作", "Right motion")}
+						<select
+							value={rightId}
+							onChange={(e) => {
+								chooseRight(+e.target.value);
+							}}
+						>
+							{rightGroup.takes.map((t, i) => (
+								<option key={t.id} value={t.id}>
+									{i ? t.clip.name : tr("初始姿态", "Rest pose")}
+								</option>
+							))}
+						</select>
+					</label>
+					{(!current || refTake === rightGroup.takes[0]) && (
+						<small>
+							{tr(
+								"未选动作的一侧显示初始姿态。",
+								"A side without a motion holds its rest pose.",
+							)}
+						</small>
+					)}
+				</section>
+			)}
+			{tab !== 5 && !multi && (
 				<section>
 					<label>
 						{device}
@@ -974,51 +1153,54 @@ export function useStudio({
 					)}
 					{tab === 1 && stats && (
 						<section>
-							<div className="row">
-								<button
-									className="grow"
-									aria-pressed={!split}
-									onClick={() => {
-										setSplit(false);
-										if (externalRef) setReference(-1);
-									}}
-								>
-									{tr("同步叠加", "Overlay")}
-								</button>
-								<button
-									className="grow"
-									aria-pressed={split}
-									onClick={() => setSplit(true)}
-								>
-									{tr("并排对比", "Side by side")}
-								</button>
-							</div>
-							<label>
-								{tr("参考动作 · 蓝色", "Reference · blue")}
-								<select
-									value={refTake?.id ?? 0}
-									onChange={(e) => {
-										const id = +e.target.value;
-										setReference(id);
-										if (external.some((v) => v.take.id === id)) setAlign(true);
-									}}
-								>
-									<option value="0">
-										{tr("当前动作原始版本", "Unedited version")}
-									</option>
-									{other.map((t) => (
-										<option key={t.id} value={t.id}>
-											{t.clip.name}
-										</option>
-									))}
-									{split &&
-										external.map(({ take, model }) => (
-											<option key={take.id} value={take.id}>
-												{model.name} · {take.clip.name}
+							{!multi && (
+								<>
+									<div className="row">
+										<button
+											className="grow"
+											aria-pressed={!split}
+											onClick={() => {
+												setSplit(false);
+											}}
+										>
+											{tr("同步叠加", "Overlay")}
+										</button>
+										<button
+											className="grow"
+											aria-pressed={split}
+											onClick={() => setSplit(true)}
+										>
+											{tr("并排对比", "Side by side")}
+										</button>
+									</div>
+									<label>
+										{tr("参考动作 · 蓝色", "Reference · blue")}
+										<select
+											value={refTake?.id ?? 0}
+											onChange={(e) => setReference(+e.target.value)}
+										>
+											<option value="0">
+												{tr("当前动作原始版本", "Unedited version")}
 											</option>
-										))}
-								</select>
-							</label>
+											{other.map((t) => (
+												<option key={t.id} value={t.id}>
+													{t.clip.name}
+												</option>
+											))}
+										</select>
+									</label>
+								</>
+							)}
+							{stage.split && stage.mode !== "Locked" && (
+								<label className="row">
+									<input
+										type="checkbox"
+										checked={trackBoth}
+										onChange={(e) => setTrackBoth(e.target.checked)}
+									/>
+									{tr("分别跟随两侧机器人（XY）", "Track each robot in XY")}
+								</label>
+							)}
 							<label>
 								{tr("参考时间偏移 (秒)", "Reference offset (s)")}
 								<input
@@ -1039,7 +1221,7 @@ export function useStudio({
 							<label>
 								{tr("误差通道", "Error channel")}
 								<select
-									disabled={!!externalRef}
+									disabled={multi}
 									value={comparingChannel}
 									onChange={(e) => setChannel(e.target.value)}
 								>
@@ -1053,13 +1235,13 @@ export function useStudio({
 								<>
 									<Plot
 										values={stats.values}
-										frame={p.frame}
-										seek={p.seek}
+										frame={clock.frame}
+										seek={clock.seek}
 										label={tr("误差曲线", "Error plot")}
 									/>
 									<p>
 										{stage.reference
-											? `Δ ${stats.values[p.frame]?.toFixed(4)} ${stats.unit}`
+											? `Δ ${stats.values[clock.frame]?.toFixed(4)} ${stats.unit}`
 											: tr("当前帧超出参考范围", "Outside reference range")}
 									</p>
 									<p>
@@ -1068,7 +1250,7 @@ export function useStudio({
 									</p>
 									<button
 										className="secondary"
-										onClick={() => p.seek(stats.peak)}
+										onClick={() => clock.seek(stats.peak)}
 									>
 										{tr("峰值", "Peak")} {stats.max.toFixed(4)} {stats.unit} · #
 										{stats.peak}
@@ -1080,7 +1262,7 @@ export function useStudio({
 								</small>
 							)}
 							<small>
-								{externalRef
+								{multi
 									? tr(
 											"不同骨架按时间同步，仅比较根位置。",
 											"Different rigs sync by time. Only root distance is compared.",
@@ -1364,8 +1546,8 @@ export function useStudio({
 							<h4>{tr("本地项目", "Local project")}</h4>
 							<p>
 								{tr(
-									"包含各骨架动作、编辑历史、标记、场景、曲线与相机。自定义 URDF 和引用网格将嵌入项目。内置 G1 与人体模型在打开时重新加载。",
-									"Includes motion groups, history, tags, scene, curves and camera. Custom URDF and referenced meshes are embedded. G1 and human models reload locally.",
+									"包含各骨架动作、编辑历史、标记、场景、曲线与相机。自定义 URDF 和引用网格将嵌入项目。内置 G1、Bumi 与人体模型在打开时重新加载。",
+									"Includes motion groups, history, tags, scene, curves and camera. Custom URDF and referenced meshes are embedded. G1, Bumi and human models reload locally.",
 								)}
 							</p>
 							<button className="primary" disabled={busy} onClick={save}>
@@ -1408,11 +1590,11 @@ export function useStudio({
 		splitLabels: stage.split && (
 			<div className="split-labels">
 				<span>
-					{tr("当前", "Current")} · {clip.name}
+					{multi ? robot?.name : tr("当前", "Current")} · {clip.name}
 				</span>
 				<span>
 					{stage.reference
-						? `${tr("参考", "Reference")} · ${refTake ? ref.name : tr("当前动作原始版本", "Unedited version")}`
+						? `${multi ? refRobot?.name : tr("参考", "Reference")} · ${refTake ? ref.name : tr("当前动作原始版本", "Unedited version")}`
 						: tr("当前帧超出参考范围", "Outside reference range")}
 				</span>
 			</div>
@@ -1423,6 +1605,30 @@ export function useStudio({
 		markers,
 		toolsButton,
 		recordingButton,
+		multiButton,
+		multiActive: multi,
+		otherPlayer: rightDrives ? rightClock : undefined,
+		compareWith: (id: number) => {
+			chooseRight(id);
+			setOffset(0);
+			setAlign(false);
+			setTrackBoth(true);
+			setSplit(true);
+			select(1);
+			toggle(true);
+		},
+		exportQuality: () => {
+			select(5);
+			showBatch(true);
+			toggle(true);
+			startBatch(
+				takes
+					.slice(1)
+					.filter((t) => !batchSettings.excluded.has(t.id))
+					.map((t) => t.id),
+				true,
+			);
+		},
 		openBatch: () => {
 			select(5);
 			showBatch(true);
