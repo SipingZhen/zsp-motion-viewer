@@ -1,7 +1,12 @@
 import { seriesKeys, isMotionSeries, InvalidSeries } from "./motion/fields";
 import { Quaternion, Vector3, Euler } from "three";
 import type { Robot } from "./robot";
-import { type Fields, csvJointHeader, rootHeader } from "./motion/adapters";
+import {
+	type Fields,
+	csvJointHeader,
+	objectQuatFirst,
+	rootHeader,
+} from "./motion/adapters";
 import { viewerUnits } from "./motion/units";
 import { channels } from "./motion/swap";
 import { archive, encodeNpy } from "./motion/numpy";
@@ -359,9 +364,23 @@ export function convert(
 		const p = matrix(d[key]),
 			r = matrix(d[q]);
 		if (!p.length) return;
-		if (p[0].length > 96) throw Error("At most 32 objects per field");
 		if (p[0].length % 3)
 			throw Error("Object position must have 3 coordinates per object");
+		const count = p[0].length / 3;
+		// Viewer exports combine separately imported tracks in one field.
+		// Require the complete named layout before accepting a wider matrix.
+		const viewerTracks =
+			key === "object_pos" &&
+			q === "object_quat" &&
+			String(d.viewer_format) === "zsp-motion-v1" &&
+			Array.isArray(d.object_names) &&
+			d.object_names.length === count &&
+			d.object_names.every((name) => typeof name === "string") &&
+			p.length === n &&
+			r.length === n &&
+			r[0].length === count * 4;
+		if (count > 32 && !viewerTracks)
+			throw Error("At most 32 objects per field");
 		const objectOrder = d[`${q}_order`] ?? d.object_quat_order;
 		const order = q.endsWith("_rot_aa")
 			? "rotvec"
@@ -375,9 +394,9 @@ export function convert(
 		if (!["xyzw", "wxyz", "rotvec"].includes(order))
 			throw Error("Invalid object quaternion order");
 		const stride = order === "rotvec" ? 3 : 4;
-		if (r.length && r[0].length !== (p[0].length / 3) * stride)
+		if (r.length && r[0].length !== count * stride)
 			throw Error(`${q} requires ${stride} rotation components per object`);
-		for (let j = 0; j < p[0].length / 3; j++) {
+		for (let j = 0; j < count; j++) {
 			const i = objects.length;
 			objects.push({
 				pos: p.map((a) => a.slice(j * 3, j * 3 + 3)),
@@ -397,10 +416,18 @@ export function convert(
 			add(k, k.replace("_pos", "_quat"));
 	// Extract trailing 7D object poses packed into qpos (e.g. OmniRetarget 43D).
 	if (packedObjCount > 0) {
-		const quatFirst = o.packedOrder === "quat-pos";
 		const baseOffset = 7 + robot.joints.length;
+		const order = String(d.object_quat_order ?? o.order).toLowerCase();
+		if (order !== "xyzw" && order !== "wxyz")
+			throw Error("Invalid object quaternion order");
 		for (let j = 0; j < packedObjCount; j++) {
 			const off = baseOffset + j * 7;
+			const prefix = unitQuatScore(joint, off).valid;
+			const suffix = unitQuatScore(joint, off + 3).valid;
+			const quatFirst = objectQuatFirst(
+				d,
+				prefix === suffix ? o.packedOrder === "quat-pos" : prefix,
+			);
 			const pOff = quatFirst ? off + 4 : off;
 			const qOff = quatFirst ? off : off + 3;
 			const i = objects.length;
@@ -411,6 +438,7 @@ export function convert(
 			objects.push({
 				pos: joint.map((r) => r.slice(pOff, pOff + 3)),
 				rot: joint.map((r) => r.slice(qOff, qOff + 4)),
+				order,
 				name: String(
 					(d.object_names as string[])?.[i] ?? singleName ?? `Object ${i + 1}`,
 				),

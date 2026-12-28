@@ -14,6 +14,7 @@ import { download } from "./video";
 
 type Props = {
 	settings: import("../motion/useBatch").BatchSettings;
+	downloads: import("../motion/units").PlainExports;
 	expanded: boolean;
 	robot: Robot;
 	takes: Take[];
@@ -24,6 +25,7 @@ type Props = {
 };
 export default function Batch({
 	settings,
+	downloads,
 	expanded,
 	robot,
 	takes,
@@ -95,11 +97,15 @@ export default function Batch({
 					(err, data) => {
 						if (job.signal.aborted) return;
 						if (err) fail(String(err));
-						else
+						else {
 							download(
 								new Blob([new Uint8Array(data)], { type: "application/zip" }),
 								"motions.zip",
 							);
+							if (ext === "csv")
+								for (const csv of Object.values(files))
+									downloads.remember(new Blob([new Uint8Array(csv)]));
+						}
 						setBusy(false);
 					},
 				);

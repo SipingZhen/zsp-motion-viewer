@@ -2,6 +2,9 @@ import { isMotionSeries } from "./fields";
 import { unzipSync, zipSync, strToU8 } from "fflate";
 import { unpickle } from "./pickle";
 
+export const maxMotionBytes = 128_000_000;
+const maxFrames = 250_000;
+
 function float16(bits: number) {
 	const sign = bits & 0x8000 ? -1 : 1;
 	const exp = (bits >> 10) & 0x1f;
@@ -26,10 +29,13 @@ export function decodeTypedArray(
 		!/^[<>|=]([fiubSU])\d+$/.test(dtype) ||
 		!width ||
 		width * count > bytes.byteLength ||
-		count > 8000000 ||
+		// A 250k-frame G1 export has 9M doubles. Bound floating point
+		// matrices by their decoded size, keeping the other array limits.
+		count >
+			(kind === "f" && shape.length === 2 ? maxMotionBytes / 8 : 8_000_000) ||
 		shape.some((x) => x < 0 || !Number.isInteger(x)) ||
 		shape.length > 8 ||
-		(shape[0] ?? 0) > 250000
+		(shape[0] ?? 0) > maxFrames
 	)
 		throw Error(`Unsupported NumPy array ${dtype}`);
 	if (count === 0) return [];
@@ -134,7 +140,7 @@ export function numpy(
 	const data = unzipSync(bytes, {
 		filter: (f) => {
 			size += f.originalSize;
-			if (size > 128000000) throw Error("NPZ expands beyond 128 MB");
+			if (size > maxMotionBytes) throw Error("NPZ expands beyond 128 MB");
 			return f.name.endsWith(".npy");
 		},
 	});
@@ -167,7 +173,9 @@ export function numpy(
 }
 
 export function encodeNpy(rows: number[][] | string[]) {
-	const str = typeof rows[0] === "string",
+	// Empty name lists are 1D Unicode arrays. A zero-joint pose matrix
+	// still has one empty row per frame and keeps its (frames, 0) shape.
+	const str = rows.length === 0 || typeof rows[0] === "string",
 		width = str
 			? Math.max(1, ...(rows as string[]).map((s) => Array.from(s).length))
 			: (rows[0] as number[]).length;
@@ -180,7 +188,11 @@ export function encodeNpy(rows: number[][] | string[]) {
 		(str ? "" : width) +
 		"), }";
 	const offset = Math.ceil((11 + h.length) / 64) * 64;
-	const b = new Uint8Array(offset + rows.length * width * (str ? 4 : 8)),
+	const size = offset + rows.length * width * (str ? 4 : 8);
+	if (size > maxMotionBytes) throw Error("Motion file exceeds 128 MB");
+	if (rows.length > maxFrames)
+		throw Error("Select a numeric joint or root field (1–250,000 frames).");
+	const b = new Uint8Array(size),
 		v = new DataView(b.buffer);
 	b.set([147, 78, 85, 77, 80, 89, 1, 0]);
 	v.setUint16(8, offset - 10, true);
@@ -198,12 +210,16 @@ export function encodeNpy(rows: number[][] | string[]) {
 	return b;
 }
 export function archive(fields: Record<string, number[][] | string[]>) {
-	return zipSync(
-		Object.fromEntries(
-			Object.entries(fields).map(([key, rows]) => [
-				`${key}.npy`,
-				encodeNpy(rows),
-			]),
-		),
-	);
+	let size = 0;
+	const files: Record<string, Uint8Array> = {};
+	for (const [key, rows] of Object.entries(fields)) {
+		const data = encodeNpy(rows);
+		size += data.byteLength;
+		if (size > maxMotionBytes) throw Error("NPZ expands beyond 128 MB");
+		files[`${key}.npy`] = data;
+	}
+	const bytes = zipSync(files);
+	if (bytes.byteLength > maxMotionBytes)
+		throw Error("Motion file exceeds 128 MB");
+	return bytes;
 }

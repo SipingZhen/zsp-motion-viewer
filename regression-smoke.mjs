@@ -1,6 +1,7 @@
 // Run against the dev server or a production preview. See README for both locales.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { unzipSync } from "fflate";
 import { chromium } from "playwright-core";
 import { ui, text } from "./smoke-ui.mjs";
 
@@ -121,10 +122,27 @@ try {
 	await p.getByText(text("Units & orientation")).click();
 	await label("Length", { exact: true }).selectOption("0.01");
 	await label("Angles", { exact: true }).selectOption("deg");
-	for (const ext of ["JSON", "NPZ", "CSV", "NPY"]) {
+	// Import the ZIP entry before exporting any identical standalone CSV.
+	await p
+		.getByRole("button", { name: /重采样 \/ 批量|Resample \/ Batch/ })
+		.click();
+	const batch = p.locator(".batch");
+	await batch.getByLabel(/^格式|^Format/).selectOption("csv");
+	const archive = p.waitForEvent("download");
+	await batch.getByRole("button", { name: /ZIP/ }).click();
+	const zip = unzipSync(await readFile(await (await archive).path()));
+	await p.getByTitle(/关闭工具|Close tools/).click();
+	for (const ext of ["ZIP", "JSON", "NPZ", "CSV", "NPY"]) {
 		await title("units.json").click();
-		const name = "renamed." + ext.toLowerCase();
-		await load(content(name, await download(ext)), name);
+		const name =
+			ext === "ZIP"
+				? "batch.csv"
+				: ext === "NPY"
+					? "jump_height.npy"
+					: "renamed." + ext.toLowerCase();
+		const bytes =
+			ext === "ZIP" ? Buffer.from(zip["units.csv"]) : await download(ext);
+		await load(content(name, bytes), name);
 		const data = await exported();
 		assert.equal(data.root_pos[0][2], 0.75);
 		assert(
@@ -137,6 +155,14 @@ try {
 	await reset();
 	await load([sample("turn.json"), sample("wheel.urdf")], "turn.json");
 	await frame.fill("2");
+	await btn("Joints").click();
+	await title("Reset joint positions").click();
+	assert.deepEqual(
+		(await exported()).joint_pos.map(([v]) => Math.round((v * 180) / Math.PI)),
+		[179, 179, 0, 179, 179],
+	);
+	await title("Undo").click();
+	await p.locator(".slider-top").getByText(text("Inspector")).click();
 	await btn("Robot").click();
 	await title("spin").click();
 	await edit(-179);

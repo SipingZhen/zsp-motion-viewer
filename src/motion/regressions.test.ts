@@ -7,11 +7,16 @@ import { expect, it } from "vitest";
 import { buildSmplHuman, convertSmplMotion } from "../human";
 import { output, still, type Clip } from "../motion";
 import type { Robot } from "../robot";
-import { decode, motionEntries } from "./adapters";
+import {
+	decode,
+	isHeightfield,
+	motionEntries,
+	normalizeFields,
+} from "./adapters";
 import { parseBvh, readBvhSkeleton } from "./bvh";
 import { defaultBlend, edit, locate, playbackWindow } from "./editor";
 import { bindRobot, bvhView, rigKey, take } from "./library";
-import { numpy } from "./numpy";
+import { encodeNpy, numpy } from "./numpy";
 import { prepare, type Folders } from "./settings";
 import { PlainExports } from "./units";
 
@@ -129,6 +134,155 @@ it("distinguishes renamed plain downloads from unrelated files of the same size"
 	expect(await saved.matches(new File(["1,3"], "other.csv"))).toBe(false);
 	saved.clear();
 	expect(await saved.matches(new File(["1,2"], "new.csv"))).toBe(false);
+});
+
+it("reads packed object layout and quaternion metadata independently of the base", () => {
+	const read = (tail: number[], metadata: Record<string, string>) =>
+		prepare(
+			"packed.json",
+			{
+				qpos: [[1, 0, 0, 0, 2, 3, 4, 0.2, 0.3, ...tail]],
+				packed_order: "quat-pos",
+				quat_order: "wxyz",
+				...metadata,
+			},
+			robot,
+			new Map(),
+		).clip.rows[0];
+	// Both candidate quaternions are unit length. Explicit layout wins.
+	const row = read([1, 0, 0, 0, 0, 0, 1], {
+		object_packed_order: "pos-quat",
+		object_quat_order: "xyzw",
+	});
+	expect(row.slice(0, 7)).toEqual([2, 3, 4, 0, 0, 0, 1]);
+	expect(row.slice(-7)).toEqual([1, 0, 0, 0, 0, 0, 1]);
+	expect(read([5, 6, 7, 1, 0, 0, 0], {}).slice(-7)).toEqual([
+		5, 6, 7, 0, 0, 0, 1,
+	]);
+	expect(() =>
+		read([1, 0, 0, 0, 0, 0, 1], { object_packed_order: "bad" }),
+	).toThrow(/layout/);
+	expect(() =>
+		read([1, 0, 0, 0, 0, 0, 1], { object_quat_order: "bad" }),
+	).toThrow(/order/);
+});
+
+it("reports missing frame zero for late motion fields without rejecting sparse named joints", () => {
+	for (const late of [
+		{ root_pos: [3, 4, 5] },
+		{ root: { position: [3, 4, 5] } },
+		{ objects: [{ name: "box", position: [1, 2, 3] }] },
+		{ time: 0.1 },
+	]) {
+		const frames = [
+			{ joints: { slide: 1 } },
+			{ joints: { slide: 2 }, ...late },
+		];
+		expect(() => normalizeFields({ frames })).toThrow(
+			new RegExp(`${Object.keys(late)[0]}.*frame 0`),
+		);
+	}
+	expect(
+		normalizeFields({ frames: [{}, { joints: { slide: 2 } }] }).__jointStarts,
+	).toEqual([1]);
+});
+
+it("distinguishes terrain grids from floating-base NPY motions with terrain names", () => {
+	const pose = robot.rest;
+	const grid = Array(pose.length).fill(0);
+	for (const name of ["jump_height.npy", "terrain.npy", "a/ELEVATION.NPY"]) {
+		expect(isHeightfield(name, { motion: [pose, pose] }, 2)).toBe(false);
+		expect(isHeightfield(name, { motion: [grid, grid] }, 2)).toBe(true);
+		expect(
+			isHeightfield(
+				name,
+				{
+					motion: [
+						[0, 1],
+						[1, 0],
+					],
+				},
+				2,
+			),
+		).toBe(true);
+	}
+	expect(isHeightfield("clip.npy", { motion: [grid, grid] }, 2)).toBe(false);
+});
+
+it("round-trips a root-only NPZ with empty joint names and zero position columns", () => {
+	const fixed = { ...robot, rest: robot.rest.slice(0, 7), joints: [] };
+	const clip = prepare(
+		"root",
+		{
+			root_pos: [
+				[0, 0, 1],
+				[2, 0, 1],
+			],
+		},
+		fixed,
+		new Map(),
+	).clip;
+	const fields = numpy(output(clip, fixed, "npz") as Uint8Array, true);
+	expect(fields.__shapes).toMatchObject({
+		joint_names: [0],
+		joint_pos: [2, 0],
+	});
+	expect(prepare("root.npz", fields, fixed, new Map()).clip.rows).toEqual(
+		clip.rows,
+	);
+});
+
+it("round-trips 36-column NPY matrices beyond 8 million values within the file budget", () => {
+	const row = Array.from({ length: 36 }, (_, i) => i);
+	const encoded = encodeNpy(Array(222223).fill(row));
+	const { motion } = numpy(encoded, false);
+	expect(motion).toHaveLength(222223);
+	expect((motion as number[][]).at(-1)).toEqual(row);
+	expect(() => encodeNpy(Array(250000).fill(Array(64).fill(0)))).toThrow(
+		/128 MB/,
+	);
+});
+
+it("reads wide viewer exports with complete object names and poses", () => {
+	const fields = normalizeFields({
+		root_pos: [
+			[0, 0, 1],
+			[0, 0, 2],
+		],
+		objects: Array.from({ length: 65 }, (_, i) => ({
+			name: `box ${i}`,
+			positions: [
+				[i, 2, 3],
+				[i, 4, 5],
+			],
+			rotations: [
+				[0, 0, 0, 1],
+				[0, 1, 0, 0],
+			],
+		})),
+	});
+	const clip = prepare("objects", fields, robot, new Map()).clip;
+	expect(clip.tracks).toHaveLength(65);
+	for (const ext of ["json", "npz"]) {
+		const data = output(clip, robot, ext);
+		const saved =
+			typeof data === "string" ? JSON.parse(data) : numpy(data, true);
+		expect(saved.object_pos[0]).toHaveLength(65 * 3);
+		expect(() =>
+			prepare("unnamed", { ...saved, object_names: [] }, robot, new Map()),
+		).toThrow(/32 objects/);
+		expect(() =>
+			prepare(
+				"external",
+				{ ...saved, viewer_format: undefined },
+				robot,
+				new Map(),
+			),
+		).toThrow(/32 objects/);
+		const copy = prepare("copy", normalizeFields(saved), robot, new Map()).clip;
+		expect(copy.tracks).toEqual(clip.tracks);
+		expect(copy.rows).toEqual(clip.rows);
+	}
 });
 
 it("keeps the end sample's true interval in either direction", () => {

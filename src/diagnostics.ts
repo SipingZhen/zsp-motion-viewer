@@ -32,6 +32,7 @@ const messages: Record<string, string> = {
 	"Invalid SDF XML": "SDF XML 无效",
 	"No geometry found in": "未找到几何体",
 	"Expected a 2D numeric heightfield array": "高度场需要二维数值数组",
+	"Heightfield exceeds 8 million samples": "高度场超过 800 万个采样点",
 	"No SMPL pose frames found": "未找到 SMPL 姿态帧",
 	"SMPL translation requires XYZ per frame": "SMPL 每帧平移需要 XYZ",
 	"Invalid SMPL root orientation width": "SMPL 根旋转维度无效",

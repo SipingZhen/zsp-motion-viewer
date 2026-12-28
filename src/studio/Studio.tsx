@@ -49,6 +49,7 @@ type Inputs = {
 	activeKey: string;
 	libraries: Map<string, Library>;
 	batchSettings: import("../motion/useBatch").BatchSettings;
+	downloads: import("../motion/units").PlainExports;
 	compact: boolean;
 	wide: boolean;
 	stage: Stage;
@@ -196,6 +197,7 @@ export function useStudio({
 	activeKey,
 	libraries,
 	batchSettings,
+	downloads,
 	extras,
 	compact,
 	wide,
@@ -1428,6 +1430,7 @@ export function useStudio({
 								<Suspense>
 									<Batch
 										settings={batchSettings}
+										downloads={downloads}
 										expanded={expandBatch}
 										robot={robot}
 										takes={takes}

@@ -61,7 +61,7 @@ import type { viewer } from "./view";
 import type { Probe } from "./probe";
 import { type Clip, still, output, validateClip } from "./motion";
 import { MotionSettings } from "./MotionSettings";
-import type { Fields, MotionEntry } from "./motion/adapters";
+import { type Fields, isHeightfield, type MotionEntry } from "./motion/adapters";
 import {
 	prepare,
 	sourceOptions,
@@ -934,14 +934,9 @@ function App() {
 				}
 			}
 			if (imported.length) bot = imported[0];
-			const heightfields = paths.filter((n) =>
-				/(?:^|\/)[^/]*(?:height|terrain|elevation)[^/]*\.npy$/i.test(n),
-			);
-			const heightSet = new Set(heightfields);
 			const bvhs = paths.filter((n) => /\.bvh$/i.test(n));
 			const motions = paths.filter(
 				(n) =>
-					!heightSet.has(n) &&
 					/\.(npz|npy|csv|tsv|json|jsonl|ndjson|pkl|pt|pth)$/i.test(n) &&
 					!(
 						/\.json$/i.test(n) &&
@@ -964,18 +959,6 @@ function App() {
 						path,
 						usedMeshes,
 					);
-					if (token !== job.current) return;
-					objects.push(object(path.split("/").pop() || path, geo, -1));
-				} catch (e) {
-					errors.push(`${path} · ${String(e)}`);
-				}
-			}
-			for (const path of heightfields) {
-				loading(`Opening ${path}`);
-				try {
-					const f = files.get(path);
-					if (!f) continue;
-					const geo = await (await import("./terrain")).loadHeightfieldNpy(f);
 					if (token !== job.current) return;
 					objects.push(object(path.split("/").pop() || path, geo, -1));
 				} catch (e) {
@@ -1022,17 +1005,30 @@ function App() {
 					failed.push({ id: sequence++, name, error: String(e) });
 				}
 			}
+			let motionCount = motions.length;
 			for (const [i, path] of motions.entries()) {
 				signal.throwIfAborted();
 				loading(`Motion ${i + 1} / ${motions.length} · ${path}`);
 				const file = files.get(path);
 				if (!file) continue;
+				const target = robotForMotion(path, imported) ?? robotModel;
 				let entries: MotionEntry[];
 				try {
 					entries = await readMotion(file, signal);
-					if (/\.(csv|npy)$/i.test(path) && (await downloads.matches(file)))
+					if (/\.(csv|npy)$/i.test(path) && (await downloads.matches(file))) {
 						for (const { fields } of entries)
 							Object.assign(fields, viewerUnits);
+					} else if (
+						entries.length === 1 &&
+						isHeightfield(path, entries[0].fields, target?.joints.length ?? 29)
+					) {
+						motionCount--;
+						const { heightfieldFromGrid } = await import("./terrain");
+						signal.throwIfAborted();
+						const geo = heightfieldFromGrid(entries[0].fields.motion);
+						objects.push(object(path.split("/").pop() || path, geo, -1));
+						continue;
+					}
 				} catch (e) {
 					failed.push({ id: sequence++, name: path, error: String(e) });
 					continue;
@@ -1096,9 +1092,7 @@ function App() {
 								// An existing compatible robot can have a different traversal order.
 								robotModel = register(robotModel).robot;
 							}
-							const group = register(
-								robotForMotion(path, imported) ?? robotModel,
-							);
+							const group = register(target ?? robotModel);
 							const result = prepare(name, d, group.robot, folders);
 							await append(group, take(result.clip, result.input));
 							if (result.input.unused.length)
@@ -1169,7 +1163,7 @@ function App() {
 			}
 			if (objects.length) {
 				setExtras((list) => [...list, ...objects]);
-				if (!motions.length && !bvhs.length && !robots.length) {
+				if (!motionCount && !bvhs.length && !robots.length) {
 					choose(objects[0]);
 					setTab("Scene");
 				}
@@ -1190,7 +1184,7 @@ function App() {
 			}
 			if (pyConfigs.length) {
 				if (!bot) {
-					if (!robots.length && !assets.length && !motions.length)
+					if (!robots.length && !assets.length && !motionCount)
 						errors.push(
 							"Load a robot URDF first, then open an Isaac Lab .py config file to apply joint limits.",
 						);
@@ -1234,7 +1228,7 @@ function App() {
 								.join(" · ");
 							message(`Applied limits from ${applied.source} (${detail})`);
 						}
-					} else if (!robots.length && !assets.length && !motions.length) {
+					} else if (!robots.length && !assets.length && !motionCount) {
 						message(
 							`No matching joint position/velocity limits found in ${pyConfigs[0].split("/").pop()}.`,
 						);
@@ -1245,7 +1239,6 @@ function App() {
 				!robots.length &&
 				!assets.length &&
 				!sdfs.length &&
-				!heightfields.length &&
 				!bvhs.length &&
 				!motions.length &&
 				!pyConfigs.length
@@ -1667,6 +1660,7 @@ function App() {
 		activeKey,
 		libraries,
 		batchSettings,
+		downloads,
 		extras,
 		compact,
 		wide,
@@ -2444,14 +2438,18 @@ function App() {
 										value: robot.rest[j.index],
 										...jointBounds(robot, j, limitConfig),
 									}));
-									const next = edit(active.clip, p.frame, ops, blend);
+									const next = edit(active.clip, p.frame, ops, {
+										before: 0,
+										after: 0,
+										mode: "Linear",
+									});
 									if (
 										next.rows[p.frame].some(
 											(x, i) =>
 												Math.abs(x - active.clip.rows[p.frame][i]) > 1e-10,
 										)
 									)
-										commit(next, ops);
+										commit(next);
 								}}
 							/>
 						) : (

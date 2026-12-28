@@ -1,5 +1,5 @@
-import { isMotionSeries, seriesKeys } from "./fields";
-import { numpy } from "./numpy";
+import { InvalidSeries, isMotionSeries, seriesKeys } from "./fields";
+import { maxMotionBytes, numpy } from "./numpy";
 import { decodeTorchZip, unpickle } from "./pickle";
 
 export type Fields = Record<string, unknown>;
@@ -91,6 +91,26 @@ function isUnitNorm4(rows: number[][], start: number) {
 	return total > 0 && ok / total >= 0.9;
 }
 
+// Terrain names can also describe a motion (e.g. jump_height.npy).
+// Prefer a matching floating base + joint matrix over a filename hint.
+export function isHeightfield(path: string, data: Fields, joints: number) {
+	if (!/(?:^|\/)[^/]*(?:height|terrain|elevation)[^/]*\.npy$/i.test(path))
+		return false;
+	const rows = data.motion;
+	if (!Array.isArray(rows) || !Array.isArray(rows[0])) return true;
+	const offset = rows[0].length - joints - 7;
+	if (offset !== 0 && offset !== 1) return true;
+	return !isUnitNorm4(rows, offset) && !isUnitNorm4(rows, offset + 3);
+}
+
+export function objectQuatFirst(d: Fields, fallback: boolean) {
+	const layout = d.object_packed_order;
+	if (layout == null) return fallback;
+	if (!["pos-quat", "quat-pos"].includes(String(layout)))
+		throw Error("Invalid object pose layout");
+	return String(layout) === "quat-pos";
+}
+
 function unpackPose7(d: Fields) {
 	for (const key of ["object_pose", "obj_pose", "object_qpos", "obj_qpos"]) {
 		const raw = d[key];
@@ -105,12 +125,10 @@ function unpackPose7(d: Fields) {
 		const count = rows[0].length / 7;
 		if (!rows.every((row) => isNumericRow(row) && row.length === count * 7))
 			throw Error("Invalid packed object pose");
-		const layout = d.object_packed_order;
-		if (layout && !["pos-quat", "quat-pos"].includes(String(layout)))
-			throw Error("Invalid object pose layout");
-		const quatFirst = layout
-			? String(layout) === "quat-pos"
-			: isUnitNorm4(rows, 0) && !isUnitNorm4(rows, 3);
+		const quatFirst = objectQuatFirst(
+			d,
+			isUnitNorm4(rows, 0) && !isUnitNorm4(rows, 3),
+		);
 		for (let j = 0; j < count; j++) {
 			const off = j * 7;
 			const pOff = quatFirst ? off + 4 : off;
@@ -259,7 +277,17 @@ export function normalizeFields(raw: unknown): Fields {
 			const first = rows[0] as Fields;
 			const keys = new Set(Object.keys(first ?? {}));
 			const namedJoints = rows.some((r) => record(r?.joints));
-			if (namedJoints) keys.add("joints");
+			// Only named joints support sparse frames. A late channel must not
+			// silently disappear just because the first frame omitted it.
+			for (const [i, row] of rows.entries()) {
+				if (!record(row)) throw new InvalidSeries("frames", i, 1, 1);
+				for (const key of Object.keys(row)) {
+					if (keys.has(key)) continue;
+					if (key === "joints" && namedJoints) keys.add(key);
+					else if (key === "root" || key === "objects" || isMotionSeries(key))
+						throw new InvalidSeries(key, 0, 1, i);
+				}
+			}
 			for (const key of keys) {
 				if (key === "joints" && namedJoints) {
 					const starts = new Map<string, number>();
@@ -287,7 +315,7 @@ export function normalizeFields(raw: unknown): Fields {
 							return previous[i];
 						}),
 					);
-				} else if (key === "root" && record(first.root)) {
+				} else if (key === "root" && rows.some((r) => record(r.root))) {
 					const roots = rows.map((r) => r.root as Fields);
 					d.root_pos = roots.map(
 						(r) => r?.position ?? r?.pos ?? r?.translation,
@@ -296,15 +324,18 @@ export function normalizeFields(raw: unknown): Fields {
 						(r) => r?.quaternion ?? r?.quat ?? r?.rotation,
 					);
 					if (rotation.some((q) => q !== undefined)) d.root_quat = rotation;
-				} else if (key === "objects" && Array.isArray(first.objects)) {
+				} else if (key === "objects") {
+					if (!Array.isArray(first.objects))
+						throw new InvalidSeries(key, 0, 1, 1);
 					const objects = first.objects;
-					if (
-						!rows.every(
-							(r) =>
-								Array.isArray(r.objects) && r.objects.length === objects.length,
-						)
-					)
-						throw Error("Inconsistent object count in frames");
+					const bad = rows.findIndex(
+						(r) =>
+							!Array.isArray(r.objects) || r.objects.length !== objects.length,
+					);
+					if (bad >= 0)
+						throw Error(
+							`Inconsistent object count in frames · frame ${bad}, column 1`,
+						);
 					const names = new Set<string>();
 					d.objects = objects.map((obj, i) => {
 						if (!record(obj)) throw Error("Expected objects with positions");
@@ -570,7 +601,7 @@ export function jsonData(raw: unknown): Fields {
 }
 
 export async function decode(file: File): Promise<MotionEntry[]> {
-	if (file.size > 128000000) throw Error("Motion file exceeds 128 MB");
+	if (file.size > maxMotionBytes) throw Error("Motion file exceeds 128 MB");
 	if (/\.(csv|tsv)$/i.test(file.name))
 		return [{ fields: csvData(await file.text()) }];
 	if (/\.(jsonl|ndjson)$/i.test(file.name)) {

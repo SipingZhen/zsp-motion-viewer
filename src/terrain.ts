@@ -1,7 +1,6 @@
 import * as T from "three";
 import { type Files, resolve } from "./files";
 import { mesh } from "./robot";
-import { npy } from "./motion/numpy";
 
 function parsePose(text?: string | null) {
 	const vals = (text || "")
@@ -122,11 +121,7 @@ export async function loadSdf(
 	return root;
 }
 
-export async function loadHeightfieldNpy(
-	file: File,
-	spacing = 0.1,
-): Promise<T.Mesh> {
-	const raw = npy(new Uint8Array(await file.arrayBuffer()));
+export function heightfieldFromGrid(raw: unknown, spacing = 0.1): T.Mesh {
 	if (
 		!Array.isArray(raw) ||
 		raw.length < 2 ||
@@ -137,6 +132,8 @@ export async function loadHeightfieldNpy(
 	const grid = raw as number[][];
 	const rows = grid.length,
 		cols = grid[0].length;
+	if (rows * cols > 8_000_000)
+		throw Error("Heightfield exceeds 8 million samples");
 	const geo = new T.PlaneGeometry(
 		(cols - 1) * spacing,
 		(rows - 1) * spacing,
