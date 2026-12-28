@@ -63,3 +63,28 @@ it("retries a stalled mesh once and keeps the other files for a later retry", as
 	expect(await assets.files.get("b.STL")?.text()).toBe("b");
 	expect(vi.getTimerCount()).toBe(0);
 });
+
+it("queues every G1 mesh before any mesh finishes downloading", async () => {
+	vi.useFakeTimers();
+	vi.stubGlobal("Worker", undefined);
+	const controller = new AbortController();
+	const names = Array.from({ length: 35 }, (_, i) => `${i}.STL`);
+	const urdf = names.map((name) => `<mesh filename="${name}"/>`).join("");
+	const fetch = vi.fn((url: string, options: { signal: AbortSignal }) =>
+		url.endsWith(".urdf")
+			? Promise.resolve(new Response(urdf))
+			: stall(url, options),
+	);
+	vi.stubGlobal("fetch", fetch);
+	const pending = new BuiltinAssets().prepare(
+		"g1",
+		controller.signal,
+		() => {},
+	);
+	await vi.advanceTimersByTimeAsync(0);
+	const requested = fetch.mock.calls.map(([url]) => url.split("/").pop());
+	controller.abort();
+	await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+	expect(requested).toEqual(["G1.urdf", ...names]);
+	expect(vi.getTimerCount()).toBe(0);
+});

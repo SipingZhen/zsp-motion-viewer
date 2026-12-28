@@ -164,7 +164,7 @@ function createDemo(key: Demo | "smpl", buildHuman?: HumanBuilder) {
 		const report = (status: string) => {
 			if (!signal.aborted) progress(`${names[key]} · ${status}`);
 		};
-		report(task.status);
+		if (!task.ready) report(task.status);
 		task.listeners.add(report);
 		let cancel: (() => void) | undefined;
 		const cancelled = new Promise<never>((_, reject) => {

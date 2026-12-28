@@ -878,7 +878,7 @@ function App() {
 			if (/\.zspmotion$/i.test(project.name)) return restoreProject(project);
 		}
 		const { token, signal } = beginJob();
-		loading("Reading local files");
+		if (!demo) loading("Reading local files");
 		const errors: string[] = [];
 		const groups = sessionGroups();
 		const staged = new Set<Robot>();
@@ -928,7 +928,6 @@ function App() {
 			const robots = urdfPaths.slice(0, 1);
 			let bot = robot;
 			if (demo) {
-				loading("Building robot");
 				const saved = groups.get(demo);
 				if (saved) {
 					publish(saved, true);
@@ -1601,7 +1600,6 @@ function App() {
 		try {
 			for (const key of keys)
 				if (!groups.has(key)) {
-					loading("Building robot");
 					const { group, commit } = await loadDemo(key, signal);
 					groups.set(key, group);
 					commits.push(commit);

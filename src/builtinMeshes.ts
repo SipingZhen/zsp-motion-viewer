@@ -133,7 +133,7 @@ async function builtinMeshes(
 		"right_rubber_hand.STL",
 	]);
 	missing.sort((a, b) => Number(large.has(b)) - Number(large.has(a)));
-	const queue = missing.values();
+
 	const pending = new Map<
 		string,
 		{ resolve: (meshes?: MeshData[]) => void; reject: (error: Error) => void }
@@ -180,35 +180,35 @@ async function builtinMeshes(
 	}
 	let completed = names.size - missing.length;
 	let failure: Error | undefined;
-	async function loadNext() {
-		for (const name of queue) {
-			try {
-				const file = await download(base, name, signal, foreground);
-				signal.throwIfAborted();
-				const meshes = await parse(file);
-				signal.throwIfAborted();
-				if (meshes) {
-					for (const data of meshes) {
-						files.set(data.file.name, data.file);
-						geometries.set(data.file.name, geometry(data));
-					}
-				} else {
-					// Retain raw files only. Never unzip or parse them on the
-					// welcome page when worker startup or messaging fails.
-					files.set(name, file);
+	async function loadMesh(name: string) {
+		try {
+			const file = await download(base, name, signal, foreground);
+			signal.throwIfAborted();
+			const meshes = await parse(file);
+			signal.throwIfAborted();
+			if (meshes) {
+				for (const data of meshes) {
+					files.set(data.file.name, data.file);
+					geometries.set(data.file.name, geometry(data));
 				}
-				completed++;
-				if (names.size > 1) progress(`STL · ${completed} / ${names.size}`);
-			} catch (error) {
-				signal.throwIfAborted();
-				// Finish the other downloads so that a retry needs only the gaps.
-				failure ??= error instanceof Error ? error : Error(String(error));
+			} else {
+				// Retain raw files only. Never unzip or parse them on the
+				// welcome page when worker startup or messaging fails.
+				files.set(name, file);
 			}
+			completed++;
+			if (names.size > 1) progress(`STL · ${completed} / ${names.size}`);
+		} catch (error) {
+			signal.throwIfAborted();
+			// Finish the other downloads so that a retry needs only the gaps.
+			failure ??= error instanceof Error ? error : Error(String(error));
 		}
 	}
 	signal.addEventListener("abort", close, { once: true });
 	try {
-		await Promise.all(Array.from({ length: 4 }, loadNext));
+		// Let the browser multiplex downloads. Worker parsing must not
+		// delay the next request by another network round trip.
+		await Promise.all(missing.map(loadMesh));
 		if (failure) throw failure;
 	} finally {
 		signal.removeEventListener("abort", close);

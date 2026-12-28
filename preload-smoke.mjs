@@ -74,7 +74,19 @@ async function check(scenario) {
 				(key) => performance.getEntriesByName(key).length > 0,
 				name,
 			);
-		if (scenario === "order") {
+		if (scenario === "ready") {
+			await mark("g1-ready");
+			await page.evaluate(() => {
+				window.loadingShown = false;
+				new MutationObserver(() => {
+					if (document.querySelector(".modal")) window.loadingShown = true;
+				}).observe(document.body, { childList: true, subtree: true });
+			});
+			await page.getByTestId("try-g1").click();
+			await frame.waitFor();
+			assert.equal(await page.evaluate(() => window.loadingShown), false);
+			await mark("bumi-ready");
+		} else if (scenario === "order") {
 			await mark("smpl-ready");
 			const order = await page.evaluate(() =>
 				performance
@@ -193,7 +205,14 @@ async function check(scenario) {
 }
 
 try {
-	for (const scenario of ["order", "priority", "cancel", "retry", "fallback"])
+	for (const scenario of [
+		"ready",
+		"order",
+		"priority",
+		"cancel",
+		"retry",
+		"fallback",
+	])
 		await check(scenario);
 } finally {
 	await browser.close();
