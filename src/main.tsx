@@ -1,3 +1,4 @@
+import { loadView } from "./loadView";
 import { diagnostic } from "./diagnostics";
 import { ResizeHandle } from "./ResizeHandle";
 import { Ghosts, initialGhosts } from "./Ghosts";
@@ -745,7 +746,7 @@ function App() {
 		if (renderer) return;
 		let alive = true;
 		const loadRenderer = () =>
-			import("./view")
+			loadView()
 				.then((m) => {
 					if (alive) ready(m);
 				})

@@ -49,7 +49,13 @@ async function check(scenario) {
 		release = resolve;
 	});
 	try {
-		if (scenario === "priority") {
+		const viewRequests = [];
+		if (scenario === "ready") {
+			await page.route(/\/(view-[\w-]+\.js|view\.ts)(\?.*)?$/, (route) => {
+				viewRequests.push(new URL(route.request().url()));
+				return viewRequests.length === 1 ? route.abort() : route.continue();
+			});
+		} else if (scenario === "priority") {
 			await page.route("**/g1/head_link.STL", async (route) => {
 				await gate;
 				await route.continue();
@@ -75,6 +81,11 @@ async function check(scenario) {
 				name,
 			);
 		if (scenario === "ready") {
+			await page.locator("canvas").first().waitFor();
+			assert.equal(viewRequests.length, 2);
+			assert.equal(viewRequests[0].pathname, viewRequests[1].pathname);
+			assert.ok(viewRequests[1].searchParams.has("retry"));
+			assert.equal(await page.locator(".modal").count(), 0);
 			await mark("g1-ready");
 			await page.evaluate(() => {
 				window.loadingShown = false;

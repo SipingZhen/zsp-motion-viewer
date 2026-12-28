@@ -1,3 +1,4 @@
+import { loadView } from "./loadView";
 import { diagnostic } from "./diagnostics";
 import { jointBounds } from "./limits";
 import { useEffect, useRef, useState } from "react";
@@ -203,7 +204,7 @@ export function MeshPreview({
 	useEffect(() => {
 		let alive = true;
 		async function open() {
-			const { viewer } = await import("./view");
+			const { viewer } = await loadView();
 			const geo = await mesh(source.files, source.path);
 			if (!el.current || !alive) {
 				dispose(geo);
