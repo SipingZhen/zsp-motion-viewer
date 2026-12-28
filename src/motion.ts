@@ -119,6 +119,40 @@ function unitQuatScore(rows: number[][], start: number) {
 	}
 	return { valid: ok / total >= 0.9, error: error / total };
 }
+// Mean world-Z of the body up-axis. A yaw stored in the other quaternion
+// order becomes a large roll, so this separates wxyz (Isaac / MuJoCo AMP)
+// from xyzw (GMR) when the clip is mostly upright.
+function uprightScore(rows: number[][], wxyz: boolean) {
+	const step = Math.max(1, Math.floor(rows.length / 24));
+	const up = new Vector3();
+	const q = new Quaternion();
+	let sum = 0,
+		n = 0;
+	for (let i = 0; i < rows.length; i += step) {
+		const r = rows[i];
+		if (!r || r.length < 4) continue;
+		if (wxyz) q.set(r[1], r[2], r[3], r[0]);
+		else q.set(r[0], r[1], r[2], r[3]);
+		if (q.lengthSq() < 1e-8) continue;
+		sum += up.set(0, 0, 1).applyQuaternion(q.normalize()).z;
+		n++;
+	}
+	return n ? sum / n : 0;
+}
+function rootQuatOrder(rot: string, rows: number[][]) {
+	if (
+		rot === "root_rpy" ||
+		rot === "root_euler" ||
+		rot === "body_quat_w" ||
+		rot === "base_quat_w" ||
+		rot === "root_quat_w" ||
+		rows[0]?.length !== 4
+	)
+		return "";
+	const wxyz = uprightScore(rows, true);
+	const xyzw = uprightScore(rows, false);
+	return wxyz > xyzw + 0.2 && wxyz > 0.75 ? "wxyz" : "";
+}
 
 export function inspect(d: Fields, robot: Robot) {
 	const keys = Object.keys(d).filter((k) => {
@@ -216,6 +250,7 @@ export function inspect(d: Fields, robot: Robot) {
 				: isRotvec
 					? "rotvec"
 					: d.quat_order ||
+						rootQuatOrder(rot, matrix(d[rot])) ||
 						(packedOrder === "quat-pos" ||
 						joint === "qpos" ||
 						rot === "body_quat_w" ||

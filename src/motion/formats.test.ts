@@ -41,6 +41,44 @@ it("auto-detects OmniRetarget quat-first qpos with trailing 7D interaction objec
 	expect(c.rows[1].slice(9, 12)).toEqual([3.1, 4.0, 0.6]);
 });
 
+it("reads Isaac AMP root_rot as wxyz when xyzw would roll the body over", () => {
+	const yaw = Math.PI / 3;
+	const half = yaw / 2;
+	const wxyz = [Math.cos(half), 0.02, -0.01, Math.sin(half)];
+	const c = read({
+		fps: 30,
+		root_pos: [
+			[0, 0, 0.9],
+			[0.1, 0, 0.9],
+		],
+		root_rot: [wxyz, wxyz],
+		dof_pos: [
+			[0.1, -0.2],
+			[0.1, -0.2],
+		],
+	});
+	const got = c.rows[0].slice(3, 7);
+	[wxyz[1], wxyz[2], wxyz[3], wxyz[0]].forEach((v, i) =>
+		expect(got[i]).toBeCloseTo(v, 2),
+	);
+	// An explicit xyzw label still wins, and a real xyzw yaw stays xyzw.
+	const labeled = read({
+		fps: 30,
+		quat_order: "xyzw",
+		root_pos: [[0, 0, 0.9]],
+		root_rot: [[0, 0, Math.sin(half), Math.cos(half)]],
+		dof_pos: [[0, 0]],
+	});
+	expect(labeled.rows[0].slice(3, 7)[2]).toBeCloseTo(Math.sin(half), 5);
+	const gmr = read({
+		fps: 30,
+		root_pos: [[0, 0, 0.9]],
+		root_rot: [[0, 0, Math.sin(half), Math.cos(half)]],
+		dof_pos: [[0, 0]],
+	});
+	expect(gmr.rows[0][6]).toBeCloseTo(Math.cos(half), 5);
+});
+
 it("supports axis-angle (rotvec) root rotations and contact tracks", () => {
 	const halfPi = Math.PI / 2;
 	const c = read({
