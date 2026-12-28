@@ -60,7 +60,6 @@ import {
 import type { viewer } from "./view";
 import type { Probe } from "./probe";
 import { type Clip, still, output, validateClip } from "./motion";
-import { demoClips } from "./demo";
 import { MotionSettings } from "./MotionSettings";
 import type { Fields, MotionEntry } from "./motion/adapters";
 import {
@@ -895,6 +894,7 @@ function App() {
 				let group = register(bot, true);
 				errors.push(...bot.warnings);
 				if (demo) {
+					const { demoClips } = await import("./demo");
 					for (const { clip, input } of await demoClips(bot, signal, folders))
 						group = await append(group, take(clip, input));
 					publish(group, true);

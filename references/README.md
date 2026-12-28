@@ -7,6 +7,9 @@
 | robots/G1 | motions/G1/walk_forward.npz | 360 / 60 | 与内置 Walk 相同。向前 2.08 m，含根位置、朝向和 29 个关节 |
 | robots/G1 | motions/G1/wave_60fps.npy | 360 / 60 | 挥手，只含 29 个关节，根保持站立 |
 | robots/G1 | motions/G1/squat_60fps.npz | 360 / 60 | 两次下蹲，含基座高度 |
+| robots/G1 | motions/G1/Arms/{Raise,Curl,Reach}.npz | 各 240 / 默认 60 | 双臂侧平举、屈肘、交替前伸。未写入 FPS，便于测试文件夹设置 |
+| robots/G1 | motions/G1/Core/Twist.npz | 150 / 30 | 左右转腰 |
+| robots/G1 | motions/G1/Greeting/Bow.npz | 300 / 100 | 鞠躬问候 |
 | robots/G1 | motions/G1/LAFAN1/walk1_subject1.csv | 7840 / 30 | 真实重定向行走，开头约 4 秒近似站立 |
 | robots/G1 | motions/G1/LAFAN1/dance1_subject1.csv | 3945 / 30 | 舞蹈 |
 | robots/G1 | motions/G1/LAFAN1/fight1_subject2.csv | 7347 / 30 | 格斗 |
@@ -26,4 +29,4 @@
 
 - G1 来自项目 public/g1，包含 Unitree 官方 URDF 和 Menagerie STL，附两份源许可。Go2 来自 [Unitree ROS](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2_description)，在本地将七个 DAE 转为 GLB，更新 URDF 路径，使用网格内材质。保留 [许可](robots/Go2/LICENSE)。
 - [LAFAN1 重定向数据集](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 的四个原始 CSV 仅供本地参考，不纳入应用构建。使用前阅读同目录 README 和 LICENSE，注意其中有关原始动捕数据的非商业和禁止演绎条款。
-- SCARA 模型及其余动作是本项目制作的样例。walk.py 按实际 G1 URDF 建立腿部运动学，固定支撑脚，逐帧求解摆动脚和骨盆的相对姿态。generate.py 生成另外五个合成动作。在有 NumPy、SciPy 的 Python 3 环境中运行这两个脚本会重写对应的合成文件，直接使用时无需 Python。
+- SCARA 模型及其余动作是本项目制作的样例。walk.py 按实际 G1 URDF 建立腿部运动学，固定支撑脚，逐帧求解摆动脚和骨盆的相对姿态。generate.py 生成另外五个合成动作。g1_examples.py 基于 Walk 首帧生成 Arms、Core、Greeting 目录下的五个测试动作。在有 NumPy、SciPy 的 Python 3 环境中运行这些脚本会重写对应的合成文件，直接使用时无需 Python。

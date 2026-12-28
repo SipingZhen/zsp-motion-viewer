@@ -45,6 +45,26 @@ try {
 	await p.getByTestId("try-g1").click();
 	await p.waitForSelector("footer");
 	await p.screenshot({ path: "/tmp/work.png" });
+	// Folder overrides should affect the three untimed arm clips only.
+	await title("Arms/Raise.npz").click();
+	await btn("Folder").click();
+	await label("Motion FPS").fill("50");
+	await label("Motion FPS").press("Enter");
+	for (const [name, rate] of [
+		["Arms/Raise.npz", 50],
+		["Arms/Curl.npz", 50],
+		["Arms/Reach.npz", 50],
+		["Core/Twist.npz", 30],
+		["Greeting/Bow.npz", 100],
+		["Examples/Wave", 60],
+		["Examples/Walk", 60],
+	]) {
+		await title(name).click();
+		assert.equal(
+			await p.locator("footer .name small").innerText(),
+			`${rate} FPS`,
+		);
+	}
 	const xyz = async () =>
 		(await p.getByTestId("root-xyz").innerText())
 			.trim()

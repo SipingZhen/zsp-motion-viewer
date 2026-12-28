@@ -15,7 +15,8 @@ npm run dev
 
 打开 Vite 提示的地址。任选一种方式开始。
 
-- 点击 **Try Unitree G1** 查看内置演示。Walk、Wave、Squat 各 360 帧、60 FPS、6 秒。Walk 采用含根 XYZ、朝向和关节角的前进步态，6 秒向前移动 2.08 米。
+- 点击 **Try Unitree G1** 查看内置演示。默认加载 8 个动作。Walk、Wave、Squat 各 360 帧、60 FPS、6 秒。Walk 采用含根 XYZ、朝向和关节角的前进步态，6 秒向前移动 2.08 米。
+- 测试目录设置时选中 **Arms/Raise.npz**，在「动作设置 → 文件夹」把帧率设为 50。**Arms/Curl.npz** 和 **Arms/Reach.npz** 会一起变为 50 FPS。**Core/Twist.npz** 和 **Greeting/Bow.npz** 分属两个独立目录，分别保持 30 和 100 FPS。
 - [本地参考库](references/README.md) 提供 G1、Go2、SCARA 和配套动作。查看 Motion 面板的 Root XYZ 可确认世界坐标变化。
 - 拖入整个 URDF 文件夹，也可用 Open folder。用 public/g1 可复现模型加载。多份 URDF 时选择入口。单独导入几何体会加入 Scene。
 - 直接拖入 [带物体的示例](docs/examples/ball.json)。自动读取角度制与 3 FPS，停在第 0 帧。9 帧共 3 秒，按名称驱动 4 个关节，其余保持零位。没有机器人时自动加载 G1。物体默认用方盒占位，可以在 Scene 新建 Sphere 并 Bind to Target。该例为自制轨迹，不表示真实接触。

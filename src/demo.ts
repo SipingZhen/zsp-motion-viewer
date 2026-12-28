@@ -5,13 +5,36 @@ import type { Robot } from "./robot";
 // The in-app demos and local reference files must use exactly the same poses.
 const demos = [
 	[
-		"Walk",
+		"Examples/Walk",
 		new URL("../references/motions/G1/walk_forward.npz", import.meta.url),
 	],
-	["Wave", new URL("../references/motions/G1/wave_60fps.npy", import.meta.url)],
 	[
-		"Squat",
+		"Examples/Wave",
+		new URL("../references/motions/G1/wave_60fps.npy", import.meta.url),
+	],
+	[
+		"Examples/Squat",
 		new URL("../references/motions/G1/squat_60fps.npz", import.meta.url),
+	],
+	[
+		"Arms/Raise.npz",
+		new URL("../references/motions/G1/Arms/Raise.npz", import.meta.url),
+	],
+	[
+		"Arms/Curl.npz",
+		new URL("../references/motions/G1/Arms/Curl.npz", import.meta.url),
+	],
+	[
+		"Arms/Reach.npz",
+		new URL("../references/motions/G1/Arms/Reach.npz", import.meta.url),
+	],
+	[
+		"Core/Twist.npz",
+		new URL("../references/motions/G1/Core/Twist.npz", import.meta.url),
+	],
+	[
+		"Greeting/Bow.npz",
+		new URL("../references/motions/G1/Greeting/Bow.npz", import.meta.url),
 	],
 ] as const;
 
@@ -24,11 +47,10 @@ export async function demoClips(
 		demos.map(async ([name, url]) => {
 			const r = await fetch(url, { signal });
 			if (!r.ok) throw Error(`Cannot load ${name}`);
-			const fields = numpy(
-				new Uint8Array(await r.arrayBuffer()),
-				url.pathname.endsWith(".npz"),
-			);
-			return prepare(`Examples/${name}`, fields, robot, folders);
+			// Small samples can be inlined by Vite as data URLs without a suffix.
+			const bytes = new Uint8Array(await r.arrayBuffer());
+			const fields = numpy(bytes, bytes[0] === 0x50 && bytes[1] === 0x4b);
+			return prepare(name, fields, robot, folders);
 		}),
 	);
 }
