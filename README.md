@@ -1,5 +1,9 @@
 # ZSP Motion Viewer
 
+[在线使用 ZSP Motion Viewer](https://zsp-motion-viewer.com/)
+
+> **仅限个人非商业使用**。个人可免费使用、修改、部署和分享本项目。禁止商用或借此直接、间接获利，包括企业内部业务、付费服务和广告变现。分享时请保留版权声明和[完整许可协议](LICENSE)，修改版须标明改动。第三方模型、数据及依赖遵循各自的许可条款。
+
 浏览器本地机器人工作台。首页保持空场景，打开时优先加载 G1 和示例动作，随后在空闲时依次加载 Bumi、BVH 骨架和 SMPL 蒙皮及其示例动作。进入工作区后，根据机器人或动作界面优先准备相应工具。文件在浏览器本地处理。刷新会清空动作与编辑记录。手动导入的 SMPL 人体模型会作为默认模型保存在当前站点的 IndexedDB 中。支持浏览、测量和修改运动学姿态，不提供动力学仿真或真机控制。
 
 ![空视窗](docs/empty.png)
@@ -134,7 +138,7 @@ Export 下载新文件。JSON 和 NPZ 保留转换后的时间、根姿态、关
 
 普通动作文件及 NPZ 解包总量各限制 128 MB，最多 250000 帧。NPZ 和较大文件使用 Worker 解码，较大的 BVH 也在后台解析。导出动作达到 10 万个数值时使用 Worker 编码。内置机器人由 Worker 解压或解析 STL，用户导入的模型构建、部分转换、统计和项目压缩仍在主线程执行。取消导入不能回滚已打开的资源。
 
-首次打开会优先下载 G1 网格（约 19.7 MB），再下载 Bumi 压缩包（约 9.8 MB）。点击试用会沿用后台进度，取消试用或多机器人对比后，已完成的模型仍可复用。下载内置机器人文件时，网络错误、连续 30 秒未收到数据或服务端 5xx 错误会触发一次自动重试，再次打开时只补齐缺失的网格。浏览器不支持 Worker 或 Worker 启动失败时，后台只下载内置机器人的文件，等实际打开时再解压和解析。未打开的示例不会出现在动作库或导出的项目中，清空会话会释放这些缓存。项目未配置公共部署。
+首次打开会优先下载 G1 网格（约 19.7 MB），再下载 Bumi 压缩包（约 9.8 MB）。点击试用会沿用后台进度，取消试用或多机器人对比后，已完成的模型仍可复用。下载内置机器人文件时，网络错误、连续 30 秒未收到数据或服务端 5xx 错误会触发一次自动重试，再次打开时只补齐缺失的网格。浏览器不支持 Worker 或 Worker 启动失败时，后台只下载内置机器人的文件，等实际打开时再解压和解析。未打开的示例不会出现在动作库或导出的项目中，清空会话会释放这些缓存。
 
 ## 验证与来源
 
@@ -155,4 +159,3 @@ LAFAN1=1 node smoke.mjs
 - G1 使用 [Unitree 29 DoF URDF](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description)，仅适配本地网格路径，保留 [URDF 许可](public/g1/LICENSE-URDF)。
 - 35 个 STL 来自 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)，腰部和躯干按网格名重命名，保留 [许可](public/g1/LICENSE)。
 - 浏览器外部验证使用 [LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 的 g1/dance1_subject1.csv，30 FPS，36 列，XYZ + XYZW + 29 个弧度关节列。本地参考库中的 CSV 不打入网页构建。
-- [开发与验证计划](docs/PLAN.md) 和 [后续任务](TODO.md)。
