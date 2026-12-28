@@ -1,4 +1,4 @@
-import { ui, text } from "./smoke-ui.mjs";
+import { ui, text, usesG1Archive } from "./smoke-ui.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { writeFile, mkdtemp, mkdir, cp } from "node:fs/promises";
@@ -65,11 +65,12 @@ try {
 	await p.locator(".modal .close").click();
 	await p.getByTestId("try-g1").waitFor();
 	await p.screenshot({ path: "/tmp/empty.png" });
-	assert.equal(g1Requests.length, 36);
-	assert.equal(new Set(g1Requests).size, 36);
+	const expectedRequests = (await usesG1Archive(p)) ? 2 : 36;
+	assert.equal(g1Requests.length, expectedRequests);
+	assert.equal(new Set(g1Requests).size, expectedRequests);
 	await p.getByTestId("try-g1").click();
 	await p.waitForSelector("footer");
-	assert.equal(g1Requests.length, 36);
+	assert.equal(g1Requests.length, expectedRequests);
 	assert.equal(await p.locator(".parked").count(), 0);
 	await p.screenshot({ path: "/tmp/work.png" });
 	// Folder overrides should affect the three untimed arm clips only.

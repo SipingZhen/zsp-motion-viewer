@@ -78,7 +78,7 @@ function createDemo(key: Demo | "smpl", buildHuman?: HumanBuilder) {
 				samples = Promise.resolve([{ clip }]);
 				return robot;
 			}
-			await assets.extractArchive(signal);
+			await assets.extractArchive(signal, report);
 			signal.throwIfAborted();
 			const robot = await urdf(assets.files, path, assets.geometries);
 			robot.builtin = key;

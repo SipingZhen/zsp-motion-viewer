@@ -1,4 +1,4 @@
-import { ui, text } from "./smoke-ui.mjs";
+import { ui, text, usesG1Archive } from "./smoke-ui.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
@@ -62,6 +62,10 @@ try {
 	const gate = new Promise((resolve) => {
 		release = resolve;
 	});
+	// Even a corrupt archive must fall back to the original, cancellable STLs.
+	await p.route("**/g1/meshes.zip", (route) =>
+		route.fulfill({ body: "invalid ZIP" }),
+	);
 	await p.route("**/g1/head_link.STL", async (route) => {
 		await gate;
 		await route.continue();
@@ -77,8 +81,9 @@ try {
 	await progress.waitFor();
 	release();
 	await frame.waitFor();
-	assert.equal(requests.length, 36);
-	assert.equal(new Set(requests).size, 36);
+	const expectedRequests = (await usesG1Archive(p)) ? 37 : 36;
+	assert.equal(requests.length, expectedRequests);
+	assert.equal(new Set(requests).size, expectedRequests);
 	const fps = label("Motion FPS");
 	await fps.fill("37.5");
 	await fps.press("Enter");

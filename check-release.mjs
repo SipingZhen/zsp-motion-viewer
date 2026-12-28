@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { unzipSync } from "fflate";
 import { build } from "vite";
 
 const read = (file) => readFileSync(file, "utf8");
@@ -42,6 +43,20 @@ assert.deepEqual(
 
 // Check public/ before Vite has a chance to copy any private files.
 await build();
+
+// The packed and fallback paths must supply exactly the same meshes.
+const packed = unzipSync(readFileSync("dist/g1/meshes.zip"));
+const stls = expected.filter((file) => file.endsWith(".STL"));
+assert.deepEqual(
+	Object.keys(packed)
+		.map((name) => `g1/${name}`)
+		.sort(),
+	stls.sort(),
+);
+for (const file of stls) {
+	const name = file.slice("g1/".length);
+	assert(readFileSync(`public/${file}`).equals(packed[name]), file);
+}
 
 for (const file of ["LICENSE", "LICENSE.en"]) {
 	assert.equal(read(`dist/${file}.txt`), read(file), file);

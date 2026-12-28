@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { text, ui } from "./smoke-ui.mjs";
+import { text, ui, usesG1Archive } from "./smoke-ui.mjs";
 
 const browser = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
@@ -56,7 +56,7 @@ async function check(scenario) {
 				return viewRequests.length === 1 ? route.abort() : route.continue();
 			});
 		} else if (scenario === "priority") {
-			await page.route("**/g1/head_link.STL", async (route) => {
+			await page.route(/\/g1\/(head_link\.STL|meshes\.zip)$/, async (route) => {
 				await gate;
 				await route.continue();
 			});
@@ -66,6 +66,9 @@ async function check(scenario) {
 				await route.continue();
 			});
 		} else if (scenario === "retry") {
+			await page.route("**/g1/meshes.zip", (route) =>
+				route.fulfill({ status: 404, body: "No archive" }),
+			);
 			// Fail both the original request and automatic retry. The next
 			// foreground request must keep all other meshes and the URDF.
 			await page.route(
@@ -75,6 +78,9 @@ async function check(scenario) {
 			);
 		}
 		await start();
+		const packed = await usesG1Archive(page);
+		const loose = !packed || scenario === "retry";
+		const g1Count = (packed ? 1 : 0) + (loose ? 35 : 0) + 1;
 		const mark = (name) =>
 			page.waitForFunction(
 				(key) => performance.getEntriesByName(key).length > 0,
@@ -134,7 +140,9 @@ async function check(scenario) {
 				.filter({ hasText: "BVH" })
 				.waitFor();
 		} else if (scenario === "priority") {
-			await page.waitForFunction(() => window.submitted.length === 34);
+			if (packed)
+				assert.ok(requests.some((path) => path.endsWith("/g1/meshes.zip")));
+			else await page.waitForFunction(() => window.submitted.length === 34);
 			assert.equal(
 				requests.filter((path) => path.includes("/bumi/")).length,
 				0,
@@ -163,7 +171,7 @@ async function check(scenario) {
 				storage.push(Math.round(backingStorageSize / 1048576));
 				assert.equal(
 					requests.filter((path) => path.includes("/g1/")).length,
-					36,
+					g1Count,
 				);
 			}
 			console.log("Buffer storage after cancellations (MiB)", storage);
@@ -197,16 +205,23 @@ async function check(scenario) {
 				.filter({ hasText: "Unitree G1" })
 				.waitFor();
 			const reads = await page.evaluate(() => window.meshReads);
-			assert.equal(reads.filter((name) => name.endsWith(".zip")).length, 1);
+			assert.equal(
+				reads.filter((name) => name.endsWith(".zip")).length,
+				packed ? 2 : 1,
+			);
 			assert.equal(reads.filter((name) => name.endsWith(".STL")).length, 57);
 		}
 		if (scenario !== "fallback") {
 			const submitted = await page.evaluate(() => window.submitted);
-			assert.equal(submitted.length, 35);
-			assert.equal(new Set(submitted).size, 35);
+			assert.equal(submitted.length, loose ? 35 : 0);
+			assert.equal(new Set(submitted).size, submitted.length);
 		}
-		assert.equal(new Set(requests).size, 38);
-		assert.equal(requests.length, scenario === "retry" ? 40 : 38);
+		assert.equal(
+			requests.filter((p) => p.endsWith("/g1/meshes.zip")).length,
+			packed ? 1 : 0,
+		);
+		assert.equal(new Set(requests).size, g1Count + 2);
+		assert.equal(requests.length, g1Count + 2 + (scenario === "retry" ? 2 : 0));
 		assert.deepEqual(errors, []);
 		console.log("Preload passed", scenario);
 	} finally {

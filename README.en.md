@@ -157,7 +157,7 @@ AMASS SMPL-H and SMPL-X default to Z-up unless `up_axis` says otherwise. The vie
 
 ### Startup and caching
 
-The welcome screen starts empty. The browser downloads G1 meshes (about 19.7 MB) and sample motions first, then schedules Bumi (about 9.8 MB compressed), BVH, and SMPL during idle time. Selecting a demo reuses work in progress. Unopened demos stay out of motion libraries and saved projects.
+The welcome screen starts empty. The browser prioritizes G1 and its sample motions, then schedules Bumi (about 9.8 MB compressed), BVH, and SMPL during idle time. Production builds pack all 35 G1 meshes into a lossless ZIP (about 8.7 MB, down from 19.7 MB). For each robot the browser requests the URDF and ZIP in parallel. The dev server uses the original G1 meshes, which also serve as a fallback if the production archive fails. Selecting a demo reuses work in progress. Unopened demos stay out of motion libraries and saved projects.
 
 Built-in robot downloads retry once after a network error, 30 seconds without data, or a server 5xx response. Later attempts fetch only missing meshes. If a worker cannot start, the browser downloads the files and defers unpacking and parsing until you open the model. Clearing the session releases these caches.
 

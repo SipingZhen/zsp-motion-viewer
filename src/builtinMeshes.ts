@@ -25,6 +25,7 @@ async function download(
 	name: string,
 	signal: AbortSignal,
 	foreground: () => boolean,
+	progress?: (status: string) => void,
 ) {
 	for (let attempt = 0; ; attempt++) {
 		signal.throwIfAborted();
@@ -47,12 +48,21 @@ async function download(
 			if (!response.body) throw Error(`Empty response: ${name}`);
 			const reader = response.body.getReader();
 			const chunks: BlobPart[] = [];
+			const total = Number(response.headers.get("content-length"));
+			let received = 0;
+			let last = 0;
 			while (true) {
 				const part = await reader.read();
 				if (part.done) break;
 				clearTimeout(timer);
 				timer = setTimeout(abort, 30000);
 				chunks.push(part.value);
+				if (progress && total > 0) {
+					received += part.value.byteLength;
+					const percent = Math.min(100, Math.floor((received * 100) / total));
+					if (percent > last) progress(`ZIP · ${percent}%`);
+					last = percent;
+				}
 			}
 			return new File(chunks, name);
 		} catch (error) {
@@ -68,11 +78,21 @@ async function download(
 	}
 }
 
+async function meshNames(urdf: File) {
+	return new Set(
+		Array.from(
+			(await urdf.text()).matchAll(/filename="([^"]+\.STL)"/g),
+			(m) => m[1],
+		),
+	);
+}
+
 // One cache per pending model. Keep completed files across retries, never
 // share editable geometry between different sessions or imports.
 export class BuiltinAssets {
 	readonly files: Files = new Map();
 	readonly geometries = new Map<string, BufferGeometry>();
+	private triedArchive = false;
 
 	async prepare(
 		key: "g1" | "bumi",
@@ -82,36 +102,52 @@ export class BuiltinAssets {
 	) {
 		const base = `${import.meta.env.BASE_URL}${key}/`;
 		const path = key === "g1" ? "G1.urdf" : "Bumi.urdf";
+		const load = (names: Set<string>) =>
+			builtinMeshes(this, base, names, signal, progress, foreground);
 		const urdf =
-			this.files.get(path) ?? (await download(base, path, signal, foreground));
-		this.files.set(path, urdf);
-		const names =
-			key === "bumi"
-				? new Set(["meshes.zip"])
-				: new Set(
-						Array.from(
-							(await urdf.text()).matchAll(/filename="([^"]+\.STL)"/g),
-							(m) => m[1],
-						),
-					);
-		await builtinMeshes(this, base, names, signal, progress, foreground);
-		return {
-			path,
-			deferred:
-				this.files.has("meshes.zip") || this.geometries.size < names.size,
-		};
+			this.files.get(path) ?? download(base, path, signal, foreground);
+		// Start both requests immediately. Keep the successful half if the
+		// other fails, and use the original STLs as a fallback for G1.
+		const packed = key === "bumi" || import.meta.env.PROD;
+		const [xml, archive] = await Promise.allSettled([
+			urdf,
+			packed && !this.triedArchive ? load(new Set(["meshes.zip"])) : undefined,
+		]);
+		signal.throwIfAborted();
+		// Bumi has no loose files, so its failed ZIP must remain retryable.
+		this.triedArchive = key === "g1" || archive.status === "fulfilled";
+		if (xml.status === "rejected") throw xml.reason;
+		this.files.set(path, xml.value);
+		if (key === "bumi" && archive.status === "rejected") throw archive.reason;
+		if (this.files.has("meshes.zip")) return { path, deferred: true };
+		if (key === "bumi") return { path, deferred: false };
+
+		const names = await meshNames(xml.value);
+		if ([...names].some((name) => !this.files.has(name))) await load(names);
+		return { path, deferred: this.geometries.size < names.size };
 	}
 
 	// Only called on foreground demand when a module worker was unavailable.
-	async extractArchive(signal: AbortSignal) {
+	async extractArchive(
+		signal: AbortSignal,
+		progress: (status: string) => void,
+	) {
 		const archive = this.files.get("meshes.zip");
 		if (!archive) return;
 		const bytes = await archive.arrayBuffer();
 		signal.throwIfAborted();
-		const entries = unzipSync(new Uint8Array(bytes));
-		for (const [path, data] of Object.entries(entries))
-			this.files.set(path, new File([new Uint8Array(data)], path));
 		this.files.delete("meshes.zip");
+		const g1 = this.files.get("G1.urdf");
+		try {
+			const entries = unzipSync(new Uint8Array(bytes));
+			if (g1 && [...(await meshNames(g1))].some((name) => !entries[name]))
+				throw Error("Incomplete G1 archive");
+			for (const [path, data] of Object.entries(entries))
+				this.files.set(path, new File([new Uint8Array(data)], path));
+		} catch (error) {
+			if (!g1) throw error;
+			await this.prepare("g1", signal, progress, () => true);
+		}
 	}
 }
 
@@ -182,7 +218,13 @@ async function builtinMeshes(
 	let failure: Error | undefined;
 	async function loadMesh(name: string) {
 		try {
-			const file = await download(base, name, signal, foreground);
+			const file = await download(
+				base,
+				name,
+				signal,
+				foreground,
+				name === "meshes.zip" ? progress : undefined,
+			);
 			signal.throwIfAborted();
 			const meshes = await parse(file);
 			signal.throwIfAborted();

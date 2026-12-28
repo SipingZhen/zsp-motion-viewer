@@ -5,6 +5,11 @@ const lang = process.env.VIEWER_LANG ?? "zh";
 assert(["zh", "en"].includes(lang));
 export const text = (key) => translate(lang, key) ?? key;
 
+// Only production builds include the generated G1 archive.
+export async function usesG1Archive(page) {
+	return (await page.locator('script[src$="/@vite/client"]').count()) === 0;
+}
+
 export function ui(p) {
 	const title = (key) => p.getByTitle(text(key), { exact: true });
 	const btn = (key) => p.getByRole("button", { name: text(key), exact: true });

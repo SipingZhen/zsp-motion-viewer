@@ -88,3 +88,25 @@ it("queues every G1 mesh before any mesh finishes downloading", async () => {
 	expect(requested).toEqual(["G1.urdf", ...names]);
 	expect(vi.getTimerCount()).toBe(0);
 });
+
+it.each(["Bumi.urdf", "meshes.zip"])(
+	"starts both Bumi transfers together and retries only the missing %s",
+	async (missing) => {
+		vi.stubGlobal("Worker", undefined);
+		const fetch = vi.fn(
+			async (url: string) =>
+				new Response("data", { status: url.endsWith(missing) ? 404 : 200 }),
+		);
+		vi.stubGlobal("fetch", fetch);
+		const assets = new BuiltinAssets();
+		const load = () =>
+			assets.prepare("bumi", new AbortController().signal, () => {});
+		const first = load();
+		expect(fetch).toHaveBeenCalledTimes(2);
+		await expect(first).rejects.toThrow("HTTP 404");
+		fetch.mockResolvedValueOnce(new Response("ok"));
+		await expect(load()).resolves.toMatchObject({ deferred: true });
+		expect(fetch).toHaveBeenCalledTimes(3);
+		expect(fetch.mock.calls[2][0]).toMatch(missing);
+	},
+);
