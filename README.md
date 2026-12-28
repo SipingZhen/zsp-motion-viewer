@@ -1,5 +1,7 @@
 # ZSP Motion Viewer
 
+**简体中文** · [English](README.en.md) · [许可协议](LICENSE) · [License in English](LICENSE.en)
+
 [在线使用 ZSP Motion Viewer](https://zsp-motion-viewer.com/)
 
 > **仅限个人非商业使用**。个人可免费使用、修改、部署和分享本项目。禁止商用或借此直接、间接获利，包括企业内部业务、付费服务和广告变现。分享时请保留版权声明和[完整许可协议](LICENSE)，修改版须标明改动。第三方模型、数据及依赖遵循各自的许可条款。

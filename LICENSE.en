@@ -1,0 +1,76 @@
+ZSP Motion Viewer Personal Non-Commercial License (Version 1)
+
+English translation of the Chinese license in LICENSE.
+
+Copyright © 2026 SipingZhen. All rights not expressly granted are reserved.
+
+1. Scope
+
+This License applies to the original code, documentation, and other original
+content of ZSP Motion Viewer in which the Licensor owns the copyright and
+which the Licensor has the right to license (collectively, the "Software").
+It covers both source code and built versions.
+
+2. License for personal use
+
+Subject to this License, the Licensor grants you, as an individual, a
+worldwide, non-exclusive license at no charge. You may use, copy, study,
+modify, run, deploy, display, and share the Software and modified versions
+free of charge for personal, non-commercial purposes without financial gain.
+These purposes include personal learning, experimentation, creative work,
+and exchange of ideas. The same permissions apply when you use the Software
+through a website.
+
+3. Prohibition of commercial use and financial gain
+
+You may not use any part of the Software or any modified version for
+commercial purposes. You may not use the Software to obtain income,
+compensation, or any other economic benefit, directly or indirectly.
+Commercial use is prohibited even if it generates no profit.
+
+Prohibited uses include, without limitation, the following activities.
+
+1. Selling or renting out the Software, or charging download fees, usage
+   fees, subscription fees, or other fees.
+2. Integrating the Software into commercial products or services, or using
+   it for internal business operations, commercial research and development,
+   commercial promotion, work performed as an employee, or paid commissions.
+3. Using the Software to provide paid services, create paid content, or
+   deliver work for compensation, or earning advertising revenue,
+   sponsorship payments, tips, or commissions through the Software or
+   related demonstrations, tutorials, or hosting services.
+
+This License grants these permissions only to individuals. It does not
+authorize use on behalf of a business or any other organization.
+
+4. Sharing and modification
+
+When sharing an original or modified version, you must retain the copyright
+notice, include the full text of this License, and clearly inform recipients
+of its restrictions. If you share a modified version, you must also identify
+the changes you made. You may not grant others rights beyond those granted
+by this License. Recipients may obtain the same permissions directly from
+the Licensor under this License.
+
+5. Third-party content and user data
+
+Third-party dependencies, robot models, meshes, human models, motion data,
+and other third-party content are licensed by their respective rights
+holders under their own terms. This License neither changes those terms nor
+grants any additional rights in third-party content. See the accompanying
+license files and source acknowledgments.
+
+This License does not transfer any rights you hold in data you import or
+work you create independently. When you use the Software to create or
+process such content, the restrictions on use in Section 3 still apply.
+
+6. Termination and disclaimer
+
+If you violate this License, the permissions it grants you terminate
+automatically. You must stop using and distributing the Software under
+this License. This License does not limit any rights that cannot be
+excluded under applicable law.
+
+To the extent permitted by applicable law, the Software is provided "as is",
+without any express or implied warranties. The Licensor accepts no liability
+for any loss arising from the use of, or inability to use, the Software.
