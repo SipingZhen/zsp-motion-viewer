@@ -34,16 +34,26 @@ try {
 			errors.push(m.text());
 		}
 	});
-	let loaded = false;
+	const g1Requests = [];
 	p.on("request", (req) => {
-		if (req.url().includes("/g1/")) loaded = true;
+		if (req.url().includes("/g1/")) g1Requests.push(req.url());
 	});
 	await start();
 	await p.waitForSelector(".welcome");
+	await p.waitForFunction(() =>
+		["g1", "bumi", "human"].every(
+			(name) => performance.getEntriesByName(name + "-ready").length,
+		),
+	);
+	assert.equal(await p.locator(".shade, footer, .parked").count(), 0);
+	await p.getByTestId("try-g1").waitFor();
 	await p.screenshot({ path: "/tmp/empty.png" });
-	assert.equal(loaded, false);
+	assert.equal(g1Requests.length, 36);
+	assert.equal(new Set(g1Requests).size, 36);
 	await p.getByTestId("try-g1").click();
 	await p.waitForSelector("footer");
+	assert.equal(g1Requests.length, 36);
+	assert.equal(await p.locator(".parked").count(), 0);
 	await p.screenshot({ path: "/tmp/work.png" });
 	// Folder overrides should affect the three untimed arm clips only.
 	await title("Arms/Raise.npz").click();

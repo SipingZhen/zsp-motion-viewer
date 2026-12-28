@@ -143,7 +143,11 @@ export function lowest(group: T.Object3D) {
 	});
 	return low;
 }
-export async function urdf(files: Files, path: string): Promise<Robot> {
+export async function urdf(
+	files: Files,
+	path: string,
+	prepared?: Map<string, T.BufferGeometry>,
+): Promise<Robot> {
 	const source = await files.get(path)?.text();
 	if (!source || /<!DOCTYPE/i.test(source)) throw Error("Invalid URDF file");
 	const xml = new DOMParser().parseFromString(source, "application/xml");
@@ -178,6 +182,8 @@ export async function urdf(files: Files, path: string): Promise<Robot> {
 	const roots = [...byName.keys()].filter((n) => !incoming.has(n));
 	if (roots.length !== 1) throw Error("URDF needs one connected root link");
 	const cache = new Map<string, Promise<T.Object3D>>();
+	for (const [name, geometry] of prepared ?? [])
+		cache.set(name, Promise.resolve(new T.Mesh(geometry, material())));
 	const usedMeshes = new Set<string>();
 	async function geometry(e: Element, group: T.Group, collision: boolean) {
 		const g = e.querySelector("geometry")?.firstElementChild;
@@ -368,59 +374,4 @@ export async function urdf(files: Files, path: string): Promise<Robot> {
 		);
 	pose(result, rest);
 	return result;
-}
-export async function g1(signal?: AbortSignal) {
-	const base = `${import.meta.env.BASE_URL}g1/`;
-	const r = await fetch(`${base}G1.urdf`, { signal });
-	if (!r.ok) throw Error("Cannot load G1.urdf");
-	const source = await r.text();
-	const files: Files = new Map([["G1.urdf", new File([source], "G1.urdf")]]);
-	await Promise.all(
-		[
-			...new Set(
-				Array.from(source.matchAll(/filename="([^"]+\.STL)"/g), (m) => m[1]),
-			),
-		].map(async (name) => {
-			const r = await fetch(`${base}${name}`, { signal });
-			if (!r.ok) throw Error(name);
-			files.set(name, new File([await r.blob()], name));
-		}),
-	);
-	const model = await urdf(files, "G1.urdf");
-	model.builtin = "g1";
-	model.name = "Unitree G1";
-	return model;
-}
-
-export async function bumi(signal?: AbortSignal) {
-	const base = `${import.meta.env.BASE_URL}bumi/`;
-	const [source, meshes, { unzip }] = await Promise.all([
-		fetch(`${base}Bumi.urdf`, { signal }),
-		fetch(`${base}meshes.zip`, { signal }),
-		import("fflate"),
-	]);
-	if (!source.ok || !meshes.ok) throw Error("Cannot load Bumi model");
-	const bytes = new Uint8Array(await meshes.arrayBuffer());
-	const entries = await new Promise<Record<string, Uint8Array>>(
-		(resolve, reject) => {
-			const stop = unzip(bytes, (error, data) => {
-				signal?.removeEventListener("abort", cancel);
-				if (error) reject(error);
-				else resolve(data);
-			});
-			function cancel() {
-				stop();
-				reject(signal?.reason);
-			}
-			if (signal?.aborted) cancel();
-			else signal?.addEventListener("abort", cancel, { once: true });
-		},
-	);
-	const path = "Bumi.urdf";
-	const files: Files = new Map([[path, new File([await source.text()], path)]]);
-	for (const [name, data] of Object.entries(entries))
-		files.set(name, new File([new Uint8Array(data)], name));
-	const model = await urdf(files, path);
-	model.builtin = "bumi";
-	return model;
 }

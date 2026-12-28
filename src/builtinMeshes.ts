@@ -1,0 +1,201 @@
+import { unzipSync } from "fflate";
+import { Box3, BufferAttribute, BufferGeometry, Sphere, Vector3 } from "three";
+import type { MeshData } from "./builtinWorker";
+import type { Files } from "./files";
+
+function geometry(data: MeshData) {
+	const result = new BufferGeometry();
+	result.setAttribute("position", new BufferAttribute(data.position, 3));
+	result.setAttribute("normal", new BufferAttribute(data.normal, 3));
+	result.boundingBox = new Box3(
+		new Vector3().fromArray(data.min),
+		new Vector3().fromArray(data.max),
+	);
+	result.boundingSphere = new Sphere(
+		new Vector3().fromArray(data.center),
+		data.radius,
+	);
+	return result;
+}
+
+// Time out only stalled transfers. Slow connections may need longer than
+// 30 seconds overall, especially for the Bumi archive.
+async function download(base: string, name: string, signal: AbortSignal) {
+	for (let attempt = 0; ; attempt++) {
+		signal.throwIfAborted();
+		const controller = new AbortController();
+		const abort = () => controller.abort();
+		signal.addEventListener("abort", abort, { once: true });
+		let timer = setTimeout(abort, 30000);
+		try {
+			const response = await fetch(base + name, {
+				signal: controller.signal,
+				priority: "low",
+			});
+			if (!response.ok) {
+				if (response.status >= 500 && !attempt) {
+					controller.abort();
+					continue;
+				}
+				throw Error(`${name} (HTTP ${response.status})`);
+			}
+			if (!response.body) throw Error(`Empty response: ${name}`);
+			const reader = response.body.getReader();
+			const chunks: BlobPart[] = [];
+			while (true) {
+				const part = await reader.read();
+				if (part.done) break;
+				clearTimeout(timer);
+				timer = setTimeout(abort, 30000);
+				chunks.push(part.value);
+			}
+			return new File(chunks, name);
+		} catch (error) {
+			signal.throwIfAborted();
+			if (!attempt && (error instanceof TypeError || controller.signal.aborted))
+				continue;
+			if (controller.signal.aborted) throw Error(`Timeout: ${name}`);
+			throw error;
+		} finally {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", abort);
+		}
+	}
+}
+
+// One cache per pending model. Keep completed files across retries, never
+// share editable geometry between different sessions or imports.
+export class BuiltinAssets {
+	readonly files: Files = new Map();
+	readonly geometries = new Map<string, BufferGeometry>();
+
+	async prepare(
+		key: "g1" | "bumi",
+		signal: AbortSignal,
+		progress: (status: string) => void,
+	) {
+		const base = `${import.meta.env.BASE_URL}${key}/`;
+		const path = key === "g1" ? "G1.urdf" : "Bumi.urdf";
+		const urdf = this.files.get(path) ?? (await download(base, path, signal));
+		this.files.set(path, urdf);
+		const names =
+			key === "bumi"
+				? new Set(["meshes.zip"])
+				: new Set(
+						Array.from(
+							(await urdf.text()).matchAll(/filename="([^"]+\.STL)"/g),
+							(m) => m[1],
+						),
+					);
+		await builtinMeshes(this, base, names, signal, progress);
+		return {
+			path,
+			deferred:
+				this.files.has("meshes.zip") || this.geometries.size < names.size,
+		};
+	}
+
+	// Only called on foreground demand when a module worker was unavailable.
+	async extractArchive(signal: AbortSignal) {
+		const archive = this.files.get("meshes.zip");
+		if (!archive) return;
+		const bytes = await archive.arrayBuffer();
+		signal.throwIfAborted();
+		const entries = unzipSync(new Uint8Array(bytes));
+		for (const [path, data] of Object.entries(entries))
+			this.files.set(path, new File([new Uint8Array(data)], path));
+		this.files.delete("meshes.zip");
+	}
+}
+
+async function builtinMeshes(
+	{ files, geometries }: BuiltinAssets,
+	base: string,
+	names: Set<string>,
+	signal: AbortSignal,
+	progress: (status: string) => void,
+) {
+	signal.throwIfAborted();
+	const missing = [...names].filter((name) => !files.has(name));
+	const queue = missing.values();
+	const pending = new Map<
+		string,
+		{ resolve: (meshes?: MeshData[]) => void; reject: (error: Error) => void }
+	>();
+	let worker: Worker | undefined;
+	function close() {
+		worker?.terminate();
+		worker = undefined;
+		for (const job of pending.values()) job.resolve();
+		pending.clear();
+	}
+	try {
+		worker = new Worker(new URL("./builtinWorker.ts", import.meta.url), {
+			type: "module",
+		});
+		worker.onerror = (event) => {
+			event.preventDefault();
+			close();
+		};
+		worker.onmessageerror = close;
+		worker.onmessage = ({
+			data,
+		}: MessageEvent<
+			{ name: string; meshes: MeshData[] } | { name: string; error: string }
+		>) => {
+			const job = pending.get(data.name);
+			pending.delete(data.name);
+			if ("error" in data) job?.reject(Error(data.error));
+			else job?.resolve(data.meshes);
+		};
+	} catch {
+		close();
+	}
+	function parse(file: File) {
+		return new Promise<MeshData[] | undefined>((resolve, reject) => {
+			if (!worker) return resolve(undefined);
+			pending.set(file.name, { resolve, reject });
+			try {
+				worker.postMessage(file);
+			} catch {
+				close();
+			}
+		});
+	}
+	let completed = names.size - missing.length;
+	let failure: Error | undefined;
+	async function loadNext() {
+		for (const name of queue) {
+			try {
+				const file = await download(base, name, signal);
+				signal.throwIfAborted();
+				const meshes = await parse(file);
+				signal.throwIfAborted();
+				if (meshes) {
+					for (const data of meshes) {
+						files.set(data.file.name, data.file);
+						geometries.set(data.file.name, geometry(data));
+					}
+				} else {
+					// Retain raw files only. Never unzip or parse them on the
+					// welcome page when worker startup or messaging fails.
+					files.set(name, file);
+				}
+				completed++;
+				if (names.size > 1) progress(`STL · ${completed} / ${names.size}`);
+			} catch (error) {
+				signal.throwIfAborted();
+				// Finish the other downloads so that a retry needs only the gaps.
+				failure ??= error instanceof Error ? error : Error(String(error));
+			}
+		}
+	}
+	signal.addEventListener("abort", close, { once: true });
+	try {
+		await Promise.all(Array.from({ length: 4 }, loadNext));
+		if (failure) throw failure;
+	} finally {
+		signal.removeEventListener("abort", close);
+		close();
+	}
+}

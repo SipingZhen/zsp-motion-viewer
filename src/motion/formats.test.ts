@@ -58,9 +58,9 @@ it("reads Isaac AMP root_rot as wxyz when xyzw would roll the body over", () => 
 		],
 	});
 	const got = c.rows[0].slice(3, 7);
-	[wxyz[1], wxyz[2], wxyz[3], wxyz[0]].forEach((v, i) =>
-		expect(got[i]).toBeCloseTo(v, 2),
-	);
+	[wxyz[1], wxyz[2], wxyz[3], wxyz[0]].forEach((v, i) => {
+		expect(got[i]).toBeCloseTo(v, 2);
+	});
 	// An explicit xyzw label still wins, and a real xyzw yaw stays xyzw.
 	const labeled = read({
 		fps: 30,

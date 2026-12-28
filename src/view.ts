@@ -383,9 +383,28 @@ export function viewer(
 			probeTag.style.top = `${(1 - ndc.y) * 50}%`;
 		}
 	};
+	// OrbitControls dispatches "change" synchronously when the camera moves.
+	controls.addEventListener("change", draw);
+	function updateCamera() {
+		if (!controls.update()) draw();
+	}
+	function syncSize() {
+		const { clientWidth: width, clientHeight: height } = el;
+		if (
+			!width ||
+			!height ||
+			(viewportSize.x === width && viewportSize.y === height)
+		)
+			return false;
+		viewportSize.set(width, height);
+		camera.aspect = width / height;
+		camera.updateProjectionMatrix();
+		renderer.setSize(width, height);
+		return true;
+	}
 	function focus(item?: Item) {
-		if (el.clientHeight && el.clientWidth)
-			camera.aspect = el.clientWidth / el.clientHeight;
+		// The workspace can resize on the same frame as the first model.
+		syncSize();
 		const box = new T.Box3();
 		for (const o of item ? [item] : state?.items || [])
 			box.expandByObject(o.geometry);
@@ -449,21 +468,13 @@ export function viewer(
 			.normalize()
 			.multiplyScalar(distance)
 			.add(center);
-		controls.update();
-		draw();
+		updateCamera();
 	}
-	function resize() {
-		if (!el.clientHeight || !el.clientWidth) return;
-		camera.aspect = el.clientWidth / el.clientHeight;
-		camera.updateProjectionMatrix();
-		renderer.setSize(el.clientWidth, el.clientHeight);
-		draw();
-	}
-	const observer = new ResizeObserver(resize);
-	resize();
+	const observer = new ResizeObserver(() => {
+		if (syncSize()) draw();
+	});
 	focus();
 	observer.observe(el);
-	controls.addEventListener("change", draw);
 	const ray = new T.Raycaster();
 	function cast(e: PointerEvent) {
 		const r = canvas.getBoundingClientRect();
@@ -898,10 +909,7 @@ export function viewer(
 			camera.position.copy(controls.target).add(navOffset);
 			moved = true;
 		}
-		if (moved) {
-			controls.update();
-			draw();
-		}
+		if (moved) updateCamera();
 		navRaf = requestAnimationFrame(navStep);
 	}
 	function onKeyDown(e: KeyboardEvent) {
@@ -1131,8 +1139,7 @@ export function viewer(
 			if (data.length !== 6 || !data.every(Number.isFinite)) return;
 			camera.position.fromArray(data);
 			controls.target.fromArray(data, 3);
-			controls.update();
-			draw();
+			updateCamera();
 		},
 		record(name: string, done: (err?: string) => void) {
 			if (video) return;
@@ -1161,8 +1168,7 @@ export function viewer(
 				.normalize()
 				.multiplyScalar(dist)
 				.add(controls.target);
-			controls.update();
-			draw();
+			updateCamera();
 		},
 		focus,
 		update,

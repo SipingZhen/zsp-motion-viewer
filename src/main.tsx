@@ -52,7 +52,8 @@ import {
 	looseMeshes,
 	type Files,
 } from "./files";
-import { dispose, bumi, g1, mesh, urdf, type Robot } from "./robot";
+import { createPreload, whenIdle, type Demo } from "./preload";
+import { dispose, mesh, urdf, type Robot } from "./robot";
 import {
 	links,
 	object,
@@ -135,12 +136,10 @@ function Welcome({
 	open,
 	folder,
 	demo,
-	demoHuman,
 }: {
 	open: () => void;
 	folder: () => void;
-	demo: (name: "g1" | "bumi") => void;
-	demoHuman: () => void;
+	demo: (name: Demo) => void;
 }) {
 	const gradient = useId();
 	const { t, lang } = useLang();
@@ -209,7 +208,11 @@ function Welcome({
 					{lang === "zh" ? "试用 Bumi" : "Try Bumi"}
 					<ChevronRight />
 				</button>
-				<button className="example" data-testid="try-human" onClick={demoHuman}>
+				<button
+					className="example"
+					data-testid="try-human"
+					onClick={() => demo("human")}
+				>
 					<Play />
 					{t("Try Human (BVH)")} <ChevronRight />
 				</button>
@@ -242,6 +245,8 @@ function App() {
 	const hasBvh = !!(skeleton ?? robot)?.bvhHierarchy;
 	const bvhMode = skeleton ? "skin" : "skeleton";
 	const [libraries, setLibraries] = useState(new Map<string, Library>());
+	const [preload] = useState(createPreload);
+	useEffect(() => preload.schedule(), [preload]);
 	const [downloads] = useState(() => new PlainExports());
 	const smplMeshModel = useRef<{ name: string; data: Fields } | undefined>(
 		undefined,
@@ -672,6 +677,7 @@ function App() {
 		}
 	}
 	function reset() {
+		preload.clear();
 		setGhosts(initialGhosts);
 		studio.close();
 		curves.current.clear();
@@ -730,11 +736,11 @@ function App() {
 					if (alive) show(String(e));
 				});
 		// Let the welcome page paint before initializing its decorative 3D grid.
-		const timer = empty ? window.setTimeout(loadRenderer, 600) : undefined;
+		const cancel = empty ? whenIdle(loadRenderer) : undefined;
 		if (!empty) void loadRenderer();
 		return () => {
 			alive = false;
-			clearTimeout(timer);
+			cancel?.();
 		};
 	}, [empty, renderer]);
 	useLayoutEffect(() => {
@@ -850,7 +856,7 @@ function App() {
 	});
 	const open = () => file.current?.click(),
 		openFolder = () => folder.current?.click();
-	async function load(files: Files, demo?: "g1" | "bumi") {
+	async function load(files: Files, demo?: Demo) {
 		if (busy) return;
 		if (files.size === 1) {
 			const project = [...files.values()][0];
@@ -908,9 +914,15 @@ function App() {
 			let bot = robot;
 			if (demo) {
 				loading("Building robot");
-				const group = await loadDemo(demo, signal, staged);
+				const saved = groups.get(demo);
+				if (saved) {
+					publish(saved, true);
+					return;
+				}
+				const { group, commit } = await loadDemo(demo, signal);
 				groups.set(libraryKey(group), group);
 				publish(group, true);
+				commit();
 				return;
 			}
 			const imported: Robot[] = [];
@@ -1099,8 +1111,9 @@ function App() {
 							);
 						} else {
 							if (!robotModel) {
-								loading("Loading default G1");
-								robotModel = await g1(signal);
+								robotModel =
+									groups.get("g1")?.robot ??
+									(await preload.g1.takeModel(signal, loading));
 								staged.add(robotModel);
 								signal.throwIfAborted();
 								// An existing compatible robot can have a different traversal order.
@@ -1474,7 +1487,12 @@ function App() {
 		const { token, signal } = beginJob();
 		loading(lang === "zh" ? "打开项目" : "Opening project");
 		try {
-			const saved = await unpack(project, createDefaultHuman, signal);
+			const saved = await unpack(
+				project,
+				createDefaultHuman,
+				signal,
+				(key) => preload[key].takeModel(signal, loading),
+			);
 			const group = saved.groups.get(saved.current);
 			if (!group) throw Error("Missing group");
 			signal.throwIfAborted();
@@ -1540,23 +1558,21 @@ function App() {
 				.sort((a, b) => a.localeCompare(b))
 		: [];
 	const models = modelOptions(sessionGroups());
-	async function loadDemo(
-		key: string,
-		signal: AbortSignal,
-		staged: Set<Robot>,
-	) {
-		if (key !== "g1" && key !== "bumi") throw Error("Unknown robot");
-		const model = await (key === "g1" ? g1(signal) : bumi(signal));
-		staged.add(model);
+	async function loadDemo(key: string, signal: AbortSignal) {
+		if (key !== "g1" && key !== "bumi" && key !== "human")
+			throw Error("Unknown robot");
+		const { model, clips, commit } = await preload[key].borrow(signal, loading);
 		signal.throwIfAborted();
 		const group = bindRobot(model, undefined, folders);
-		const { demoClips } = await import("./demo");
-		for (const { clip, input } of await demoClips(model, signal, folders)) {
+		for (const { clip, input } of clips) {
 			validateClip(clip, model);
-			group.takes.push(take(clip, input));
+			const motion = take(clip, input);
+			group.takes.push(
+				folders.size ? reconfigure(motion, model, folders) : motion,
+			);
 		}
 		group.index = 1;
-		return group;
+		return { group, commit };
 	}
 	async function withModels(
 		keys: string[],
@@ -1564,21 +1580,22 @@ function App() {
 	) {
 		if (busy) return;
 		const groups = sessionGroups();
-		const staged = new Set<Robot>();
+		const commits: (() => void)[] = [];
 		const { token, signal } = beginJob();
 		try {
 			for (const key of keys)
 				if (!groups.has(key)) {
 					loading("Building robot");
-					groups.set(key, await loadDemo(key, signal, staged));
+					const { group, commit } = await loadDemo(key, signal);
+					groups.set(key, group);
+					commits.push(commit);
 				}
 			signal.throwIfAborted();
 			apply(groups);
-			staged.clear();
+			for (const commit of commits) commit();
 		} catch (error) {
 			if (!signal.aborted) message(String(error));
 		} finally {
-			for (const model of staged) dispose(model.root);
 			if (token === job.current) loading("");
 		}
 	}
@@ -2331,13 +2348,6 @@ function App() {
 							open={open}
 							folder={openFolder}
 							demo={(name) => load(new Map(), name)}
-							demoHuman={async () => {
-								const { buildBvhDemoText } = await import("./motion/bvh");
-								const name = "walk_demo.bvh";
-								void load(
-									new Map([[name, new File([buildBvhDemoText()], name)]]),
-								);
-							}}
 						/>
 					) : (
 						<>

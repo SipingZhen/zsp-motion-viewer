@@ -53,8 +53,32 @@ async function drop(name) {
 	await p.waitForSelector(".shade", { state: "hidden" });
 }
 try {
+	// Keep one download in flight across cancellation and a second click.
+	const requests = [];
+	p.on("request", (req) => {
+		if (req.url().includes("/g1/")) requests.push(req.url());
+	});
+	let release;
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	await p.route("**/g1/head_link.STL", async (route) => {
+		await gate;
+		await route.continue();
+	});
+	const blocked = p.waitForRequest("**/g1/head_link.STL");
 	await start();
+	await blocked;
 	await p.getByTestId("try-g1").click();
+	const progress = p.locator(".modal h3").filter({ hasText: /STL.*34 \/ 35/ });
+	await progress.waitFor();
+	await btn("Cancel").click();
+	await p.getByTestId("try-g1").click();
+	await progress.waitFor();
+	release();
+	await frame.waitFor();
+	assert.equal(requests.length, 36);
+	assert.equal(new Set(requests).size, 36);
 	const fps = label("Motion FPS");
 	await fps.fill("37.5");
 	await fps.press("Enter");

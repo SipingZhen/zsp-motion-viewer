@@ -55,6 +55,7 @@ const messages: Record<string, string> = {
 	"Inconsistent object count in frames": "不同帧的物体数不一致",
 	"Duplicate object track": "物体轨迹重复",
 	"Reading local files": "正在读取本地文件",
+	"Loading example motions": "正在加载示例动作",
 	"Building robot": "正在构建机器人模型",
 	"Opening ": "正在打开 ",
 	"Loading Human Model": "正在加载人体模型",

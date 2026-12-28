@@ -12,7 +12,7 @@ import {
 } from "../motion/library";
 
 import type { Folders } from "../motion/settings";
-import { type Robot, urdf, g1, bumi, mesh, dispose } from "../robot";
+import { type Robot, urdf, mesh, dispose } from "../robot";
 import { type Item, object } from "../scene";
 import { axisDirs, type Probe } from "../probe";
 import { validateBounds, type RobotLimitConfig } from "../limits";
@@ -304,6 +304,7 @@ export async function unpack(
 	file: File,
 	createHuman: (signal: AbortSignal) => Promise<Robot>,
 	signal: AbortSignal,
+	loadBuiltin: (key: "g1" | "bumi") => Promise<Robot>,
 ): Promise<Session> {
 	let total = 0;
 	const data = unzipSync(new Uint8Array(await file.arrayBuffer()), {
@@ -414,11 +415,9 @@ export async function unpack(
 						)
 					: g.kind === "human"
 						? await createHuman(signal)
-						: g.kind === "g1"
-							? await g1(signal)
-							: g.kind === "bumi"
-								? await bumi(signal)
-								: await urdf(files(g.files), g.path);
+						: g.kind === "g1" || g.kind === "bumi"
+							? await loadBuiltin(g.kind)
+							: await urdf(files(g.files), g.path);
 			owned.push(model.root);
 			if (g.kind === "urdf") {
 				const order = g.importOrder ?? groups.size + 1;

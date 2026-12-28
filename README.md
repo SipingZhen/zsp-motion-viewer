@@ -1,6 +1,6 @@
 # ZSP Motion Viewer
 
-浏览器本地机器人工作台。默认空场景，不预取 G1。文件在浏览器本地处理。刷新会清空动作与编辑记录。手动导入的 SMPL 人体模型会作为默认模型保存在当前站点的 IndexedDB 中。支持浏览、测量和修改运动学姿态，不提供动力学仿真或真机控制。
+浏览器本地机器人工作台。首屏保持空场景，绘制后在空闲时段分批预加载 G1、Bumi、人体 BVH 示例和常用工具模块。文件在浏览器本地处理。刷新会清空动作与编辑记录。手动导入的 SMPL 人体模型会作为默认模型保存在当前站点的 IndexedDB 中。支持浏览、测量和修改运动学姿态，不提供动力学仿真或真机控制。
 
 ![空视窗](docs/empty.png)
 
@@ -132,7 +132,9 @@ Export 下载新文件。JSON 和 NPZ 保留转换后的时间、根姿态、关
 
 为保持原有 CSV 列和 NPY 数组布局，程序在同一会话内按文件内容识别这两种格式的导出结果。改名后仍有效，刷新、新建会话或外部改写后，文件夹配置会再次生效。如需跨会话保留单位信息，建议选择 JSON 或 NPZ。
 
-普通动作文件及 NPZ 解包总量各限制 128 MB，最多 250000 帧。NPZ 和较大文件使用 Worker 解码，较大的 BVH 也在后台解析。导出动作达到 10 万个数值时使用 Worker 编码。模型构建、部分转换、统计和项目压缩仍在主线程执行。取消导入不能回滚已打开的资源。G1 首次加载约 19 MB。项目未配置公共部署。
+普通动作文件及 NPZ 解包总量各限制 128 MB，最多 250000 帧。NPZ 和较大文件使用 Worker 解码，较大的 BVH 也在后台解析。导出动作达到 10 万个数值时使用 Worker 编码。内置机器人由 Worker 解压或解析 STL，用户导入的模型构建、部分转换、统计和项目压缩仍在主线程执行。取消导入不能回滚已打开的资源。
+
+首次打开会优先下载 G1 网格（约 19.7 MB），再下载 Bumi 压缩包（约 9.8 MB）。点击试用会沿用后台进度，取消试用或多机器人对比后，已完成的模型仍可复用。下载内置机器人文件时，网络错误、连续 30 秒未收到数据或服务端 5xx 错误会触发一次自动重试，再次打开时只补齐缺失的网格。浏览器不支持 Worker 或 Worker 启动失败时，后台只下载内置机器人的文件，等实际打开时再解压和解析。未打开的示例不会出现在动作库或导出的项目中，清空会话会释放这些缓存。项目未配置公共部署。
 
 ## 验证与来源
 
@@ -148,7 +150,7 @@ VIEWER_LANG=en npm run test:browser
 LAFAN1=1 node smoke.mjs
 ```
 
-浏览器测试推荐使用 Node 22.22 或更新版本以直接加载中英文词典。五套测试默认在中文界面运行，英文测试通过页面语言按钮切换。默认使用 /usr/bin/google-chrome 和 http://localhost:5173，可用 CHROME 和 URL 环境变量指定。生产静态目录为 dist。首屏 JS 包超过 Vite 的 500 kB 提示阈值。
+浏览器测试推荐使用 Node 22.22 或更新版本以直接加载中英文词典。八套浏览器测试默认在中文界面运行，英文测试通过页面语言按钮切换。默认使用 /usr/bin/google-chrome 和 http://localhost:5173，可用 CHROME 和 URL 环境变量指定。生产静态目录为 dist。首屏 JS 包超过 Vite 的 500 kB 提示阈值。
 
 - G1 使用 [Unitree 29 DoF URDF](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description)，仅适配本地网格路径，保留 [URDF 许可](public/g1/LICENSE-URDF)。
 - 35 个 STL 来自 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)，腰部和躯干按网格名重命名，保留 [许可](public/g1/LICENSE)。
