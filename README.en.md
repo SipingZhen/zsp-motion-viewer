@@ -1,10 +1,10 @@
 # ZSP Motion Viewer
 
-[简体中文](README.md) · **English** · [License in English](LICENSE.en) · [Chinese original](LICENSE)
+[简体中文](README.md) · **English** · [License in English](LICENSE.en) · [Chinese original](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 [Open ZSP Motion Viewer](https://zsp-motion-viewer.com/) and choose **Switch to English** in the toolbar.
 
-> **For personal, non-commercial use only.** Individuals may use, modify, deploy, and share the software free of charge. Commercial use and direct or indirect financial gain are prohibited, including internal business use, paid services, and advertising revenue. When sharing, retain the copyright notice, include the [full license](LICENSE), and identify any changes. Third-party models, data, and dependencies have their own terms.
+> **Source available for personal, non-commercial use only.** Individuals may use, modify, deploy, and share the software free of charge. Commercial use and direct or indirect financial gain are prohibited, including internal business use, paid services, and advertising revenue. When sharing, retain the copyright notice, include the [full license](LICENSE), and identify any changes. Third-party models, data, and dependencies have their own terms.
 
 Inspect robot models, play motion clips, and edit kinematic poses in your browser. Imported files stay on your device. The viewer does not simulate dynamics or control physical robots.
 
@@ -161,13 +161,20 @@ The welcome screen starts empty. The browser downloads G1 meshes (about 19.7 MB)
 
 Built-in robot downloads retry once after a network error, 30 seconds without data, or a server 5xx response. Later attempts fetch only missing meshes. If a worker cannot start, the browser downloads the files and defers unpacking and parsing until you open the model. Clearing the session releases these caches.
 
+## Privacy and static deployment
+
+- The browser processes imported models and motion files locally. It requests application assets and built-in demos from the host. The browser stores your language preference and may keep an imported default SMPL model in IndexedDB. On shared devices, save your project before clearing site data.
+- The bundled human uses [CC0 assets derived from MakeHuman](public/human/LICENSE-CC0.txt). The repository excludes official SMPL models and raw LAFAN1 CSV files. Import restricted models through the browser. Vite serves and copies files in `public/` even if Git ignores them.
+- Run `npm run check:release` before publishing. It checks types and public assets, builds the site, and verifies license files. Deploy the entire `dist/` directory to a static host only after the checks pass. The ordinary `npm run build` command runs only type checking and the build.
+- Prefer built-in demos for bug reports. A `.zspmotion` project may contain custom models, motion clips, and editing history.
+
 ## Verification and sources
 
 ```sh
 npm run lint
 npm run typecheck
 npm test
-npm run build
+npm run check:release
 
 # Keep the development server running and use another terminal.
 npm run test:browser
@@ -181,4 +188,6 @@ Use Node.js 22.22 or later for the browser tests. The eight suites run in Chines
 
 - The G1 model uses the [Unitree 29-DoF URDF](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description) with local mesh paths. See the [URDF license](public/g1/LICENSE-URDF).
 - The 35 STL files come from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1). Waist and torso files were renamed to match the mesh names. See the [mesh license](public/g1/LICENSE).
-- Browser validation also uses `g1/dance1_subject1.csv` from the [LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset). It contains 36 columns at 30 FPS, with XYZ, XYZW, and 29 joint angles in radians. The reference CSV files are excluded from the web build.
+- Optional browser validation uses `g1/dance1_subject1.csv` from the [LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset). It contains 36 columns at 30 FPS, with XYZ, XYZW, and 29 joint angles in radians. Obtain permission and follow the [reference library instructions](references/README.md) to use these files. The default tests use synthetic data.
+
+Open Help for both license texts and third-party notices. The build collects licenses for runtime dependencies and bundled models in `dist/THIRD_PARTY_NOTICES.txt`. The Bumi model comes from [Noetix Robotics](https://github.com/Noetix-Robotics/noetix_bumi_lab/tree/2454535c967cd1d6f04dfe0f0289f3c6c608e596/source/NoetixBumi/NoetixBumi/assets/robots/bumi) under the [BSD 3-Clause license](public/bumi/LICENSE).

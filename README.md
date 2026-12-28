@@ -2,9 +2,9 @@
 
 **简体中文** · [English](README.en.md) · [许可协议](LICENSE) · [License in English](LICENSE.en)
 
-[在线使用 ZSP Motion Viewer](https://zsp-motion-viewer.com/)
+[在线使用 ZSP Motion Viewer](https://zsp-motion-viewer.com/) · [参与贡献](CONTRIBUTING.md) · [安全反馈](SECURITY.md)
 
-> **仅限个人非商业使用**。个人可免费使用、修改、部署和分享本项目。禁止商用或借此直接、间接获利，包括企业内部业务、付费服务和广告变现。分享时请保留版权声明和[完整许可协议](LICENSE)，修改版须标明改动。第三方模型、数据及依赖遵循各自的许可条款。
+> **源码公开，仅限个人非商业使用**。个人可免费使用、修改、部署和分享本项目。禁止商用或借此直接、间接获利，包括企业内部业务、付费服务和广告变现。分享时请保留版权声明和[完整许可协议](LICENSE)，修改版须标明改动。第三方模型、数据及依赖遵循各自的许可条款。
 
 浏览器本地机器人工作台。首页保持空场景，打开时优先加载 G1 和示例动作，随后在空闲时依次加载 Bumi、BVH 骨架和 SMPL 蒙皮及其示例动作。进入工作区后，根据机器人或动作界面优先准备相应工具。文件在浏览器本地处理。刷新会清空动作与编辑记录。手动导入的 SMPL 人体模型会作为默认模型保存在当前站点的 IndexedDB 中。支持浏览、测量和修改运动学姿态，不提供动力学仿真或真机控制。
 
@@ -142,13 +142,20 @@ Export 下载新文件。JSON 和 NPZ 保留转换后的时间、根姿态、关
 
 首次打开会优先下载 G1 网格（约 19.7 MB），再下载 Bumi 压缩包（约 9.8 MB）。点击试用会沿用后台进度，取消试用或多机器人对比后，已完成的模型仍可复用。下载内置机器人文件时，网络错误、连续 30 秒未收到数据或服务端 5xx 错误会触发一次自动重试，再次打开时只补齐缺失的网格。浏览器不支持 Worker 或 Worker 启动失败时，后台只下载内置机器人的文件，等实际打开时再解压和解析。未打开的示例不会出现在动作库或导出的项目中，清空会话会释放这些缓存。
 
+## 隐私与静态部署
+
+- 用户导入的模型和动作在浏览器本地处理。网页会请求应用资源和内置模型。界面语言保存在本地，手动导入的默认 SMPL 模型可能保存在 IndexedDB 中。共用设备上请先导出项目，再清除此站点的数据。
+- 内置人体使用 [MakeHuman 衍生的 CC0 资源](public/human/LICENSE-CC0.txt)。仓库不附带官方 SMPL 模型或 LAFAN1 原始 CSV。受限模型请通过浏览器导入，不要放进 `public/`。Git 忽略规则无法阻止 Vite 提供或复制静态文件。
+- 发布前执行 `npm run check:release`。该命令检查类型和静态资源，构建后核对许可文件。仅在检查通过后部署完整的 `dist/`，无需应用服务器。普通 `npm run build` 只做类型检查和构建。
+- 分享问题时，优先使用内置示例。导出的 `.zspmotion` 可能包含自定义模型、动作和编辑记录。
+
 ## 验证与来源
 
 ```sh
 npm run lint
 npm run typecheck
 npm test
-npm run build
+npm run check:release
 # 保持开发服务器运行，在另一终端执行
 npm run test:browser
 VIEWER_LANG=en npm run test:browser
@@ -160,4 +167,6 @@ LAFAN1=1 node smoke.mjs
 
 - G1 使用 [Unitree 29 DoF URDF](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description)，仅适配本地网格路径，保留 [URDF 许可](public/g1/LICENSE-URDF)。
 - 35 个 STL 来自 [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)，腰部和躯干按网格名重命名，保留 [许可](public/g1/LICENSE)。
-- 浏览器外部验证使用 [LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 的 g1/dance1_subject1.csv，30 FPS，36 列，XYZ + XYZW + 29 个弧度关节列。本地参考库中的 CSV 不打入网页构建。
+- 浏览器外部验证使用 [LAFAN1 Retargeting Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 的 g1/dance1_subject1.csv，30 FPS，36 列，XYZ + XYZW + 29 个弧度关节列。这组数据需自行取得使用授权并按[参考库说明](references/README.md)放置，默认测试使用合成数据。
+
+网页帮助提供中英文许可及第三方声明。构建时自动汇总运行时依赖和内置模型的许可，输出到 `dist/THIRD_PARTY_NOTICES.txt`。Bumi 模型来自 [Noetix 官方仓库](https://github.com/Noetix-Robotics/noetix_bumi_lab/tree/2454535c967cd1d6f04dfe0f0289f3c6c608e596/source/NoetixBumi/NoetixBumi/assets/robots/bumi)，保留 [BSD 3-Clause 许可](public/bumi/LICENSE)。

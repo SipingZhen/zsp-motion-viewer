@@ -46,6 +46,23 @@ try {
 		),
 	);
 	assert.equal(await p.locator(".shade, footer, .parked").count(), 0);
+	await title("Help").click();
+	const links = p.locator(".modal a[href$='.txt']");
+	assert.equal(await links.count(), 3);
+	for (const [index, expected] of [
+		"个人非商业使用许可协议",
+		"Personal Non-Commercial License",
+		"Third-party notices",
+	].entries()) {
+		const link = links.nth(index);
+		assert.equal(await link.getAttribute("target"), "_blank");
+		const url = await link.evaluate((el) => el.href);
+		assert.equal(new URL(url).origin, new URL(p.url()).origin);
+		const response = await p.request.get(url);
+		assert.equal(response.status(), 200);
+		assert.ok((await response.text()).includes(expected));
+	}
+	await p.locator(".modal .close").click();
 	await p.getByTestId("try-g1").waitFor();
 	await p.screenshot({ path: "/tmp/empty.png" });
 	assert.equal(g1Requests.length, 36);

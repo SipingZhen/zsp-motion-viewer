@@ -1,6 +1,15 @@
 {
 	"name": "zsp-motion-viewer",
 	"private": true,
+	"license": "SEE LICENSE IN LICENSE",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/SipingZhen/zsp-motion-viewer.git"
+	},
+	"homepage": "https://zsp-motion-viewer.com/",
+	"bugs": {
+		"url": "https://github.com/SipingZhen/zsp-motion-viewer/issues"
+	},
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
@@ -8,7 +17,8 @@
 		"typecheck": "tsc",
 		"test": "vitest run",
 		"test:browser": "node preload-smoke.mjs && node smoke.mjs && node robot-smoke.mjs && node analysis-smoke.mjs && node regression-smoke.mjs && node studio-smoke.mjs && node batch-smoke.mjs && node review-smoke.mjs",
-		"lint": "biome lint src"
+		"lint": "biome lint src",
+		"check:release": "npm run typecheck && node check-release.mjs"
 	},
 	"dependencies": {
 		"fflate": "^0.8.4",
@@ -26,6 +36,6 @@
 		"playwright-core": "1.55.0",
 		"typescript": "~5.9.2",
 		"vite": "^7.1.0",
-		"vitest": "^3.2.4"
+		"vitest": "^4.1.12"
 	}
 }

@@ -333,6 +333,9 @@ const zhDict = {
 		"其他源字段、网格、力矩与速度字段不会被导出。",
 
 	// Help text
+	"For personal use only. Commercial use and direct or indirect financial gain are prohibited.":
+		"仅限个人使用，禁止商用及直接或间接获利。",
+	"Third-party notices": "第三方许可声明",
 	"Found a problem? ": "遇到问题？欢迎",
 	"Open an issue": "提交 Issue",
 	". If you find this tool useful, please give it a star on GitHub!":
@@ -347,8 +350,8 @@ const zhDict = {
 		"Space 播放/暂停，左右方向键逐帧步进。修改动作前可设置前后过渡帧，编辑仅平滑影响设定范围；Ctrl / Cmd + Z 撤销编辑。",
 	"help:5":
 		"测量支持「两点测距」与「空间射线测距」（放置虚线坐标系、拖动圆环旋转、选择轴向求交并记录到曲线）。坐标单位为 m（Z-up）。",
-	"Files stay in this tab. Refreshing clears the session.":
-		"所有文件仅在当前浏览器标签页本地处理，刷新页面会清空会话。",
+	"Files are processed locally. Refreshing clears unsaved edits. Imported SMPL models may remain in browser storage until you clear site data.":
+		"文件在本地处理。刷新会丢失未保存的修改。导入的 SMPL 模型可能保存在浏览器中，清除此站点的数据可移除。",
 } as const;
 
 const enOverrides: Partial<Record<keyof typeof zhDict, string>> = {

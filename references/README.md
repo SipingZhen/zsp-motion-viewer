@@ -1,6 +1,8 @@
 # 本地机器人与动作参考
 
-打开 http://localhost:5173 。先拖入下表中的一个机器人文件夹，再拖入相应动作文件。也可拖入该机器人的整个动作目录，加载后停在首帧，空格播放。不要将整个 references 目录同时导入，三种机器人的关节定义不同。
+打开 http://localhost:5173 。先拖入下表中的一个机器人文件夹，再拖入相应动作文件。也可拖入该机器人的整个动作目录，加载后停在首帧，空格播放。不要将整个 references 目录同时导入，不同机器人的关节定义不同。
+
+> 表中的 LAFAN1 文件是可选的本地数据，仓库不包含这些文件。常规测试无需下载。
 
 | 机器人文件夹 | Motion 文件 | 帧数 / FPS | 内容 |
 | --- | --- | --- | --- |
@@ -28,11 +30,11 @@
 ## 来源和复现
 
 - G1 来自项目 public/g1，包含 Unitree 官方 URDF 和 Menagerie STL，附两份源许可。Go2 来自 [Unitree ROS](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2_description)，在本地将七个 DAE 转为 GLB，更新 URDF 路径，使用网格内材质。保留 [许可](robots/Go2/LICENSE)。
-- [LAFAN1 重定向数据集](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 的四个原始 CSV 仅供本地参考，不纳入应用构建。使用前阅读同目录 README 和 LICENSE，注意其中有关原始动捕数据的非商业和禁止演绎条款。
+- [LAFAN1 重定向数据集](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 仅供可选的本地验证。先阅读上游 README 和许可，在授权范围内把所需 CSV 放到 `references/motions/G1/LAFAN1/`。`LAFAN1=1 node smoke.mjs` 使用 `walk1_subject1.csv` 和 `dance1_subject1.csv`。不要将数据提交到 Git 或放进 `public/`。
 - SCARA 模型及其余动作是本项目制作的样例。walk.py 按实际 G1 URDF 建立腿部运动学，固定支撑脚，逐帧求解摆动脚和骨盆的相对姿态。generate.py 生成另外五个合成动作。g1_examples.py 基于 Walk 首帧生成 Arms、Core、Greeting 目录下的五个测试动作。在有 NumPy、SciPy 的 Python 3 环境中运行这些脚本会重写对应的合成文件，直接使用时无需 Python。
 
 ## 内置 Bumi 示例
 
-首页「试用 Bumi」会按需读取 `public/bumi/Bumi.urdf` 和 `public/bumi/meshes.zip`。模型来自 Noetix 的 `legged_bumi_description` 包（BUMI_V3.0_260119，作者 Brain Huang，包清单标注 BSD）。URDF 调整了显示名称和网格相对路径，压缩包保留 22 个原始 STL。手动导入时请先将网格解压到 URDF 所在的文件夹。
+首页「试用 Bumi」会按需读取 `public/bumi/Bumi.urdf` 和 `public/bumi/meshes.zip`。模型来自 [Noetix 官方 Bumi 资源](https://github.com/Noetix-Robotics/noetix_bumi_lab/tree/2454535c967cd1d6f04dfe0f0289f3c6c608e596/source/NoetixBumi/NoetixBumi/assets/robots/bumi)（BUMI_V3.0_260119），保留 [BSD 3-Clause 许可证](../public/bumi/LICENSE)。URDF 调整了显示名称和网格相对路径，压缩包保留 22 个原始 STL。手动导入时请先将网格解压到 URDF 所在的文件夹。
 
 `motions/Bumi/walk_forward.npz` 为合成演示，360 帧、60 FPS、21 个活动关节。运行 `python references/walk.py --bumi` 可重新生成。步态与 G1 的演示同步，腿部逆运动学使用 Bumi 的关节轴、限位和足底高度。
