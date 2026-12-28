@@ -1591,7 +1591,7 @@ function App() {
 		studio.compareWith(second.takes[reference].id);
 	}
 	function compareModels(
-		pair = defaultPair(models),
+		pair = defaultPair(models, activeKey),
 		selected?: [number?, number?],
 	) {
 		void withModels(pair, (groups) => displayPair(groups, pair, selected));

@@ -159,10 +159,14 @@ try {
 	assert.match(bumiReport, /"Bumi\/Walk","(通过|Pass)",60,360/);
 	await tab(1);
 	await p.getByTestId("compare-demo").click();
-	await labels.filter({ hasText: "Examples/Walk" }).waitFor();
+	const sides = labels.locator("button");
+	await sides.first().filter({ hasText: "Bumi/Walk" }).waitFor();
+	await sides.last().filter({ hasText: "Examples/Walk" }).waitFor();
+	assert.equal(await left.inputValue(), "bumi");
+	assert.equal(await right.inputValue(), "g1");
+	await right.selectOption("bumi");
 	assert.equal(await left.inputValue(), "g1");
 	assert.equal(await right.inputValue(), "bumi");
-	const sides = labels.locator("button");
 	const display = title("Display layers");
 	const layer = (key) =>
 		p.locator(".layers").getByLabel(text(key), { exact: true });
@@ -272,11 +276,13 @@ try {
 	assert.ok(await labels.isVisible());
 	await p.locator(".studio-trigger").click();
 	await right.waitFor();
-	assert.equal(await right.inputValue(), "bumi");
+	assert.equal(await left.inputValue(), "bumi");
+	assert.equal(await right.inputValue(), "g1");
 	assert.equal(await frame.inputValue(), "359");
 	await p.setViewportSize({ width: 1366, height: 800 });
 	const leftMotion = sheet.getByLabel(/左侧动作|Left motion/);
 	const rightMotion = sheet.getByLabel(/右侧动作|Right motion/);
+	await left.selectOption("g1");
 	await leftMotion.selectOption({ label: "Examples/Wave" });
 	await right.selectOption("g1");
 	assert.equal(await left.inputValue(), "bumi");

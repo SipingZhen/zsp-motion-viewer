@@ -71,6 +71,12 @@ it("keeps distinct meshes with the same path and URDF in separate libraries", as
 	expect(same.importOrder).toBe(1);
 });
 
+it("keeps the active demo on the left when starting comparison", () => {
+	const options = modelOptions(new Map());
+	expect(defaultPair(options, "bumi")).toEqual(["bumi", "g1"]);
+	expect(defaultPair(options, "g1")).toEqual(["g1", "bumi"]);
+});
+
 it("uses uploaded model order, including empty libraries and matching joint sets", async () => {
 	const groups = new Map<string, Library>();
 	const insert = async (robot: Robot) => {

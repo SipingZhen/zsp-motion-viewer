@@ -25,7 +25,11 @@ export function modelOptions(groups: Map<string, Library>): ModelOption[] {
 	return options;
 }
 
-export function defaultPair(options: ModelOption[]): [string, string] {
+export function defaultPair(
+	options: ModelOption[],
+	activeKey?: string,
+): [string, string] {
+	if (activeKey === "bumi") return ["bumi", "g1"];
 	const users = options.filter((o) => o.user);
 	return users.length ? [users[0].key, users[1]?.key ?? "g1"] : ["g1", "bumi"];
 }
