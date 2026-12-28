@@ -60,12 +60,19 @@ export function resample(c: Clip, robot: Rig, fps: number): Clip {
 		throw Error("Invalid FPS or more than 250,000 frames");
 	const times = Array.from({ length: count }, (_, i) => i / fps);
 	// Stretch by at most half a sample interval to retain both endpoint poses.
-	const source = times.map((_, i) =>
-		i === count - 1
-			? c.times[c.times.length - 1]
-			: c.times[0] +
-				((c.times[c.times.length - 1] - c.times[0]) * i) / (count - 1),
-	);
+	const first = c.times[0],
+		last = c.times[c.times.length - 1];
+	const source = times.map((_, i) => {
+		if (i === count - 1) return last;
+		const time = first + ((last - first) * i) / (count - 1);
+		// A rounded-down boundary must not hold the previous contact for one more frame.
+		const k = locate(c.times, time);
+		const tolerance =
+			8 * Number.EPSILON * Math.max(1, Math.abs(first), Math.abs(time));
+		for (const key of [c.times[k], c.times[k + 1]])
+			if (Math.abs(key - time) <= tolerance) return key;
+		return time;
+	});
 	const rows = source.map((time) => sample(c, time, robot));
 	const indices = source.map((time) => locate(c.times, time));
 	function numeric(values?: number[][]) {

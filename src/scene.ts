@@ -56,6 +56,8 @@ export type Stage = {
 	poseLocked?: boolean;
 	ik?: boolean;
 	reference?: number[];
+	referenceRobot?: Robot;
+	split?: boolean;
 	ghosts?: import("./Ghosts").GhostSettings;
 	frame?: number;
 	curves?: { preset?: CurvePreset; change: (preset: CurvePreset) => void };

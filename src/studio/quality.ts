@@ -335,6 +335,7 @@ function slipDetector(
 	};
 }
 
+export const displayLimit = 10000;
 export async function scan(
 	clip: Clip,
 	robot: Robot,
@@ -343,6 +344,7 @@ export async function scan(
 	signal: AbortSignal,
 	progress?: (fraction: number) => void,
 	objects: Item[] = [],
+	eventLimit = displayLimit,
 ): Promise<Report> {
 	signal.throwIfAborted();
 	const self: Report["self"] = { frames: 0, pairs: 0, mode: "none" };
@@ -367,7 +369,7 @@ export async function scan(
 	let total = 0;
 	function record(event: Finding) {
 		total++;
-		if (events.length < 10000) events.push(event);
+		if (events.length < eventLimit) events.push(event);
 	}
 	const footInfo = feet.map((link) => {
 		const parts = groups.get(link) ?? [link];

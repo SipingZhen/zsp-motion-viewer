@@ -73,9 +73,9 @@ try {
 	await batch.getByLabel(/目标帧率|Target FPS/).selectOption("30");
 	await batch.getByLabel(/^格式|^Format/).selectOption("json");
 	await batch.getByRole("button", { name: /清空选择|Deselect all/ }).click();
-	assert.equal(await batch.locator("input:checked").count(), 0);
+	assert.equal(await batch.locator(".tree-file input:checked").count(), 0);
 	await batch.getByRole("button", { name: /^全选$|^Select all$/ }).click();
-	assert.equal(await batch.locator("input:checked").count(), 3);
+	assert.equal(await batch.locator(".tree-file input:checked").count(), 3);
 	await batch
 		.getByRole("button", { name: /检查所选动作|Scan selected/ })
 		.click();
@@ -84,6 +84,15 @@ try {
 		.filter({ hasText: /\d+ (异常|events)/ })
 		.nth(2)
 		.waitFor();
+	const csv = page.waitForEvent("download");
+	await batch
+		.getByRole("button", { name: /检查并导出质检|export quality/ })
+		.click();
+	const report = await readFile(await (await csv).path(), "utf8");
+	assert.match(
+		report,
+		/"motions\/walk\/a.json","(异常|Finding)",10,2,"(异常跳变|Jump)","left_knee_joint",1,1,/,
+	);
 	const result = page.waitForEvent("download");
 	await batch.getByRole("button", { name: /ZIP/ }).click();
 	const zip = unzipSync(await readFile(await (await result).path()));

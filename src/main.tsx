@@ -106,6 +106,8 @@ import {
 import { LangProvider, useLang } from "./i18n";
 import "./style.css";
 import { thresholds } from "./studio/quality";
+import { MotionTree } from "./MotionTree";
+import { useBatch } from "./motion/useBatch";
 import { useStudio } from "./studio/Studio";
 import { pack, unpack, duplicate } from "./studio/project";
 import { download } from "./studio/video";
@@ -1447,16 +1449,19 @@ function App() {
 			if (token === job.current) loading("");
 		}
 	}
-	function derive(fn: (a: Clip) => Clip) {
+	const batchSettings = useBatch(takes[0].id);
+	function derive(fn: (a: Clip) => Clip, preview = false) {
 		if (!robot || compare || skeleton) return;
 		try {
 			const result = fn(active.clip);
 			validateClip(result, robot);
 			const copy = take(result);
+			copy.sourceId = active.id;
 			for (const obj of copy.objects) dispose(obj.body);
 			copy.objects = active.objects.map((obj, i) =>
 				duplicate(obj, result.tracks[i].index),
 			);
+			if (preview) batchSettings.select([copy.id], false);
 			setTakes([...takes, copy]);
 			activate(takes.length);
 			setTab("Motion");
@@ -1465,6 +1470,8 @@ function App() {
 		}
 	}
 	const studio = useStudio({
+		libraries,
+		batchSettings,
 		extras,
 		compact,
 		stage,
@@ -1766,7 +1773,7 @@ function App() {
 							))}
 						{tab === "Motion" && (
 							<>
-								<section className="between">
+								<section className="between clip-header">
 									<h3>{t("Clips")}</h3>
 									{takes.length > 1 && (
 										<button className="secondary" onClick={studio.openBatch}>
@@ -1777,19 +1784,11 @@ function App() {
 										<Plus />
 									</button>
 								</section>
-								<div className="list clip-list">
-									{[...libraries.values()].map((entry) => (
-										<button
-											className="parked"
-											key={libraryKey(entry)}
-											title={entry.robot.name}
-											onClick={() => openGroup(sessionGroups(), entry, true)}
-										>
-											{lang === "zh" ? "切换到" : "Switch to"}{" "}
-											{entry.robot.name} · {entry.takes.length - 1}
-										</button>
-									))}
-									{takes.map((v, i) => (
+								<MotionTree
+									key={takes[0].id}
+									takes={takes}
+									settings={batchSettings}
+									renderFile={(v, i, name) => (
 										<div
 											key={v.id}
 											className={`asset ${i === current ? "active" : ""}`}
@@ -1797,9 +1796,7 @@ function App() {
 											<button title={v.clip.name} onClick={() => activate(i)}>
 												<Activity />
 												<span>
-													{v.clip.name === "Rest pose" && lang === "zh"
-														? "初始姿态 (Rest pose)"
-														: v.clip.name}
+													{name}
 													{v.past.length ? " *" : ""}
 												</span>
 											</button>
@@ -1817,8 +1814,34 @@ function App() {
 												</button>
 											)}
 										</div>
+									)}
+								>
+									{[...libraries.values()].map((entry) => (
+										<button
+											className="parked"
+											key={libraryKey(entry)}
+											title={entry.robot.name}
+											onClick={() => openGroup(sessionGroups(), entry, true)}
+										>
+											{lang === "zh" ? "切换到" : "Switch to"}{" "}
+											{entry.robot.name} · {entry.takes.length - 1}
+										</button>
 									))}
-								</div>
+									<div className={`asset ${current === 0 ? "active" : ""}`}>
+										<button
+											title={takes[0].clip.name}
+											onClick={() => activate(0)}
+										>
+											<Activity />
+											<span>
+												{takes[0].clip.name === "Rest pose" && lang === "zh"
+													? "初始姿态 (Rest pose)"
+													: takes[0].clip.name}
+												{takes[0].past.length ? " *" : ""}
+											</span>
+										</button>
+									</div>
+								</MotionTree>
 								{current > 0 && robot && (
 									<Ghosts robot={robot} value={ghosts} change={setGhosts} />
 								)}
@@ -1978,6 +2001,7 @@ function App() {
 				)}
 				<article className={empty ? "empty" : ""}>
 					<div className="canvas" ref={host} />
+					{studio.splitLabels}
 					{empty ? (
 						<Welcome
 							open={open}

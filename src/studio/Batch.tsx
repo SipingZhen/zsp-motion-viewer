@@ -1,3 +1,4 @@
+import { MotionTree } from "../MotionTree";
 import { diagnostic } from "../diagnostics";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { zip, strToU8 } from "fflate";
@@ -12,15 +13,17 @@ import { runWorker } from "../motion/importer";
 import { download } from "./video";
 
 type Props = {
+	settings: import("../motion/useBatch").BatchSettings;
 	expanded: boolean;
 	robot: Robot;
 	takes: Take[];
 	current: number;
 	disabled: boolean;
 	preview?: (fn: (a: Clip) => Clip) => void;
-	scan: (ids: number[]) => void;
+	scan: (ids: number[], csv?: boolean) => void;
 };
 export default function Batch({
+	settings,
 	expanded,
 	robot,
 	takes,
@@ -32,18 +35,14 @@ export default function Batch({
 	const { lang } = useLang(),
 		zh = lang === "zh",
 		tr = (cn: string, en: string) => (zh ? cn : en);
-	const [fps, rate] = useState(0),
-		[ext, format] = useState("npz"),
-		[axis, setAxis] = useState("Z"),
-		[alphabetic, sort] = useState(false);
-	const [excluded, exclude] = useState<number[]>([]),
-		[results, setResults] = useState(new Map<number, string>()),
+	const { fps, ext, axis, alphabetic, excluded, update } = settings;
+	const [results, setResults] = useState(new Map<number, string>()),
 		[busy, setBusy] = useState(false),
 		[error, fail] = useState("");
 	const controller = useRef<AbortController | null>(null);
 	useEffect(() => () => controller.current?.abort(), []);
 	const list = takes.slice(1),
-		selected = list.filter((t) => !excluded.includes(t.id));
+		selected = list.filter((t) => !excluded.has(t.id));
 	const reports = useMemo(
 		() => new Map(takes.map((t) => [t.id, t.input && summary(t.input, zh)])),
 		[takes, zh],
@@ -124,7 +123,10 @@ export default function Batch({
 			>
 				<label>
 					{tr("目标帧率", "Target FPS")}
-					<select value={fps} onChange={(e) => rate(+e.target.value)}>
+					<select
+						value={fps}
+						onChange={(e) => update({ fps: +e.target.value })}
+					>
 						<option value={0}>{tr("保持原始帧率", "Keep original FPS")}</option>
 						{[30, 50, 60, 100, 120].map((n) => (
 							<option key={n} value={n}>
@@ -141,7 +143,7 @@ export default function Batch({
 				</button>
 				<label>
 					{tr("格式", "Format")}
-					<select value={ext} onChange={(e) => format(e.target.value)}>
+					<select value={ext} onChange={(e) => update({ ext: e.target.value })}>
 						{["npz", "csv", "json"].map((x) => (
 							<option key={x} value={x}>
 								{x.toUpperCase()}
@@ -154,7 +156,7 @@ export default function Batch({
 					<select
 						value={up}
 						disabled={ext === "csv"}
-						onChange={(e) => setAxis(e.target.value)}
+						onChange={(e) => update({ axis: e.target.value })}
 					>
 						{["Z", "Y"].map((x) => (
 							<option key={x} value={x}>
@@ -174,7 +176,7 @@ export default function Batch({
 				<select
 					aria-label={tr("关节顺序", "Joint order")}
 					value={+alphabetic}
-					onChange={(e) => sort(!!+e.target.value)}
+					onChange={(e) => update({ alphabetic: !!+e.target.value })}
 				>
 					<option value={0}>{tr("当前模型顺序", "Current rig order")}</option>
 					<option value={1}>
@@ -187,59 +189,54 @@ export default function Batch({
 					</summary>
 					{order.join(", ")}
 				</details>
-				<div className="row">
-					<button onClick={() => exclude([])}>
-						{tr("全选", "Select all")}
-					</button>
-					<button onClick={() => exclude(list.map((t) => t.id))}>
-						{tr("清空选择", "Deselect all")}
-					</button>
-					{selected.length}/{list.length}
-				</div>
-				{list.map(({ id, clip: c, input }) => {
-					const report = reports.get(id);
-					return (
-						<div key={id}>
-							<label>
-								<input
-									type="checkbox"
-									checked={!excluded.includes(id)}
-									onChange={(e) =>
-										exclude(
-											e.target.checked
-												? excluded.filter((k) => k !== id)
-												: [...excluded, id],
-										)
-									}
-								/>
-								{input?.name ?? c.name}
-							</label>
-							<small>
-								{+c.fps.toFixed(3)} FPS · {c.rows.length} {tr("帧", "frames")} →{" "}
-								{fps || +c.fps.toFixed(3)} FPS ·{" "}
-								{fps ? frameCount(c, fps) : c.rows.length} {tr("帧", "frames")}
-							</small>
-							{report && (
-								<details>
-									<summary>
-										{report.notes.length
-											? tr("⚠ 请确认映射", "⚠ Verify mapping")
-											: tr("输入字段", "Input fields")}
-									</summary>
-									{[...report.notes, ...report.info].map((s) => (
-										<small key={s}>{s}</small>
-									))}
-								</details>
-							)}
-							<output>{diagnostic(results.get(id) ?? "", lang)}</output>
-						</div>
-					);
-				})}
+				<MotionTree
+					takes={takes}
+					settings={settings}
+					renderFile={({ id, clip: c }, _index, name) => {
+						const report = reports.get(id);
+						return (
+							<div>
+								<strong>{name}</strong>
+								<small>
+									{+c.fps.toFixed(3)} FPS · {c.rows.length} {tr("帧", "frames")}{" "}
+									→ {fps || +c.fps.toFixed(3)} FPS ·{" "}
+									{fps ? frameCount(c, fps) : c.rows.length}{" "}
+									{tr("帧", "frames")}
+								</small>
+								{report && (
+									<details>
+										<summary>
+											{report.notes.length
+												? tr("⚠ 请确认映射", "⚠ Verify mapping")
+												: tr("输入字段", "Input fields")}
+										</summary>
+										{[...report.notes, ...report.info].map((s) => (
+											<small key={s}>{s}</small>
+										))}
+									</details>
+								)}
+								<output>{diagnostic(results.get(id) ?? "", lang)}</output>
+							</div>
+						);
+					}}
+				/>
+
 				<button
 					disabled={!selected.length}
 					onClick={() => scan(selected.map((t) => t.id))}
 				>
 					{tr("检查所选动作", "Scan selected")}
+				</button>
+				<button
+					disabled={!selected.length}
+					onClick={() =>
+						scan(
+							selected.map((t) => t.id),
+							true,
+						)
+					}
+				>
+					{tr("检查并导出质检 CSV", "Scan & export quality CSV")}
 				</button>
 				<button disabled={!selected.length} onClick={save}>
 					{tr("确认并下载 ZIP", "Confirm & download ZIP")}

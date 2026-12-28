@@ -7,7 +7,7 @@
 		"build": "tsc && vite build",
 		"typecheck": "tsc",
 		"test": "vitest run",
-		"test:browser": "node smoke.mjs && node robot-smoke.mjs && node analysis-smoke.mjs && node regression-smoke.mjs && node studio-smoke.mjs && node batch-smoke.mjs",
+		"test:browser": "node smoke.mjs && node robot-smoke.mjs && node analysis-smoke.mjs && node regression-smoke.mjs && node studio-smoke.mjs && node batch-smoke.mjs && node review-smoke.mjs",
 		"lint": "biome lint src"
 	},
 	"dependencies": {

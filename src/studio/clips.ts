@@ -29,6 +29,7 @@ export function errors(
 	channel: string,
 	offset: number,
 	align: boolean,
+	referenceRobot = robot,
 ) {
 	const joint = robot.joints.find((j) => j.joint === channel);
 	const scale = joint && joint.type !== "prismatic" ? 180 / Math.PI : 1;
@@ -37,7 +38,7 @@ export function errors(
 		max = 0,
 		peak = 0;
 	const values = a.rows.map((row, i) => {
-		const ref = referenceRow(a, b, robot, i, offset, align);
+		const ref = referenceRow(a, b, referenceRobot, i, offset, align);
 		if (!ref) return NaN;
 		const v = joint
 			? delta(

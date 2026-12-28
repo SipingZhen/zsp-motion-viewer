@@ -294,20 +294,63 @@ export function viewer(
 	const echoes = new Map<number, ReturnType<typeof ghost>>();
 	let overlay: ReturnType<typeof ghost> | undefined;
 	let video: ReturnType<typeof startVideo> | undefined;
+	const splitCamera = new T.PerspectiveCamera();
+	const viewportSize = new T.Vector2();
+	function drawSplit() {
+		const { x: w, y: h } = renderer.getSize(viewportSize);
+		const half = Math.floor(w / 2);
+		splitCamera.copy(camera);
+		splitCamera.aspect = half / h;
+		splitCamera.zoom *= Math.min(0.88, splitCamera.aspect / 0.78);
+		splitCamera.updateProjectionMatrix();
+		// Both passes share lights, floor and orbit. Only the left pass owns interactive helpers.
+		const currentOnly = [
+			group,
+			balance,
+			line,
+			...dots,
+			path,
+			probeRoot,
+			probeRayLine,
+			probeHitDot,
+			contactMarkers,
+			...Array.from(echoes.values(), (e) => e.root),
+		].filter((o) => o.visible);
+		renderer.setScissorTest(true);
+		try {
+			if (overlay) overlay.root.visible = false;
+			renderer.setScissor(0, 0, half, h);
+			renderer.setViewport(0, 0, half, h);
+			renderer.render(scene, splitCamera);
+			for (const obj of currentOnly) obj.visible = false;
+			if (overlay) overlay.root.visible = true;
+			renderer.setScissor(half, 0, w - half, h);
+			renderer.setViewport(half, 0, w - half, h);
+			renderer.render(scene, splitCamera);
+		} finally {
+			if (overlay) overlay.root.visible = true;
+			for (const obj of currentOnly) obj.visible = true;
+			renderer.setScissorTest(false);
+			renderer.setViewport(0, 0, w, h);
+		}
+	}
 	const draw = () => {
-		renderer.render(scene, camera);
+		if (state?.split) drawSplit();
+		else renderer.render(scene, camera);
+		const projection = state?.split ? splitCamera : camera;
+		const xScale = state?.split ? 25 : 50;
 		video?.frame();
 		if (line.visible) {
 			const ndc = dots[0].position
 				.clone()
 				.lerp(dots[1].position, 0.5)
-				.project(camera);
-			tag.style.left = `${(1 + ndc.x) * 50}%`;
+				.project(projection);
+			tag.style.left = `${(1 + ndc.x) * xScale}%`;
 			tag.style.top = `${(1 - ndc.y) * 50}%`;
 		}
 		if (!probeTag.hidden) {
-			const ndc = probeLabelAnchor.clone().project(camera);
-			probeTag.style.left = `${(1 + ndc.x) * 50}%`;
+			const ndc = probeLabelAnchor.clone().project(projection);
+			probeTag.style.left = `${(1 + ndc.x) * xScale}%`;
 			probeTag.style.top = `${(1 - ndc.y) * 50}%`;
 		}
 	};
@@ -377,12 +420,13 @@ export function viewer(
 	const ray = new T.Raycaster();
 	function cast(e: PointerEvent) {
 		const r = canvas.getBoundingClientRect();
+		const width = state?.split ? Math.floor(r.width / 2) : r.width;
 		ray.setFromCamera(
 			new T.Vector2(
-				(2 * (e.clientX - r.left)) / r.width - 1,
+				(2 * (e.clientX - r.left)) / width - 1,
 				1 - (2 * (e.clientY - r.top)) / r.height,
 			),
-			camera,
+			state?.split ? splitCamera : camera,
 		);
 	}
 	let active: ((e: PointerEvent, finish: boolean) => void) | undefined;
@@ -394,6 +438,7 @@ export function viewer(
 			const s = state;
 			if (
 				!s ||
+				(s.split && e.offsetX >= Math.floor(canvas.clientWidth / 2)) ||
 				e.button !== 0 ||
 				actions.orbitOnly ||
 				(s.measure === "off" &&
@@ -405,6 +450,10 @@ export function viewer(
 			)
 				return;
 			cast(e);
+			const projection = s.split ? splitCamera : camera;
+			const width = s.split
+				? Math.floor(canvas.clientWidth / 2)
+				: canvas.clientWidth;
 			// First check interactive 3D spatial coordinate gizmo (rings & axis directions).
 			if (probeRoot.visible && s.probe && s.measure !== "points") {
 				const probeHit = ray.intersectObjects(probePickables, false)[0];
@@ -433,8 +482,8 @@ export function viewer(
 						const camDir = camera.getWorldDirection(new T.Vector3());
 						const sign = worldAxis.dot(camDir) >= 0 ? 1 : -1;
 						const rect = canvas.getBoundingClientRect();
-						const ndc = probeRoot.position.clone().project(camera);
-						const cx = rect.left + (1 + ndc.x) * 0.5 * rect.width;
+						const ndc = probeRoot.position.clone().project(projection);
+						const cx = rect.left + (1 + ndc.x) * 0.5 * width;
 						const cy = rect.top + (1 - ndc.y) * 0.5 * rect.height;
 						const a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
 						canvas.setPointerCapture(e.pointerId);
@@ -610,14 +659,14 @@ export function viewer(
 					.clone()
 					.sub(joint.node.getWorldPosition(new T.Vector3()));
 				const tangent = joint.type === "prismatic" ? axis : axis.cross(lever);
-				const origin = hit.point.clone().project(camera);
+				const origin = hit.point.clone().project(projection);
 				const delta = hit.point
 					.clone()
 					.addScaledVector(tangent, 0.01)
-					.project(camera)
+					.project(projection)
 					.sub(origin);
 				const direction = new T.Vector2(
-					delta.x * el.clientWidth,
+					delta.x * width,
 					-delta.y * el.clientHeight,
 				).multiplyScalar(50);
 				if (direction.length() > 5)
@@ -886,13 +935,18 @@ export function viewer(
 				echo.update(row);
 			}
 		}
-		if (overlay && (prev?.robot !== s.robot || !s.reference)) {
+		if (
+			overlay &&
+			(prev?.referenceRobot !== s.referenceRobot ||
+				prev?.split !== s.split ||
+				!s.reference)
+		) {
 			overlay.dispose();
 			overlay = undefined;
 		}
-		if (s.reference && s.robot) {
+		if (s.reference && s.referenceRobot) {
 			if (!overlay) {
-				overlay = ghost(s.robot);
+				overlay = ghost(s.referenceRobot, undefined, 0, s.split);
 				scene.add(overlay.root);
 			}
 			overlay.update(s.reference);

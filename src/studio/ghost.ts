@@ -21,14 +21,17 @@ export function ghost(
 	robot: Robot,
 	settings?: import("../Ghosts").GhostSettings,
 	offset = 0,
+	solid = false,
 ) {
-	const material = new T.MeshBasicMaterial({
-		color: offset < 0 ? 0x31dbed : offset > 0 ? 0xff9c45 : 0x6dbafa,
-		transparent: true,
-		opacity: 0.32 / Math.sqrt(Math.abs(offset) || 1),
-		depthWrite: false,
-		side: T.FrontSide,
-	});
+	const material = solid
+		? new T.MeshStandardMaterial({ color: 0x6dbafa, roughness: 0.65 })
+		: new T.MeshBasicMaterial({
+				color: offset < 0 ? 0x31dbed : offset > 0 ? 0xff9c45 : 0x6dbafa,
+				transparent: true,
+				opacity: 0.32 / Math.sqrt(Math.abs(offset) || 1),
+				depthWrite: false,
+				side: T.FrontSide,
+			});
 	const root = withoutOwners(robot.root, () => clone(robot.root)) as T.Group;
 	const nodes: T.Object3D[] = [];
 	root.traverse((o) => nodes.push(o));
@@ -59,7 +62,7 @@ export function ghost(
 			obj.visible = visuals.has(source);
 			obj.material = material;
 			obj.renderOrder = 5;
-			obj.castShadow = false;
+			obj.castShadow = solid;
 			obj.receiveShadow = false;
 		} else if (obj instanceof T.Line || obj instanceof T.Points)
 			obj.visible = false;

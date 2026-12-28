@@ -96,3 +96,27 @@ it("prefers a matching joint tensor and reports ambiguous inputs and bad timesta
 		prepare("bad.json", { ...fields, time: [0, 1, 1] }, model, new Map()),
 	).toThrow(/time · #2/);
 });
+it("keeps contact values and edit masks at exact sample boundaries", () => {
+	const times = Array.from({ length: 262 }, (_, i) => i / 120);
+	const contacts = {
+		names: ["toe"],
+		values: times.map((_, i) => [i % 2]),
+		edited: times.map((_, i) => i % 3 === 0),
+	};
+	const original = {
+		...clip,
+		times,
+		fps: 120,
+		rows: times.map((_, i) => [i, ...clip.rows[0].slice(1)]),
+		contacts,
+		velocity: undefined,
+	};
+	const same = resample(original, model, 120);
+	expect(same.contacts).toEqual(contacts);
+	expect(same.rows).toEqual(original.rows);
+	const doubled = resample(original, model, 240);
+	expect(doubled.contacts?.values).toEqual(
+		doubled.times.map((_, i) => contacts.values[Math.floor(i / 2)]),
+	);
+	expect(resample(doubled, model, 120).contacts).toEqual(contacts);
+});

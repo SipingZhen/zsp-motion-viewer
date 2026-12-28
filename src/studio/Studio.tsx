@@ -1,3 +1,5 @@
+import { names, qualityCsv } from "./qualityCsv";
+import { download } from "./video";
 import { diagnostic } from "../diagnostics";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -17,13 +19,14 @@ import {
 	Square,
 } from "lucide-react";
 import type { Clip } from "../motion";
-import type { Take } from "../motion/library";
+import type { Library, Take } from "../motion/library";
 import type { RobotLimitConfig } from "../limits";
 import type { Item, Stage, viewer } from "../view";
 import { LoopBound, type usePlayer } from "../Timeline";
 import { useLang } from "../i18n";
 import {
 	scan,
+	displayLimit,
 	thresholds,
 	feetOf,
 	duration,
@@ -36,6 +39,8 @@ import "./studio.css";
 
 const Batch = lazy(() => import("./Batch"));
 type Inputs = {
+	libraries: Map<string, Library>;
+	batchSettings: import("../motion/useBatch").BatchSettings;
 	compact: boolean;
 	stage: Stage;
 	extras: Item[];
@@ -51,7 +56,7 @@ type Inputs = {
 	open: () => void;
 	beforeOpen: () => void;
 	setIk: (enabled: boolean) => void;
-	derive: (fn: (a: Clip) => Clip) => void;
+	derive: (fn: (a: Clip) => Clip, preview?: boolean) => void;
 	commit: (clip: Clip) => void;
 	readOnly: boolean;
 	busy: boolean;
@@ -76,15 +81,6 @@ const colors: Record<Kind, string> = {
 	self: "#ef8588",
 };
 const kinds = Object.keys(colors) as Kind[];
-const names = {
-	limit: ["位置超限", "Position limit"],
-	velocity: ["速度超限", "Velocity limit"],
-	jump: ["异常跳变", "Jump"],
-	ground: ["穿地", "Below ground"],
-	slide: ["疑似滑动", "Slip"],
-	self: ["自碰撞", "Self-collision"],
-};
-
 function Plot({
 	values,
 	frame,
@@ -186,6 +182,8 @@ function Markers({
 	);
 }
 export function useStudio({
+	libraries,
+	batchSettings,
 	extras,
 	compact,
 	stage,
@@ -220,9 +218,12 @@ export function useStudio({
 	const [scanErrors, setScanErrors] = useState(new Map<Clip, string>());
 	const [reports, setReports] = useState(new Map<Clip, Report>());
 	const [progress, setProgress] = useState(""),
-		[batch, setBatch] = useState<false | number[]>(false);
+		[batch, setBatch] = useState<
+			undefined | { ids: number[]; csv: boolean; zh: boolean }
+		>(undefined);
 	const [filter, setFilter] = useState<Kind | "">(""),
 		[page, toPage] = useState(0);
+	const [split, setSplit] = useState(false);
 	const [reference, setReference] = useState(-1),
 		[offset, setOffset] = useState(0),
 		[align, setAlign] = useState(false),
@@ -243,23 +244,41 @@ export function useStudio({
 		() => takes.filter((_t, i) => i > 0 && i !== current),
 		[takes, current],
 	);
+	const external = useMemo(
+		() =>
+			[...libraries.values()].flatMap((group) =>
+				group.takes.slice(1).map((take) => ({ take, model: group.robot })),
+			),
+		[libraries],
+	);
+	const externalRef = split
+		? external.find((v) => v.take.id === reference)
+		: undefined;
+	const refRobot = externalRef?.model ?? robot;
 	const refTake =
-		reference === -1 ? other[0] : other.find((t) => t.id === reference);
+		externalRef?.take ??
+		(reference === -1
+			? (other.find((t) => t.id === active.sourceId) ?? other[0])
+			: other.find((t) => t.id === reference));
 	const ref = refTake?.clip ?? active.original;
 	const next = other.find((t) => t.id === second) ?? other[0];
 	const comparing = shown && tab === 1 && current > 0;
-	const comparingChannel = robot?.joints.some((j) => j.joint === channel)
-		? channel
-		: "";
+	const comparingChannel =
+		!externalRef && robot?.joints.some((j) => j.joint === channel)
+			? channel
+			: "";
 	const stats = useMemo(
 		() =>
 			comparing && robot
-				? errors(clip, ref, robot, comparingChannel, offset, align)
+				? errors(clip, ref, robot, comparingChannel, offset, align, refRobot)
 				: undefined,
-		[comparing, clip, ref, robot, comparingChannel, offset, align],
+		[comparing, clip, ref, robot, comparingChannel, offset, align, refRobot],
 	);
-	if (comparing && robot)
-		stage.reference = referenceRow(clip, ref, robot, p.frame, offset, align);
+	if (comparing && refRobot) {
+		stage.referenceRobot = refRobot;
+		stage.reference = referenceRow(clip, ref, refRobot, p.frame, offset, align);
+		stage.split = split;
+	}
 	const feet = useMemo(() => (robot ? feetOf(robot) : []), [robot]),
 		target = feet.find((l) => l.name === foot) ?? feet[0];
 	const [revision, retry] = useState(0);
@@ -290,16 +309,19 @@ export function useStudio({
 		const { signal } = controller;
 		setProgress("");
 		if (!robot || paused || busy || (!check && !batch)) return;
-		const selected = batch && new Set(batch);
+		const selected = batch && new Set(batch.ids);
 		const work = selected
 			? takes.slice(1).filter((t) => selected.has(t.id))
 			: current
-				? [{ clip, objects: takes[current].objects }]
+				? [takes[current]]
 				: [];
 		async function run() {
 			if (!robot) return;
-			for (const [i, { clip: c, objects }] of work.entries()) {
-				if (!changed && !force && latestReports.current.has(c)) continue;
+			const csv = batch?.csv ? qualityCsv(batch.zh) : undefined;
+			for (const [i, take] of work.entries()) {
+				const { clip: c, objects } = take;
+				if (!csv && !changed && !force && latestReports.current.has(c))
+					continue;
 				try {
 					const result = await scan(
 						c,
@@ -310,15 +332,28 @@ export function useStudio({
 						(v) =>
 							setProgress(`${i + 1}/${work.length} · ${Math.round(v * 100)}%`),
 						[...extras, ...objects],
+						csv ? Infinity : displayLimit,
 					);
 					if (signal.aborted) return;
+					csv?.add(take, result);
+					if (result.events.length > displayLimit)
+						result.events.length = displayLimit;
 					setReports((old) => new Map(old).set(c, result));
 				} catch (e) {
 					if (signal.aborted) return;
 					if (!batch) throw e;
+					setReports((old) => {
+						if (!old.has(c)) return old;
+						const next = new Map(old);
+						next.delete(c);
+						return next;
+					});
+					csv?.add(take, String(e));
 					setScanErrors((old) => new Map(old).set(c, String(e)));
 				}
 			}
+			if (csv && !signal.aborted && work.length)
+				download(csv.blob(), "motion-quality.csv");
 		}
 		const timer = setTimeout(() => {
 			run()
@@ -328,7 +363,7 @@ export function useStudio({
 				.finally(() => {
 					if (!signal.aborted) {
 						setProgress("");
-						setBatch(false);
+						setBatch(undefined);
 					}
 				});
 		}, 120);
@@ -344,7 +379,6 @@ export function useStudio({
 		takes,
 		limits,
 		options,
-		clip,
 		current,
 		paused,
 		busy,
@@ -355,10 +389,15 @@ export function useStudio({
 	useEffect(() => {
 		if (owner.current.id === active.id && owner.current.robot === robot) return;
 		owner.current = { id: active.id, robot };
+		setReference(-1);
+		if (active.sourceId) {
+			setOffset(0);
+			setSplit(true);
+		}
 		pauseScan(false);
 		toPage(0);
 		lockJob.current?.abort();
-	}, [active.id, robot]);
+	}, [active.id, robot, active.sourceId]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Cancel IK when the source changes, import starts or the component unmounts.
 	useEffect(() => {
 		return () => lockJob.current?.abort();
@@ -376,7 +415,7 @@ export function useStudio({
 			beforeOpen();
 			pauseScan(false);
 		} else {
-			setBatch(false);
+			setBatch(undefined);
 			showBatch(false);
 			lockJob.current?.abort();
 		}
@@ -431,9 +470,9 @@ export function useStudio({
 		window.addEventListener("keydown", key);
 		return () => window.removeEventListener("keydown", key);
 	});
-	function startBatch(ids: number[]) {
+	function startBatch(ids: number[], csv = false) {
 		pauseScan(false);
-		setBatch(ids);
+		setBatch({ ids, csv, zh });
 		retry((n) => n + 1);
 	}
 	const events = useMemo(
@@ -609,7 +648,7 @@ export function useStudio({
 							<button
 								onClick={() => {
 									pauseScan(true);
-									setBatch(false);
+									setBatch(undefined);
 								}}
 							>
 								{tr("取消", "Cancel")}
@@ -935,12 +974,34 @@ export function useStudio({
 					)}
 					{tab === 1 && stats && (
 						<section>
-							<h4>{tr("同步叠加", "Synchronized overlay")}</h4>
+							<div className="row">
+								<button
+									className="grow"
+									aria-pressed={!split}
+									onClick={() => {
+										setSplit(false);
+										if (externalRef) setReference(-1);
+									}}
+								>
+									{tr("同步叠加", "Overlay")}
+								</button>
+								<button
+									className="grow"
+									aria-pressed={split}
+									onClick={() => setSplit(true)}
+								>
+									{tr("并排对比", "Side by side")}
+								</button>
+							</div>
 							<label>
 								{tr("参考动作 · 蓝色", "Reference · blue")}
 								<select
 									value={refTake?.id ?? 0}
-									onChange={(e) => setReference(+e.target.value)}
+									onChange={(e) => {
+										const id = +e.target.value;
+										setReference(id);
+										if (external.some((v) => v.take.id === id)) setAlign(true);
+									}}
 								>
 									<option value="0">
 										{tr("当前动作原始版本", "Unedited version")}
@@ -950,6 +1011,12 @@ export function useStudio({
 											{t.clip.name}
 										</option>
 									))}
+									{split &&
+										external.map(({ take, model }) => (
+											<option key={take.id} value={take.id}>
+												{model.name} · {take.clip.name}
+											</option>
+										))}
 								</select>
 							</label>
 							<label>
@@ -972,6 +1039,7 @@ export function useStudio({
 							<label>
 								{tr("误差通道", "Error channel")}
 								<select
+									disabled={!!externalRef}
 									value={comparingChannel}
 									onChange={(e) => setChannel(e.target.value)}
 								>
@@ -1012,10 +1080,15 @@ export function useStudio({
 								</small>
 							)}
 							<small>
-								{tr(
-									"按时间插值。关节差值为当前减参考，统计只含重叠帧。",
-									"Time-interpolated. Joint error is current minus reference over overlapping samples.",
-								)}
+								{externalRef
+									? tr(
+											"不同骨架按时间同步，仅比较根位置。",
+											"Different rigs sync by time. Only root distance is compared.",
+										)
+									: tr(
+											"按时间插值。关节差值为当前减参考，统计只含重叠帧。",
+											"Time-interpolated. Joint error is current minus reference over overlapping samples.",
+										)}
 							</small>
 						</section>
 					)}
@@ -1172,12 +1245,15 @@ export function useStudio({
 							{robot && (
 								<Suspense>
 									<Batch
+										settings={batchSettings}
 										expanded={expandBatch}
 										robot={robot}
 										takes={takes}
 										current={current}
 										disabled={!!batch || busy}
-										preview={skin || readOnly ? undefined : derive}
+										preview={
+											skin || readOnly ? undefined : (fn) => derive(fn, true)
+										}
 										scan={startBatch}
 									/>
 								</Suspense>
@@ -1329,6 +1405,18 @@ export function useStudio({
 		</aside>
 	);
 	return {
+		splitLabels: stage.split && (
+			<div className="split-labels">
+				<span>
+					{tr("当前", "Current")} · {clip.name}
+				</span>
+				<span>
+					{stage.reference
+						? `${tr("参考", "Reference")} · ${refTake ? ref.name : tr("当前动作原始版本", "Unedited version")}`
+						: tr("当前帧超出参考范围", "Outside reference range")}
+				</span>
+			</div>
+		),
 		options,
 		setOptions,
 		panel,
