@@ -4,10 +4,10 @@ import { chainFor, solve } from "./studio/ik";
 import { preservePose } from "./studio/quality";
 import { startVideo } from "./studio/video";
 
-import { centerOfMass, marker } from "./inertia";
+import { modelLayers, type Proximity } from "./modelLayers";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { dispose, pose } from "./robot";
+import { dispose, type Robot } from "./robot";
 import type { Change } from "./motion/editor";
 
 import {
@@ -17,13 +17,9 @@ import {
 	type AxisDir,
 	type Probe,
 } from "./probe";
-import {
-	applyContactVisuals,
-	DEFAULT_NEAR_CM,
-	detectContacts,
-} from "./contact";
+import { DEFAULT_NEAR_CM } from "./contact";
 export * from "./scene";
-import { point, apply, type Stage, type Item, type Mark } from "./scene";
+import { point, type Stage, type Item, type Mark } from "./scene";
 export function viewer(
 	el: HTMLElement,
 	actions: {
@@ -83,10 +79,17 @@ export function viewer(
 	const axes = new T.AxesHelper(0.32);
 	const sky = new T.HemisphereLight(0xfffdf9, 0xc4c3c1, 2.1);
 	sky.position.set(0, 0, 1);
-	const group = new T.Group();
-	const balance = marker(0.027, 0xffd04e);
-	balance.renderOrder = 99;
-	scene.add(balance);
+	const left = modelLayers();
+	const right = modelLayers();
+	right.root.visible = false;
+	function setEnvironment(flags: string[]) {
+		const has = (n: string) => flags.includes(n);
+		grid.visible = has("Grid");
+		axes.visible = has("Axes");
+		sun.castShadow = has("Shadows");
+		floor.visible = has("Shadows");
+		renderer.shadowMap.enabled = has("Shadows");
+	}
 	const line = new T.Line(
 		new T.BufferGeometry().setFromPoints([new T.Vector3(), new T.Vector3()]),
 		new T.LineBasicMaterial({ color: 0xffb452, depthTest: false }),
@@ -119,16 +122,27 @@ export function viewer(
 	threshold.type = "number";
 	threshold.min = "0";
 	threshold.step = "any";
-	let nearCm = DEFAULT_NEAR_CM;
-	threshold.value = String(nearCm);
+	const single = { nearCm: DEFAULT_NEAR_CM, ignoreAssembly: true };
+	let activeOptions = single;
+	let pairOptions = new WeakMap<Robot, Proximity>();
+	function optionsFor(robot?: Robot) {
+		if (!robot) return single;
+		let options = pairOptions.get(robot);
+		if (!options) {
+			options = { ...single };
+			pairOptions.set(robot, options);
+		}
+		return options;
+	}
+	threshold.value = String(activeOptions.nearCm);
 	threshold.oninput = () => {
 		const value = threshold.valueAsNumber;
 		if (!Number.isFinite(value) || value < 0) return;
-		nearCm = value;
+		activeOptions.nearCm = value;
 		if (state) update(state);
 	};
 	threshold.onblur = () => {
-		threshold.value = String(nearCm);
+		threshold.value = String(activeOptions.nearCm);
 	};
 	const unit = document.createElement("label");
 	unit.className = "near-distance";
@@ -139,13 +153,18 @@ export function viewer(
 	ignoreAssembly.type = "checkbox";
 	ignoreAssembly.checked = true;
 	ignoreAssembly.onchange = () => {
+		activeOptions.ignoreAssembly = ignoreAssembly.checked;
 		if (state) update(state);
 	};
 	const caption = document.createTextNode("");
 	assembly.append(ignoreAssembly, caption);
 	contactLegend.append(counts, unit, assembly);
 	el.append(contactLegend);
-	const contactMarkers = new T.Group();
+	function showOptions(options: Proximity) {
+		activeOptions = options;
+		threshold.value = String(activeOptions.nearCm);
+		ignoreAssembly.checked = activeOptions.ignoreAssembly;
+	}
 
 	// Spatial dashed coordinate frame + interactive 3D rotation rings + active ray
 	const probeRoot = new T.Group();
@@ -270,12 +289,9 @@ export function viewer(
 	probeHitDot.renderOrder = 105;
 	const probeLabelAnchor = new T.Vector3();
 
-	const path = new T.Line(
-		new T.BufferGeometry(),
-		new T.LineBasicMaterial({ color: 0x92c5ef, fog: false }),
-	);
 	scene.add(
-		group,
+		left.root,
+		right.root,
 		grid,
 		axes,
 		sky,
@@ -284,11 +300,9 @@ export function viewer(
 		floor,
 		line,
 		...dots,
-		path,
 		probeRoot,
 		probeRayLine,
 		probeHitDot,
-		contactMarkers,
 	);
 	let state: Stage | undefined;
 	const echoes = new Map<number, ReturnType<typeof ghost>>();
@@ -317,15 +331,12 @@ export function viewer(
 		}
 		// Both passes share lights, floor and orbit. Only the left pass owns interactive helpers.
 		const currentOnly = [
-			group,
-			balance,
+			left.root,
 			line,
 			...dots,
-			path,
 			probeRoot,
 			probeRayLine,
 			probeHitDot,
-			contactMarkers,
 			...Array.from(echoes.values(), (e) => e.root),
 		].filter((o) => o.visible);
 		renderer.setScissorTest(true);
@@ -336,11 +347,17 @@ export function viewer(
 			renderer.render(scene, splitCamera);
 			for (const obj of currentOnly) obj.visible = false;
 			if (overlay) overlay.root.visible = true;
+			if (state?.peer) {
+				right.root.visible = !!state.reference;
+				setEnvironment(state.peer.flags);
+			}
 			renderer.setScissor(half, 0, w - half, h);
 			renderer.setViewport(half, 0, w - half, h);
 			renderer.render(scene, rightCamera);
 		} finally {
 			if (overlay) overlay.root.visible = true;
+			right.root.visible = false;
+			if (state?.peer) setEnvironment(state.flags);
 			for (const obj of currentOnly) obj.visible = true;
 			renderer.setScissorTest(false);
 			renderer.setViewport(0, 0, w, h);
@@ -372,13 +389,11 @@ export function viewer(
 		const box = new T.Box3();
 		for (const o of item ? [item] : state?.items || [])
 			box.expandByObject(o.geometry);
-		const pair = !item && state?.split && state.referenceRobot !== state.robot;
-		if (pair && state?.reference && overlay) {
+		const pair = !item && state?.peer;
+		if (pair && state?.reference) {
 			// Express the right model in left viewport coordinates before fitting both at one scale.
 			const bounds = new T.Box3();
-			overlay.root.traverseVisible((part) => {
-				if (part instanceof T.Mesh) bounds.expandByObject(part);
-			});
+			for (const part of pair.items) bounds.expandByObject(part.geometry);
 			if (state.splitTrack)
 				bounds.translate(
 					new T.Vector3(
@@ -547,7 +562,7 @@ export function viewer(
 				s.flags.includes("Orbit drag")
 			)
 				return;
-			const hit = ray.intersectObjects(group.children, true).find((h) => {
+			const hit = ray.intersectObjects(left.group.children, true).find((h) => {
 				if (!(h.object instanceof T.Mesh) || !h.object.userData.owner)
 					return false;
 				let o: T.Object3D | null = h.object;
@@ -937,6 +952,25 @@ export function viewer(
 		state = s;
 		if (s.splitTrack && (!prev?.splitTrack || prev.mode !== s.mode))
 			splitOrigin.copy(controls.target);
+		// Restore the current model's visibility before a reference clone can
+		// inherit hidden visual groups from a previous multi-robot comparison.
+		const changed = prev?.items !== s.items;
+		setEnvironment(s.flags);
+		if (prev?.peer && !s.peer) pairOptions = new WeakMap();
+		const leftOptions = s.peer ? optionsFor(s.robot) : single;
+		const rightOptions = optionsFor(s.peer?.robot);
+		const selectedOptions = s.displayRight ? rightOptions : leftOptions;
+		if (activeOptions !== selectedOptions) showOptions(selectedOptions);
+		const leftSummary = left.update(s, prev, leftOptions);
+		const rightSummary =
+			s.peer && s.reference
+				? right.update(
+						s.peer,
+						prev?.reference ? prev.peer : undefined,
+						rightOptions,
+					)
+				: undefined;
+		if (prev?.peer && (!s.peer || !s.reference)) right.group.clear();
 		const settings = s.ghosts;
 		if (prev?.robot !== s.robot || prev?.ghosts !== settings) {
 			for (const echo of echoes.values()) echo.dispose();
@@ -971,68 +1005,21 @@ export function viewer(
 		}
 		if (
 			overlay &&
-			(prev?.referenceRobot !== s.referenceRobot ||
+			(s.peer ||
+				prev?.referenceRobot !== s.referenceRobot ||
 				prev?.split !== s.split ||
 				!s.reference)
 		) {
 			overlay.dispose();
 			overlay = undefined;
 		}
-		if (s.reference && s.referenceRobot) {
+		if (s.reference && s.referenceRobot && !s.peer) {
 			if (!overlay) {
 				overlay = ghost(s.referenceRobot, undefined, 0, s.split);
 				scene.add(overlay.root);
 			}
 			overlay.update(s.reference);
 		}
-		const has = (n: string) => s.flags.includes(n);
-		const changed = prev?.items !== s.items;
-		if (changed) {
-			group.clear();
-			if (s.robot) group.add(s.robot.root);
-			for (const item of s.items) if (!item.link) group.add(item.body);
-		}
-		if (changed || s.flags !== prev?.flags || prev?.selected !== s.selected) {
-			grid.visible = has("Grid");
-			axes.visible = has("Axes");
-			sun.castShadow = has("Shadows");
-			floor.visible = has("Shadows");
-			renderer.shadowMap.enabled = has("Shadows");
-			for (const item of s.items) {
-				const l = item.link;
-				if (item.source) item.body.visible = has("Meshes");
-				if (l) {
-					l.frame.visible = has("Frames");
-					l.arrow.visible = has("Joints") && l.index >= 0;
-					l.collision.visible = has("Collision");
-					for (const part of l.visual.children)
-						part.visible =
-							has("Visual") && (!part.userData.meshPath || has("Meshes"));
-					if (l.inertial) {
-						l.inertial.center.visible = has("Centers");
-						if (l.inertial.shape) l.inertial.shape.visible = has("Inertia");
-					}
-				}
-				for (const obj of [item.geometry, l?.collision])
-					obj?.traverse((o) => {
-						if (o instanceof T.Mesh) {
-							o.userData.owner = item;
-							for (const m of [o.material].flat()) {
-								// Keep model colors stable as the grid fades into the distance.
-								m.fog = false;
-								if (obj !== item.geometry) continue;
-								m.wireframe = has("Wire");
-								if (m.emissive)
-									m.emissive.setHex(item === s.selected ? 0x163962 : 0);
-							}
-						}
-					});
-			}
-		}
-		const com =
-			s.robot && has("Centers") ? centerOfMass(s.robot.inertials) : undefined;
-		balance.visible = !!com;
-		if (com) balance.position.copy(com);
 		if (s.robot) {
 			const now = s.robot.root.position;
 			if (s.mode === "Follow" && !changed) {
@@ -1043,31 +1030,6 @@ export function viewer(
 			previous.copy(now);
 		}
 		controls.enabled = s.mode !== "Locked";
-		path.visible = has("Trail") && s.clip.rows.length > 1;
-		if (
-			path.visible &&
-			(prev?.clip !== s.clip ||
-				prev.selected !== s.selected ||
-				prev.flags !== s.flags)
-		) {
-			const k =
-				s.selected && !s.selected.link && s.selected.index >= 0
-					? s.selected.index
-					: 0;
-			path.geometry.dispose();
-			const count = Math.min(1500, s.clip.rows.length);
-			const samples = Array.from({ length: count }, (_, i) => {
-				const r =
-					s.clip.rows[Math.round((i * (s.clip.rows.length - 1)) / (count - 1))];
-				if (s.selected?.link && s.robot) {
-					pose(s.robot, r);
-					return s.selected.body.getWorldPosition(new T.Vector3());
-				}
-				return new T.Vector3().fromArray(r, k);
-			});
-			apply(s);
-			path.geometry = new T.BufferGeometry().setFromPoints(samples);
-		}
 		dots.forEach((o, i) => {
 			o.visible = !!s.marks[i];
 			if (o.visible) o.position.copy(point(s.marks[i]));
@@ -1109,28 +1071,16 @@ export function viewer(
 			probeHitDot.visible = false;
 			probeTag.hidden = true;
 		}
-		const showContacts = has("Contacts");
-		const prevContacts = prev?.flags.includes("Contacts") ?? false;
-		if (showContacts) {
-			const summary = detectContacts(
-				s.robot,
-				s.items,
-				s.row,
-				nearCm / 100,
-				ignoreAssembly.checked,
-			);
-			applyContactVisuals(
-				s.robot,
-				s.items,
-				s.selected,
-				summary,
-				contactMarkers,
-			);
-			contactLegend.hidden = false;
+		const summary = s.displayRight ? rightSummary : leftSummary;
+		const selectedRobot = s.displayRight ? s.peer?.robot : s.robot;
+		const prevRobot = prev?.displayRight ? prev.peer?.robot : prev?.robot;
+		if (summary) {
 			const zh = s.lang === "zh";
-			if (prev?.robot !== s.robot || !prevContacts)
+			if (prevRobot !== selectedRobot || contactLegend.hidden)
 				assembly.hidden =
-					!s.robot || !!s.robot.root.getObjectByProperty("isSkinnedMesh", true);
+					!selectedRobot ||
+					!!selectedRobot.root.getObjectByProperty("isSkinnedMesh", true);
+			contactLegend.hidden = false;
 			caption.data = zh ? "忽略正常装配间隙" : "Ignore assembly gaps";
 			assembly.title = zh
 				? "仅影响紫色预警。同一刚体和直接连接的组件不提示，附近组件上限 1–2 cm。"
@@ -1142,21 +1092,14 @@ export function viewer(
 			unit.title = zh
 				? "紫色预警距离（厘米），设为 0 关闭"
 				: "Purple warning distance in cm. Set to 0 to disable.";
+			const side = s.displayRight ? (zh ? "右" : "R") : zh ? "左" : "L";
 			counts.innerHTML =
+				(s.peer ? `<b>${side}</b>` : "") +
 				`<span class="c-dot c-ground"></span>${zh ? "地面" : "Ground"} <b>${summary.ground}</b>` +
 				`<span class="c-dot c-object"></span>${zh ? "物体" : "Object"} <b>${summary.object}</b>` +
 				`<span class="c-dot c-self"></span>${zh ? "自碰撞" : "Self"} <b>${summary.self}</b>` +
 				`<span class="c-dot c-near"></span>${zh ? "过近" : "Near"} <b>${summary.near}</b>`;
-		} else if (prevContacts || changed) {
-			applyContactVisuals(
-				s.robot,
-				s.items,
-				s.selected,
-				undefined,
-				contactMarkers,
-			);
-			contactLegend.hidden = true;
-		}
+		} else contactLegend.hidden = true;
 		const pairChanged =
 			s.split &&
 			s.referenceRobot !== s.robot &&
@@ -1174,12 +1117,12 @@ export function viewer(
 	}
 	return {
 		getProximity() {
-			return { nearCm, ignoreAssembly: ignoreAssembly.checked };
+			return { ...single };
 		},
-		setProximity(options?: { nearCm: number; ignoreAssembly: boolean }) {
-			nearCm = options?.nearCm ?? DEFAULT_NEAR_CM;
-			threshold.value = String(nearCm);
-			ignoreAssembly.checked = options?.ignoreAssembly ?? true;
+		setProximity(options?: Proximity) {
+			single.nearCm = options?.nearCm ?? DEFAULT_NEAR_CM;
+			single.ignoreAssembly = options?.ignoreAssembly ?? true;
+			if (activeOptions === single) showOptions(single);
 		},
 		getCamera() {
 			return [...camera.position.toArray(), ...controls.target.toArray()];

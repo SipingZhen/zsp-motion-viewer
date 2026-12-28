@@ -44,19 +44,27 @@ export function links(robot: Robot): Item[] {
 		index: l.index,
 	}));
 }
-export type Stage = {
-	limits?: RobotLimitConfig;
+export type ModelView = {
 	robot?: Robot;
 	items: Item[];
 	selected?: Item;
 	row: number[];
 	flags: string[];
+	trailOffset?: number[];
+	clip: Clip;
+};
+export type Stage = ModelView & {
+	limits?: RobotLimitConfig;
 	marks: Mark[];
 	measure: MeasureMode;
 	poseLocked?: boolean;
 	ik?: boolean;
 	reference?: number[];
 	referenceRobot?: Robot;
+	// Only multi-robot comparison has a second live model. A reference
+	// motion on the same robot uses the existing ghost renderer.
+	peer?: ModelView;
+	displayRight?: boolean;
 	split?: boolean;
 	splitTrack?: boolean;
 	ghosts?: import("./Ghosts").GhostSettings;
@@ -65,9 +73,8 @@ export type Stage = {
 	lang?: "zh" | "en";
 	probe?: Probe;
 	mode: string;
-	clip: Clip;
 };
-export function apply(s: Stage) {
+export function apply(s: ModelView) {
 	if (s.robot) pose(s.robot, s.row);
 	for (const o of s.items) {
 		if (!o.link && o.index >= 0) {

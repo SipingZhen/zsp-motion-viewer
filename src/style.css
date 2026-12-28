@@ -1022,6 +1022,14 @@ article {
 		min-width: 24px;
 		padding: 3px;
 	}
+	.dock:has(.display-side) > button {
+		gap: 3px;
+	}
+	.dock:has(.display-side) > .drag-pose {
+		font-size: 0;
+		gap: 0;
+	}
+	.dock button:has(.display-side) svg,
 	.dock [aria-expanded] svg:last-child {
 		display: none;
 	}
@@ -1832,8 +1840,10 @@ article {
 		transparent calc(50% + 1px)
 	);
 }
-.split-labels span {
+.split-labels > span,
+.split-labels button {
 	justify-self: center;
+	min-width: 0;
 	max-width: 95%;
 	margin-bottom: 44px;
 	padding: 5px 10px;
@@ -1844,8 +1854,39 @@ article {
 	overflow: hidden;
 	font-size: 12px;
 }
-.split-labels span:last-child {
+.split-labels > span:last-child {
 	color: var(--a);
+}
+.split-labels button {
+	pointer-events: auto;
+	border: var(--outline);
+}
+.split-labels button:hover {
+	background: var(--hover);
+}
+.split-labels button[aria-pressed="true"] {
+	border-color: var(--a);
+	background: var(--selected);
+	color: white;
+}
+.split-labels button span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.split-labels button b,
+.display-side {
+	color: var(--a);
+	font-size: 12px;
+}
+.split-labels .contact-on {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #6fe5a6;
+}
+.dock:has(.layers) {
+	z-index: 5;
 }
 .clip-shortcuts {
 	padding: 10px 10px 0;

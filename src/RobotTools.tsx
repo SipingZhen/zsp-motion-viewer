@@ -14,7 +14,7 @@ import { Box3, Vector3, Mesh } from "three";
 import { type Robot, mesh, dispose } from "./robot";
 import { meshPattern } from "./files";
 import type { viewer } from "./view";
-import { object, type Item, type Stage } from "./scene";
+import { object, type Item, type ModelView, type Stage } from "./scene";
 import { still } from "./motion";
 import type { Change } from "./motion/editor";
 import { centerOfMass } from "./inertia";
@@ -38,9 +38,11 @@ const toggles: [string, Key][] = [
 export function Display({
 	stage,
 	toggle,
+	side,
 }: {
-	stage: Stage;
+	stage: ModelView;
 	toggle: (s: string) => void;
+	side?: string;
 }) {
 	const { t } = useLang();
 	const [open, set] = useState(false);
@@ -79,6 +81,7 @@ export function Display({
 				onClick={() => set(!open)}
 			>
 				<SlidersHorizontal />
+				{side && <b className="display-side">{side}</b>}
 				{t("Display")}
 				<ChevronDown />
 			</button>

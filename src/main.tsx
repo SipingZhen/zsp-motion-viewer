@@ -1688,6 +1688,9 @@ function App() {
 	});
 	const popup = !!(dialog || busy || pending);
 	if (!empty) apply(stage);
+	if (stage.peer && stage.reference) apply(stage.peer);
+	const display = stage.displayRight && stage.peer ? stage.peer : stage;
+	const toggleDisplay = stage.peer ? studio.toggleLayer : toggle;
 	return (
 		<main
 			data-revision={revision}
@@ -2233,7 +2236,20 @@ function App() {
 					<ResizeHandle left change={setLeftWidth} />
 				)}
 				<article className={empty ? "empty" : ""}>
-					<div className="canvas" ref={host} />
+					<div
+						className="canvas"
+						ref={host}
+						onPointerDownCapture={(e) => {
+							if (
+								!stage.peer ||
+								e.button !== 0 ||
+								!(e.target instanceof HTMLCanvasElement)
+							)
+								return;
+							const { left, width } = e.target.getBoundingClientRect();
+							studio.setDisplayRight(e.clientX - left >= Math.floor(width / 2));
+						}}
+					/>
 					{studio.splitLabels}
 					{empty ? (
 						<Welcome
@@ -2267,14 +2283,18 @@ function App() {
 									<Scan />
 								</button>
 								<i />
-								<Display stage={stage} toggle={toggle} />
+								<Display
+									stage={display}
+									toggle={toggleDisplay}
+									side={studio.displaySide}
+								/>
 								{robot && (
 									<button
 										title={t(
 											"Green for ground, yellow for objects, purple for nearby links, red for self-collisions",
 										)}
-										aria-pressed={flags.includes("Contacts")}
-										onClick={() => toggle("Contacts")}
+										aria-pressed={display.flags.includes("Contacts")}
+										onClick={() => toggleDisplay("Contacts")}
 									>
 										<CircleDot />
 										{t("Contact")}
@@ -2301,6 +2321,7 @@ function App() {
 								)}
 								{current > 0 ? (
 									<button
+										className="drag-pose"
 										title={
 											stage.ik
 												? lang === "zh"

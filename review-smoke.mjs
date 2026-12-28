@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { unzipSync, strFromU8 } from "fflate";
 import { chromium } from "playwright-core";
-import { ui } from "./smoke-ui.mjs";
+import { text, ui } from "./smoke-ui.mjs";
 
 const browser = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
@@ -83,6 +83,7 @@ try {
 	await frame.fill("40");
 	const labels = p.locator(".split-labels");
 	await labels.waitFor();
+	assert.equal(await labels.locator("button").count(), 0);
 	assert.match(await labels.innerText(), /Raise_30fps/);
 	assert.match(await labels.innerText(), /Arms\/Raise.npz/);
 	await sheet.getByLabel(/参考时间偏移|Reference offset/).fill("100");
@@ -161,7 +162,104 @@ try {
 	await labels.filter({ hasText: "Examples/Walk" }).waitFor();
 	assert.equal(await left.inputValue(), "g1");
 	assert.equal(await right.inputValue(), "bumi");
+	const sides = labels.locator("button");
+	const display = title("Display layers");
+	const layer = (key) =>
+		p.locator(".layers").getByLabel(text(key), { exact: true });
+	const visual = layer("Visual geometry");
+	const collision = layer("Collision");
+	const contact = btn("Contact");
+	const threshold = p.locator(".near-distance input");
+	const assembly = p.locator(".contact-assembly input");
+	const viewport = p.locator(".canvas canvas");
+	const { x, y, width, height } = await viewport.boundingBox();
+	// Sample only the right model area, excluding the toolbar and split labels.
+	const blueReferenceVisible = async () => {
+		const png = await p.screenshot({
+			clip: {
+				x: x + width * 0.6,
+				y: y + height * 0.2,
+				width: width * 0.3,
+				height: height * 0.6,
+			},
+		});
+		return p.evaluate(async (src) => {
+			const image = new Image();
+			image.src = src;
+			await image.decode();
+			const ctx = new OffscreenCanvas(image.width, image.height).getContext(
+				"2d",
+			);
+			ctx.drawImage(image, 0, 0);
+			const { data } = ctx.getImageData(0, 0, image.width, image.height);
+			let blue = 0;
+			for (let i = 0; i < data.length; i += 4)
+				if (data[i + 2] > data[i] + 65 && data[i + 2] > 130) blue++;
+			return blue > 500;
+		}, "data:image/png;base64," + png.toString("base64"));
+	};
+	assert.ok(!(await blueReferenceVisible()));
+	const pickSide = async (right) => {
+		await viewport.click({
+			position: { x: width * (right ? 0.75 : 0.25), y: height / 2 },
+		});
+		assert.equal(
+			await sides.nth(Number(right)).getAttribute("aria-pressed"),
+			"true",
+		);
+	};
+	await pickSide(true);
+	await display.click();
+	assert.ok(await visual.isChecked());
+	assert.ok(!(await collision.isChecked()));
+	await collision.check();
+	await visual.uncheck();
+	await contact.click();
+	await threshold.fill("4");
+	await assembly.uncheck();
+	await pickSide(false);
+	assert.equal(await contact.getAttribute("aria-pressed"), "false");
+	assert.ok(!(await threshold.isVisible()));
+	await display.click();
+	assert.ok(await visual.isChecked());
+	assert.ok(!(await collision.isChecked()));
+	await contact.click();
+	assert.ok(await assembly.isChecked());
+	await threshold.fill("1");
+	await sides.last().click();
+	assert.equal(await threshold.inputValue(), "4");
+	assert.ok(!(await assembly.isChecked()));
+	await display.click();
+	assert.ok(!(await visual.isChecked()));
+	assert.ok(await collision.isChecked());
+	await display.click();
+	const offset = sheet.getByLabel(/参考时间偏移|Reference offset/);
+	await offset.fill("100");
+	assert.ok(!(await threshold.isVisible()));
+	await offset.fill("0");
+	assert.ok(await threshold.isVisible());
+	await right.selectOption("g1");
+	await sides.first().click();
+	assert.equal(await threshold.inputValue(), "4");
+	await display.click();
+	assert.ok(!(await visual.isChecked()));
+	assert.ok(await collision.isChecked());
+	await display.click();
+	await sides.last().click();
+	assert.equal(await threshold.inputValue(), "1");
+	await left.selectOption("g1");
+	await sides.first().click();
+	await display.click();
+	await visual.uncheck();
+	await display.click();
+	await sheet.getByRole("button", { name: /同机器人对比|Same robot/ }).click();
+	assert.ok(await blueReferenceVisible());
 	await p.locator(".studio-trigger").click();
+	assert.equal(await contact.getAttribute("aria-pressed"), "false");
+	await display.click();
+	assert.ok(await visual.isChecked());
+	assert.ok(!(await collision.isChecked()));
+	await display.click();
 	await p.locator(".clip-list .parked").click();
 	await p.getByTestId("compare-demo").click();
 	await labels.filter({ hasText: "Bumi/Walk" }).waitFor();

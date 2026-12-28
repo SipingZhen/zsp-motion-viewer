@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import type { Clip } from "../motion";
 import { RobotSelect } from "../RobotSelect";
+import { defaults } from "../RobotTools";
+import { links } from "../scene";
 import type { ModelOption } from "../motion/roster";
 import { libraryKey, type Library, type Take } from "../motion/library";
 import type { RobotLimitConfig } from "../limits";
@@ -280,6 +282,42 @@ export function useStudio({
 			? other[0]
 			: other.find((t) => t.id === referenceId);
 	const ref = refTake?.clip ?? active.original;
+	const [displayRight, setDisplayRight] = useState(false);
+	const [layers, setLayers] = useState(new Map<string, string[]>());
+	// Keep choices attached to models when the pair swaps sides. Leaving
+	// comparison restores the independent single-robot display settings.
+	useEffect(() => {
+		if (!multi) {
+			setDisplayRight(false);
+			setLayers((old) => (old.size ? new Map() : old));
+		}
+	}, [multi]);
+	const peerItems = useMemo(
+		() =>
+			multi && refRobot && refTake
+				? [...links(refRobot), ...refTake.objects]
+				: [],
+		[multi, refRobot, refTake],
+	);
+	const leftLayers = layers.get(activeKey) ?? defaults;
+	const orbit = stage.flags.includes("Orbit drag");
+	const leftFlags = useMemo(
+		() => (orbit ? [...leftLayers, "Orbit drag"] : leftLayers),
+		[orbit, leftLayers],
+	);
+	function toggleLayer(layer: string) {
+		const key = displayRight ? rightKey : activeKey;
+		if (!key) return;
+		setLayers((old) => {
+			const flags = old.get(key) ?? defaults;
+			return new Map(old).set(
+				key,
+				flags.includes(layer)
+					? flags.filter((id) => id !== layer)
+					: [...flags, layer],
+			);
+		});
+	}
 	const next = other.find((t) => t.id === second) ?? other[0];
 	const comparing = shown && tab === 1 && (current > 0 || multi);
 	const comparingChannel =
@@ -357,6 +395,20 @@ export function useStudio({
 		);
 		stage.split = split || multi;
 		stage.splitTrack = stage.split && trackBoth && stage.mode !== "Locked";
+		if (multi && rightKey) {
+			stage.flags = leftFlags;
+			stage.displayRight = displayRight;
+			stage.peer = {
+				robot: refRobot,
+				clip: ref,
+				row: stage.reference ?? ref.rows[0],
+				items: peerItems,
+				trailOffset: align
+					? clip.rows[0].slice(0, 3).map((v, k) => v - ref.rows[0][k])
+					: undefined,
+				flags: layers.get(rightKey) ?? defaults,
+			};
+		}
 	}
 	const feet = useMemo(() => (robot ? feetOf(robot) : []), [robot]),
 		target = feet.find((l) => l.name === foot) ?? feet[0];
@@ -710,6 +762,12 @@ export function useStudio({
 			)}
 			{multi && rightKey && (
 				<section className="pair-pickers">
+					<small>
+						{tr(
+							"点击左、右视口或下方名称，分别调节「显示」和「接触」。",
+							"Click either view or its label to adjust Display and Contact.",
+						)}
+					</small>
 					<RobotSelect
 						label={tr("左侧机器人", "Left robot")}
 						options={models}
@@ -1589,17 +1647,39 @@ export function useStudio({
 			)}
 		</aside>
 	);
+	const leftLabel = `${multi ? robot?.name : tr("当前", "Current")} · ${clip.name}`;
+	const rightLabel = stage.reference
+		? `${multi ? refRobot?.name : tr("参考", "Reference")} · ${refTake ? ref.name : tr("当前动作原始版本", "Unedited version")}`
+		: tr("当前帧超出参考范围", "Outside reference range");
+	const sides = [tr("左", "L"), tr("右", "R")];
 	return {
+		displaySide: multi ? sides[Number(displayRight)] : undefined,
+		setDisplayRight,
+		toggleLayer,
 		splitLabels: stage.split && (
 			<div className="split-labels">
-				<span>
-					{multi ? robot?.name : tr("当前", "Current")} · {clip.name}
-				</span>
-				<span>
-					{stage.reference
-						? `${multi ? refRobot?.name : tr("参考", "Reference")} · ${refTake ? ref.name : tr("当前动作原始版本", "Unedited version")}`
-						: tr("当前帧超出参考范围", "Outside reference range")}
-				</span>
+				{[leftLabel, rightLabel].map((label, i) =>
+					multi ? (
+						<button
+							key={sides[i]}
+							title={
+								i
+									? tr("调节右侧显示", "Adjust right display")
+									: tr("调节左侧显示", "Adjust left display")
+							}
+							aria-pressed={displayRight === !!i}
+							onClick={() => setDisplayRight(!!i)}
+						>
+							<b>{sides[i]}</b>
+							<span>{label}</span>
+							{(i ? stage.peer : stage)?.flags.includes("Contacts") && (
+								<i className="contact-on" />
+							)}
+						</button>
+					) : (
+						<span key={sides[i]}>{label}</span>
+					),
+				)}
 			</div>
 		),
 		options,
