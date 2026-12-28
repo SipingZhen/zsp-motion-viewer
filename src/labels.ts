@@ -320,6 +320,8 @@ const zhDict = {
 
 	// Dialogs
 	"Select robot": "选择机器人 URDF",
+	"This folder contains more than one URDF. Choose which robot to open.":
+		"这个文件夹里有多个 URDF，请选择要打开的那一个。",
 	"Close": "关闭",
 	"Import report": "导入报告",
 	"Remove all assets and unsaved edits from this tab?": "确定清空当前标签页中的所有资源与未保存编辑吗？",

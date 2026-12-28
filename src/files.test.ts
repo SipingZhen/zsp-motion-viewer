@@ -1,7 +1,7 @@
-import { it, expect } from "vitest";
-import { resolve } from "./files";
-import { lowest } from "./robot";
 import { BoxGeometry, Mesh } from "three";
+import { expect, it } from "vitest";
+import { linkTableCsv, looseMeshes, resolve } from "./files";
+import { lowest } from "./robot";
 it("keeps package mesh references local to each robot when folders repeat", () => {
 	const paths = ["a/arm/meshes/base.stl", "b/arm/meshes/base.stl"];
 	const files = new Map(paths.map((k) => [k, {} as File]));
@@ -23,6 +23,29 @@ it("resolves nested package paths and refuses ambiguous names", () => {
 		);
 	expect(() => resolve(files, "r.urdf", "a.stl")).toThrow(/Ambiguous/);
 	expect(() => resolve(files, "r.urdf", "wrong.obj")).toThrow(/Missing/);
+});
+it("does not drop duplicate robot meshes on the ground", () => {
+	const paths = [
+		"Minione/meshes/waist_yaw_link.STL",
+		"Minione/mujoco/assets/waist_yaw_link.STL",
+		"Minione/meshes/base_link.STL",
+		"props/ball.stl",
+	];
+	const used = [
+		"Minione/meshes/waist_yaw_link.STL",
+		"Minione/meshes/base_link.STL",
+	];
+	expect(looseMeshes(paths, used, 1)).toEqual(["props/ball.stl"]);
+	expect(looseMeshes(paths, used, 0)).toEqual([
+		"Minione/mujoco/assets/waist_yaw_link.STL",
+		"props/ball.stl",
+	]);
+});
+it("recognizes a SolidWorks link table and leaves motion csv alone", () => {
+	expect(
+		linkTableCsv("Link Name,Mesh Filename,Joint Name\nbase_link,a.stl,waist"),
+	).toBe(true);
+	expect(linkTableCsv("root_x,root_y,joint\n0,0,0.1")).toBe(false);
 });
 it("measures the transformed lowest vertex, not the frame origin", () => {
 	const foot = new Mesh(new BoxGeometry(1, 2, 3));

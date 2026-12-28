@@ -69,3 +69,35 @@ export function resolve(files: Files, base: string, uri: string) {
 	throw Error(`Missing mesh: ${uri} — include the entire model folder.`);
 }
 export const meshPattern = /\.(stl|glb|gltf|obj)$/i;
+
+// Robot packages often ship a second copy of the same parts (MuJoCo assets,
+// collision dumps). Those files are not a separate object, and placing them
+// at the world origin piles them on the robot's feet.
+const robotAssetDir = /(^|\/)(meshes|mesh|assets|mujoco)(\/|$)/i;
+
+export function looseMeshes(
+	paths: string[],
+	used: Iterable<string>,
+	urdfCount: number,
+) {
+	const usedSet = new Set(used);
+	const usedNames = new Set(
+		[...usedSet].map((path) => path.split("/").pop()?.toLowerCase() ?? path),
+	);
+	return paths.filter((path) => {
+		if (!meshPattern.test(path) || usedSet.has(path)) return false;
+		if (!urdfCount) return true;
+		const base = path.split("/").pop()?.toLowerCase() ?? path;
+		return !usedNames.has(base) && !robotAssetDir.test(path);
+	});
+}
+
+// SolidWorks URDF export writes a link table beside the URDF. It is not motion.
+export function linkTableCsv(head: string) {
+	const text = head.slice(0, 4000).replace(/^\uFEFF/, "");
+	return (
+		/link name\s*,/i.test(text) &&
+		/mesh filename/i.test(text) &&
+		/joint name/i.test(text)
+	);
+}

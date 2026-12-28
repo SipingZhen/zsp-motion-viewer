@@ -45,7 +45,13 @@ import {
 	RefreshCcw,
 	Languages,
 } from "lucide-react";
-import { dropped, indexFiles, type Files, meshPattern } from "./files";
+import {
+	dropped,
+	indexFiles,
+	linkTableCsv,
+	looseMeshes,
+	type Files,
+} from "./files";
 import { dispose, bumi, g1, mesh, urdf, type Robot } from "./robot";
 import {
 	links,
@@ -896,7 +902,9 @@ function App() {
 		}
 		try {
 			const paths = [...files.keys()].sort();
-			const robots = [...files.keys()].filter((n) => /\.urdf$/i.test(n));
+			const urdfPaths = paths.filter((n) => /\.urdf$/i.test(n));
+			// Open the first URDF. The rest stay in the same file set for the selector.
+			const robots = urdfPaths.slice(0, 1);
 			let bot = robot;
 			if (demo) {
 				loading("Building robot");
@@ -965,10 +973,9 @@ function App() {
 					errors.push(`${path} · ${String(e)}`);
 				}
 			}
-			// Load scene/terrain/object meshes not referenced by the robot URDF or SDFs.
-			const assets = paths.filter(
-				(n) => meshPattern.test(n) && !usedMeshes.has(n),
-			);
+			// Spare copies inside a robot package are not scene objects. They would
+			// sit on the world origin, which is the robot's feet.
+			const assets = looseMeshes(paths, usedMeshes, urdfPaths.length);
 			for (const path of assets) {
 				loading(`Opening ${path}`);
 				try {
@@ -1011,6 +1018,13 @@ function App() {
 				loading(`Motion ${i + 1} / ${motions.length} · ${path}`);
 				const file = files.get(path);
 				if (!file) continue;
+				if (
+					/\.csv$/i.test(path) &&
+					linkTableCsv(await file.slice(0, 4096).text())
+				) {
+					motionCount--;
+					continue;
+				}
 				const target = robotForMotion(path, imported) ?? robotModel;
 				let entries: MotionEntry[];
 				try {
@@ -1520,6 +1534,11 @@ function App() {
 		}
 	}
 	const activeKey = robot ? modelKey(skeleton ?? robot) : "";
+	const urdfChoices = robot
+		? [...robot.files.keys()]
+				.filter((n) => /\.urdf$/i.test(n))
+				.sort((a, b) => a.localeCompare(b))
+		: [];
 	const models = modelOptions(sessionGroups());
 	async function loadDemo(
 		key: string,
@@ -1568,6 +1587,40 @@ function App() {
 			const target = groups.get(key);
 			if (target) openGroup(groups, target, true);
 		});
+	}
+	async function openSiblingUrdf(path: string) {
+		if (!robot || path === robot.path || busy || !robot.files.has(path)) return;
+		const { token, signal } = beginJob();
+		loading(`URDF · ${path}`);
+		const staged = new Set<Robot>();
+		try {
+			const model = await urdf(robot.files, path);
+			staged.add(model);
+			signal.throwIfAborted();
+			model.importOrder = robot.importOrder;
+			const groups = sessionGroups();
+			const saved = groups.get(activeKey);
+			groups.delete(activeKey);
+			let group: Library;
+			try {
+				group = bindRobot(model, saved, folders);
+			} catch {
+				group = bindRobot(model, undefined, folders);
+			}
+			groups.set(modelKey(model), group);
+			openGroup(groups, group, tab === "Motion");
+			staged.delete(model);
+		} catch (error) {
+			signal.throwIfAborted();
+			if (token === job.current) {
+				warn([`${path} · ${String(error)}`]);
+				show("Import report");
+			}
+		} finally {
+			for (const model of staged)
+				if (!retained.current.has(model)) dispose(model.root);
+			if (token === job.current) loading("");
+		}
 	}
 	function displayPair(
 		groups: Map<string, Library>,
@@ -1897,6 +1950,28 @@ function App() {
 								change={switchModel}
 							/>
 						)}
+						{robot &&
+							(tab === "Robot" || tab === "Motion") &&
+							urdfChoices.length > 1 && (
+								<label className="robot-select">
+									{t("Select robot")}
+									<select
+										aria-label={t("Select robot")}
+										title={t(
+											"This folder contains more than one URDF. Choose which robot to open.",
+										)}
+										value={robot.path}
+										disabled={!!busy}
+										onChange={(e) => void openSiblingUrdf(e.target.value)}
+									>
+										{urdfChoices.map((path) => (
+											<option key={path} value={path}>
+												{path}
+											</option>
+										))}
+									</select>
+								</label>
+							)}
 						{tab === "Robot" &&
 							(robot ? (
 								<>
