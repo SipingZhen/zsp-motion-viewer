@@ -44,20 +44,24 @@ const g1Demos = [
 	],
 ] as const;
 
-export async function demoClips(
-	robot: Robot,
-	signal: AbortSignal,
-	folders: Folders,
-) {
-	const demos = robot.builtin === "bumi" ? bumiDemos : g1Demos;
-	return Promise.all(
+// Only binding the motion to the rig needs to wait for the model.
+export async function fetchDemo(key: "g1" | "bumi", signal: AbortSignal) {
+	signal.throwIfAborted();
+	const demos = key === "bumi" ? bumiDemos : g1Demos;
+	const files = await Promise.all(
 		demos.map(async ([name, url]) => {
 			const r = await fetch(url, { signal });
 			if (!r.ok) throw Error(`Cannot load ${name}`);
-			// Small samples can be inlined by Vite as data URLs without a suffix.
-			const bytes = new Uint8Array(await r.arrayBuffer());
-			const fields = numpy(bytes, bytes[0] === 0x50 && bytes[1] === 0x4b);
-			return prepare(name, fields, robot, folders);
+			return { name, bytes: new Uint8Array(await r.arrayBuffer()) };
 		}),
 	);
+	return (robot: Robot) => {
+		signal.throwIfAborted();
+		const folders: Folders = new Map();
+		return files.map(({ name, bytes }) => {
+			// Small samples can be inlined by Vite as data URLs without a suffix.
+			const fields = numpy(bytes, bytes[0] === 0x50 && bytes[1] === 0x4b);
+			return prepare(name, fields, robot, folders);
+		});
+	};
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { ui } from "./smoke-ui.mjs";
+import { text, ui } from "./smoke-ui.mjs";
 
 const browser = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
@@ -15,10 +15,15 @@ async function check(scenario) {
 	const { start, btn, frame } = ui(page);
 	const errors = [];
 	const requests = [];
+	const skins = [];
+	const tools = [];
 	page.on("pageerror", (error) => errors.push(error));
 	page.on("request", (req) => {
 		const path = new URL(req.url()).pathname;
 		if (/\/(g1|bumi)\//.test(path)) requests.push(path);
+		if (path.endsWith("/human/neutral_human.npz")) skins.push(path);
+		if (/\/(Analysis|Batch|terrain|GLTFLoader|OBJLoader)[.-]/.test(path))
+			tools.push(path);
 	});
 	await page.addInitScript((noWorker) => {
 		window.meshReads = [];
@@ -44,7 +49,12 @@ async function check(scenario) {
 		release = resolve;
 	});
 	try {
-		if (scenario === "cancel") {
+		if (scenario === "priority") {
+			await page.route("**/g1/head_link.STL", async (route) => {
+				await gate;
+				await route.continue();
+			});
+		} else if (scenario === "cancel") {
 			await page.route("**/bumi/meshes.zip", async (route) => {
 				await gate;
 				await route.continue();
@@ -64,7 +74,56 @@ async function check(scenario) {
 				(key) => performance.getEntriesByName(key).length > 0,
 				name,
 			);
-		if (scenario === "cancel") {
+		if (scenario === "order") {
+			await mark("smpl-ready");
+			const order = await page.evaluate(() =>
+				performance
+					.getEntriesByType("mark")
+					.map((e) => e.name)
+					.filter((name) => /^(g1|bumi|human|smpl)-ready$/.test(name)),
+			);
+			assert.deepEqual(order, [
+				"g1-ready",
+				"bumi-ready",
+				"human-ready",
+				"smpl-ready",
+			]);
+			assert.deepEqual(tools, []);
+			assert.equal(skins.length, 1);
+			assert.equal(await page.locator(".modal, footer").count(), 0);
+			await page.getByTestId("try-human").click();
+			await frame.waitFor();
+			await page
+				.locator(".dock")
+				.getByTitle(text("Switch BVH to SMPL skinned human"))
+				.click();
+			await page
+				.locator(".workspace-mode")
+				.filter({ hasText: "SMPL" })
+				.waitFor();
+			assert.equal(skins.length, 1);
+			await page
+				.locator(".dock")
+				.getByTitle(text("Switch BVH to skeleton"))
+				.click();
+			await page
+				.locator(".workspace-mode")
+				.filter({ hasText: "BVH" })
+				.waitFor();
+		} else if (scenario === "priority") {
+			await page.waitForFunction(() => window.submitted.length === 34);
+			assert.equal(
+				requests.filter((path) => path.includes("/bumi/")).length,
+				0,
+			);
+			assert.deepEqual(tools, []);
+			await page.getByTestId("try-bumi").click();
+			await frame.waitFor();
+			assert.match(await page.locator(".workspace-mode").innerText(), /Bumi/);
+			release();
+			await mark("g1-ready");
+			assert.match(await page.locator(".workspace-mode").innerText(), /Bumi/);
+		} else if (scenario === "cancel") {
 			await mark("g1-ready");
 			await page.getByTestId("try-human").click();
 			const compare = page.getByTestId("compare-demo");
@@ -134,7 +193,8 @@ async function check(scenario) {
 }
 
 try {
-	for (const scenario of ["cancel", "retry", "fallback"]) await check(scenario);
+	for (const scenario of ["order", "priority", "cancel", "retry", "fallback"])
+		await check(scenario);
 } finally {
 	await browser.close();
 }

@@ -20,7 +20,12 @@ function geometry(data: MeshData) {
 
 // Time out only stalled transfers. Slow connections may need longer than
 // 30 seconds overall, especially for the Bumi archive.
-async function download(base: string, name: string, signal: AbortSignal) {
+async function download(
+	base: string,
+	name: string,
+	signal: AbortSignal,
+	foreground: () => boolean,
+) {
 	for (let attempt = 0; ; attempt++) {
 		signal.throwIfAborted();
 		const controller = new AbortController();
@@ -30,7 +35,7 @@ async function download(base: string, name: string, signal: AbortSignal) {
 		try {
 			const response = await fetch(base + name, {
 				signal: controller.signal,
-				priority: "low",
+				priority: foreground() ? "high" : "low",
 			});
 			if (!response.ok) {
 				if (response.status >= 500 && !attempt) {
@@ -73,10 +78,12 @@ export class BuiltinAssets {
 		key: "g1" | "bumi",
 		signal: AbortSignal,
 		progress: (status: string) => void,
+		foreground = () => false,
 	) {
 		const base = `${import.meta.env.BASE_URL}${key}/`;
 		const path = key === "g1" ? "G1.urdf" : "Bumi.urdf";
-		const urdf = this.files.get(path) ?? (await download(base, path, signal));
+		const urdf =
+			this.files.get(path) ?? (await download(base, path, signal, foreground));
 		this.files.set(path, urdf);
 		const names =
 			key === "bumi"
@@ -87,7 +94,7 @@ export class BuiltinAssets {
 							(m) => m[1],
 						),
 					);
-		await builtinMeshes(this, base, names, signal, progress);
+		await builtinMeshes(this, base, names, signal, progress, foreground);
 		return {
 			path,
 			deferred:
@@ -114,9 +121,18 @@ async function builtinMeshes(
 	names: Set<string>,
 	signal: AbortSignal,
 	progress: (status: string) => void,
+	foreground: () => boolean,
 ) {
 	signal.throwIfAborted();
 	const missing = [...names].filter((name) => !files.has(name));
+	// The two large hands occur near the end of the URDF. Fetch them
+	// early so their transfers and parsing overlap the smaller parts.
+	const large = new Set([
+		"torso_link.STL",
+		"left_rubber_hand.STL",
+		"right_rubber_hand.STL",
+	]);
+	missing.sort((a, b) => Number(large.has(b)) - Number(large.has(a)));
 	const queue = missing.values();
 	const pending = new Map<
 		string,
@@ -167,7 +183,7 @@ async function builtinMeshes(
 	async function loadNext() {
 		for (const name of queue) {
 			try {
-				const file = await download(base, name, signal);
+				const file = await download(base, name, signal, foreground);
 				signal.throwIfAborted();
 				const meshes = await parse(file);
 				signal.throwIfAborted();

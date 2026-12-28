@@ -180,13 +180,15 @@ export async function bvhView(
 	skeleton: Robot,
 	skin: Robot | undefined,
 	signal: AbortSignal,
+	cachedProjection?: Clip,
 ): Promise<Take> {
 	signal.throwIfAborted();
 	const { clip, original, past, future, input } = t;
 	const alternate = { clip, original, past, future, input };
 	let target = t.alternate;
 	if (skin && (!target || t.projectedFrom !== clip)) {
-		const projection = await project(skeleton, clip, skin, signal);
+		const projection =
+			cachedProjection ?? (await project(skeleton, clip, skin, signal));
 		signal.throwIfAborted();
 		target = target
 			? rebaseSkin(target, projection)

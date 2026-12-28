@@ -52,7 +52,7 @@ import {
 	looseMeshes,
 	type Files,
 } from "./files";
-import { createPreload, whenIdle, type Demo } from "./preload";
+import { createPreload, warmTools, whenIdle, type Demo } from "./preload";
 import { dispose, mesh, urdf, type Robot } from "./robot";
 import {
 	links,
@@ -245,19 +245,27 @@ function App() {
 	const hasBvh = !!(skeleton ?? robot)?.bvhHierarchy;
 	const bvhMode = skeleton ? "skin" : "skeleton";
 	const [libraries, setLibraries] = useState(new Map<string, Library>());
-	const [preload] = useState(createPreload);
-	useEffect(() => preload.schedule(), [preload]);
+	const [preload] = useState(() => createPreload(buildDefaultHuman));
+	useEffect(() => preload.clear, [preload]);
 	const [downloads] = useState(() => new PlainExports());
 	const smplMeshModel = useRef<{ name: string; data: Fields } | undefined>(
 		undefined,
 	);
-	async function createDefaultHuman(signal: AbortSignal) {
+	async function buildDefaultHuman(signal: AbortSignal) {
 		const { loadDefaultSmplNeutral, buildSmplHuman } = await import("./human");
-		const model =
-			smplMeshModel.current ?? (await loadDefaultSmplNeutral(signal));
+		let model = smplMeshModel.current;
+		if (!model) {
+			model = await loadDefaultSmplNeutral(signal);
+			// Give input and painting a turn between decoding and skin construction.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			signal.throwIfAborted();
+			smplMeshModel.current = model;
+		}
 		signal.throwIfAborted();
-		smplMeshModel.current = model;
 		return buildSmplHuman(model?.name ?? "SMPL Neutral", model?.data);
+	}
+	function createDefaultHuman(signal: AbortSignal) {
+		return preload.smpl.takeModel(signal, () => {});
 	}
 	const [ghosts, setGhosts] = useState(initialGhosts);
 	const [leftWidth, setLeftWidth] = useState<number>();
@@ -319,6 +327,12 @@ function App() {
 		[robotItems, active.objects, extras],
 	);
 	const empty = items.length === 0;
+	const motionWorkspace = current !== 0;
+	const loadingFiles = !!busy;
+	useEffect(() => {
+		if (empty) preload.schedule();
+		else if (!loadingFiles) return warmTools(motionWorkspace);
+	}, [empty, loadingFiles, motionWorkspace, preload]);
 	const curves = useRef(new Map<number, CurvePreset>());
 	const proximity = useRef<
 		ReturnType<ReturnType<typeof viewer>["getProximity"]> | undefined
@@ -646,7 +660,8 @@ function App() {
 			validateBounds(target, alternateLimits);
 			const converted: Take[] = [];
 			for (const t of takes) {
-				converted.push(await bvhView(t, source, skin, signal));
+				const cached = skin && preload.projection(skin, t.clip);
+				converted.push(await bvhView(t, source, skin, signal, cached));
 				// Let the Cancel button run between clips in a long conversion.
 				if (converted.length < takes.length)
 					await new Promise((r) => setTimeout(r, 0));
@@ -1182,6 +1197,7 @@ function App() {
 			}
 			if (pendingModel) {
 				const { name, data, bytes } = pendingModel;
+				preload.smpl.clear();
 				smplMeshModel.current = { name, data };
 				void import("./human").then((m) => m.saveSmplNeutral(name, bytes));
 				message(

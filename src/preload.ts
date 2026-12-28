@@ -7,11 +7,17 @@ export type Demo = "g1" | "bumi" | "human";
 type Clips = { clip: Clip; input?: MotionInput }[];
 type Progress = (status: string) => void;
 
-const names = { g1: "Unitree G1", bumi: "Noetix Bumi", human: "BVH" };
+const names = {
+	g1: "Unitree G1",
+	bumi: "Noetix Bumi",
+	human: "BVH",
+	smpl: "SMPL",
+};
+type HumanBuilder = (signal: AbortSignal) => Promise<Robot>;
 
 // Until the first foreground consumer takes ownership, keep demos out of
 // the session's editable libraries, project exports and rig matching.
-function createDemo(key: Demo) {
+function createDemo(key: Demo | "smpl", buildHuman?: HumanBuilder) {
 	let pending: ReturnType<typeof start> | undefined;
 	let started = false;
 	function start() {
@@ -28,20 +34,43 @@ function createDemo(key: Demo) {
 		let preparation: ReturnType<BuiltinAssets["prepare"]> | undefined;
 		let model: Promise<Robot> | undefined;
 		let samples: Promise<Clips> | undefined;
+		let motions: Promise<(robot: Robot) => Clips> | undefined;
+
+		function fetchMotions() {
+			if (key !== "g1" && key !== "bumi")
+				throw Error("Unexpected motion source");
+			motions ??= import("./demo")
+				.then(({ fetchDemo }) => fetchDemo(key, signal))
+				.catch((error) => {
+					motions = undefined;
+					throw error;
+				});
+			return motions;
+		}
 
 		function prepare() {
-			if (key === "human")
-				return Promise.resolve({ path: "walk_demo.bvh", deferred: false });
-			preparation ??= assets.prepare(key, signal, report).catch((error) => {
-				// Retain the successful meshes, but let the next request fill gaps.
-				preparation = undefined;
-				throw error;
-			});
+			if (key === "human" || key === "smpl")
+				return Promise.resolve({
+					path: key === "human" ? "walk_demo.bvh" : "builtin://smpl-human",
+					deferred: false,
+				});
+			preparation ??= assets
+				.prepare(key, signal, report, () => listeners.size > 0)
+				.catch((error) => {
+					// Retain the successful meshes, but let the next request fill gaps.
+					preparation = undefined;
+					throw error;
+				});
 			return preparation;
 		}
 		async function build(path: string) {
 			signal.throwIfAborted();
 			report("Building robot");
+			if (key === "smpl") {
+				if (!buildHuman) throw Error("Missing human builder");
+				samples = Promise.resolve([]);
+				return buildHuman(signal);
+			}
 			if (key === "human") {
 				const { parseBvh, buildBvhDemoText } = await import("./motion/bvh");
 				signal.throwIfAborted();
@@ -66,8 +95,11 @@ function createDemo(key: Demo) {
 		function clips(robot: Robot) {
 			if (!samples) {
 				report("Loading example motions");
-				samples = import("./demo")
-					.then(({ demoClips }) => demoClips(robot, signal, new Map()))
+				samples = fetchMotions()
+					.then((bind) => {
+						motions = undefined;
+						return bind(robot);
+					})
 					.catch((error) => {
 						samples = undefined;
 						throw error;
@@ -77,7 +109,12 @@ function createDemo(key: Demo) {
 		}
 		return {
 			controller,
+			ready: undefined as { model: Robot; clips: Clips } | undefined,
 			prepare,
+			prefetchMotions() {
+				if (!samples && (key === "g1" || key === "bumi"))
+					return fetchMotions().catch(() => {});
+			},
 			getModel,
 			clips,
 			listeners,
@@ -98,16 +135,22 @@ function createDemo(key: Demo) {
 		pending ??= start();
 		const task = pending;
 		try {
-			const { path, deferred } = await task.prepare();
+			const assets = task.prepare();
+			// Fetch samples alongside meshes, including in download-only mode.
+			const motions = task.prefetchMotions();
+			const { path, deferred } = await assets;
 			if (pending !== task) return;
 			if (deferred) {
-				performance.mark(`${key}-downloaded`);
+				await motions;
+				if (pending === task) performance.mark(`${key}-downloaded`);
 				return;
 			}
 			const model = await task.getModel(path);
 			if (pending !== task) return;
-			await task.clips(model);
-			if (pending === task) performance.mark(`${key}-ready`);
+			const clips = await task.clips(model);
+			if (pending !== task) return;
+			task.ready = { model, clips };
+			if (key !== "smpl") performance.mark(`${key}-ready`);
 		} catch {
 			// A failed background request is retried on demand, without a dialog.
 		}
@@ -159,13 +202,24 @@ function createDemo(key: Demo) {
 	function clear() {
 		pending?.clear();
 		pending = undefined;
+		started = false;
 	}
-	return { warm, borrow, takeModel, clear };
+	return {
+		warm,
+		borrow,
+		takeModel,
+		clear,
+		get ready() {
+			return pending?.ready;
+		},
+	};
 }
 
 // Wait for each job to settle, then give the browser another idle period.
-// The two queues keep small tool modules independent of large downloads.
-function idleQueue(jobs: (() => Promise<unknown>)[]) {
+function idleQueue(
+	jobs: (() => Promise<unknown>)[],
+	after = Promise.resolve(),
+) {
 	let stopped = false;
 	let cancel: (() => void) | undefined;
 	function next() {
@@ -177,40 +231,72 @@ function idleQueue(jobs: (() => Promise<unknown>)[]) {
 				.then(next);
 		});
 	}
-	next();
+	void after.then(next);
 	return () => {
 		stopped = true;
 		cancel?.();
 	};
 }
 
-export function createPreload() {
+export function createPreload(buildHuman?: HumanBuilder) {
 	const g1 = createDemo("g1");
 	const bumi = createDemo("bumi");
 	const human = createDemo("human");
+	const smpl = createDemo("smpl", buildHuman);
+	const projections = new WeakMap<Robot, { source: Clip; clip: Clip }>();
+	async function warmSkin() {
+		if (buildHuman && human.ready) await smpl.warm();
+	}
+	async function projectWalk() {
+		const { retargetBvhToSmpl } = await import("./motion/bvh");
+		// Retargeting poses both rigs. Never touch them after a foreground
+		// consumer has taken ownership or replaced the default skin.
+		const skeleton = human.ready;
+		const skin = smpl.ready?.model;
+		if (!skeleton || !skin) return;
+		const source = skeleton.clips[0].clip;
+		const clip = retargetBvhToSmpl(skeleton.model, source, skin);
+		projections.set(skin, { source, clip });
+		performance.mark("smpl-ready");
+	}
 	let cancelModels: (() => void) | undefined;
-	let cancelTools: (() => void) | undefined;
 	function clear() {
 		cancelModels?.();
-		cancelTools?.();
+		cancelModels = undefined;
 		g1.clear();
 		bumi.clear();
 		human.clear();
+		smpl.clear();
 	}
 	function schedule() {
-		cancelModels = idleQueue([g1.warm, bumi.warm]);
-		cancelTools = idleQueue([
-			() => import("./Analysis"),
-			human.warm,
-			() => import("./studio/Batch"),
-			() => import("./studio/surface"),
-			() => import("./terrain"),
-			() => import("three/examples/jsm/loaders/OBJLoader.js"),
-			() => import("three/examples/jsm/loaders/GLTFLoader.js"),
-		]);
-		return clear;
+		// Start G1 immediately. A foreground selection can still borrow any
+		// demo directly, even while the background queue is waiting.
+		cancelModels ??= idleQueue(
+			[bumi.warm, human.warm, warmSkin, projectWalk],
+			g1.warm(),
+		);
 	}
-	return { g1, bumi, human, schedule, clear };
+	function projection(skin: Robot, source: Clip) {
+		const cached = projections.get(skin);
+		return cached?.source === source ? cached.clip : undefined;
+	}
+	return { g1, bumi, human, smpl, projection, schedule, clear };
+}
+
+export function warmTools(motion: boolean) {
+	const analysis = [
+		() => import("./Analysis"),
+		() => import("./studio/Batch"),
+		() => import("./studio/surface"),
+	];
+	const geometry = [
+		() => import("./terrain"),
+		() => import("three/examples/jsm/loaders/OBJLoader.js"),
+		() => import("three/examples/jsm/loaders/GLTFLoader.js"),
+	];
+	return idleQueue(
+		motion ? [...analysis, ...geometry] : [...geometry, ...analysis],
+	);
 }
 
 // Leave a paint between mounting the welcome screen and requesting idle time.
