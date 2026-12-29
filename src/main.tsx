@@ -69,7 +69,11 @@ import type { viewer } from "./view";
 import type { Probe } from "./probe";
 import { type Clip, still, output, validateClip } from "./motion";
 import { MotionSettings } from "./MotionSettings";
-import { type Fields, isHeightfield, type MotionEntry } from "./motion/adapters";
+import {
+	type Fields,
+	isHeightfield,
+	type MotionEntry,
+} from "./motion/adapters";
 import {
 	prepare,
 	sourceOptions,
@@ -926,9 +930,8 @@ function App() {
 		}
 		try {
 			const paths = [...files.keys()].sort();
-			const urdfPaths = paths.filter((n) => /\.urdf$/i.test(n));
-			// Open the first URDF. The rest stay in the same file set for the selector.
-			const robots = urdfPaths.slice(0, 1);
+			const robots = paths.filter((n) => /\.urdf$/i.test(n));
+			const candidates = robots.map((path) => ({ path }));
 			let bot = robot;
 			if (demo) {
 				const saved = groups.get(demo);
@@ -984,7 +987,6 @@ function App() {
 			const pyConfigs = paths.filter((n) => /\.py$/i.test(n));
 			const sdfs = paths.filter((n) => /\.sdf$/i.test(n));
 			const usedMeshes = new Set<string>([
-				...(bot?.usedMeshes ?? []),
 				...imported.flatMap((m) => [...(m.usedMeshes ?? [])]),
 			]);
 			const objects: Item[] = [];
@@ -1004,13 +1006,14 @@ function App() {
 			}
 			// Spare copies inside a robot package are not scene objects. They would
 			// sit on the world origin, which is the robot's feet.
-			const assets = looseMeshes(paths, usedMeshes, urdfPaths.length);
+			const assets = looseMeshes(paths, usedMeshes, robots.length);
 			for (const path of assets) {
 				loading(`Opening ${path}`);
 				try {
-					const geo = await mesh(files, path);
+					const dependencies = new Set<string>();
+					const geo = await mesh(files, path, dependencies);
 					if (token !== job.current) return;
-					objects.push(object(path, geo, -1, { files, path }));
+					objects.push(object(path, geo, -1, { files, path, dependencies }));
 				} catch (e) {
 					errors.push(`${path} · ${String(e)}`);
 				}
@@ -1054,7 +1057,12 @@ function App() {
 					motionCount--;
 					continue;
 				}
-				const target = robotForMotion(path, imported) ?? robotModel;
+				// Include failed URDFs in the lookup so their motions never silently
+				// fall through to another robot with similarly named joints.
+				const owner = robotForMotion(path, candidates);
+				const target = owner
+					? imported.find((m) => m.path === owner.path)
+					: robotModel;
 				let entries: MotionEntry[];
 				try {
 					entries = await readMotion(file, signal);
@@ -1127,6 +1135,8 @@ function App() {
 								take({ ...clip, order: channels(humanModel) }),
 							);
 						} else {
+							if (owner && !target)
+								throw Error(`Could not load robot: ${owner.path}`);
 							if (!robotModel) {
 								robotModel =
 									groups.get("g1")?.robot ??
@@ -1356,10 +1366,11 @@ function App() {
 		refresh((n) => n + 1);
 	}
 	function addShape(ball: boolean) {
-		const o = object(
-			(ball ? "Sphere " : "Box ") + (extras.length + 1),
-			primitive(ball),
-		);
+		const prefix = ball ? "Sphere " : "Box ";
+		const names = new Set(items.map((item) => item.name));
+		let n = extras.length + 1;
+		while (names.has(prefix + n)) n++;
+		const o = object(prefix + n, primitive(ball));
 		o.body.position.set(
 			robot?.root.position.x || 0,
 			(robot?.root.position.y || 0) + 0.5,
@@ -1374,11 +1385,14 @@ function App() {
 			...o.body.position.toArray(),
 			...o.body.quaternion.toArray(),
 		];
+		const names = new Set(clip.tracks.map((track) => track.name));
+		let name = o.name;
+		for (let n = 2; names.has(name); n++) name = `${o.name} (${n})`;
 		const appendTrack = (base: Clip): Clip => ({
 			...base,
-			name: `${base.name} + ${o.name}`,
+			name: `${base.name} + ${name}`,
 			rows: base.rows.map((row) => [...row, ...transform]),
-			tracks: [...base.tracks, { name: o.name, index: base.rows[0].length }],
+			tracks: [...base.tracks, { name, index: base.rows[0].length }],
 		});
 		const copy = take(appendTrack(clip));
 		if (skeleton && active.alternate) {
@@ -1386,7 +1400,7 @@ function App() {
 			copy.alternate = { clip: native, original: native, past: [], future: [] };
 			copy.projectedFrom = native;
 		}
-		const track = object(o.name, o.geometry, index, o.source);
+		const track = object(name, o.geometry, index, o.source);
 		for (const placeholder of copy.objects) dispose(placeholder.body);
 		copy.objects = active.objects.map((existing, i) =>
 			duplicate(existing, copy.clip.tracks[i].index),
@@ -1505,11 +1519,8 @@ function App() {
 		const { token, signal } = beginJob();
 		loading(lang === "zh" ? "打开项目" : "Opening project");
 		try {
-			const saved = await unpack(
-				project,
-				createDefaultHuman,
-				signal,
-				(key) => preload[key].takeModel(signal, loading),
+			const saved = await unpack(project, createDefaultHuman, signal, (key) =>
+				preload[key].takeModel(signal, loading),
 			);
 			const group = saved.groups.get(saved.current);
 			if (!group) throw Error("Missing group");
@@ -1570,12 +1581,18 @@ function App() {
 		}
 	}
 	const activeKey = robot ? modelKey(skeleton ?? robot) : "";
-	const urdfChoices = robot
-		? [...robot.files.keys()]
-				.filter((n) => /\.urdf$/i.test(n))
-				.sort((a, b) => a.localeCompare(b))
-		: [];
-	const models = modelOptions(sessionGroups());
+	const groups = sessionGroups();
+	const models = modelOptions(groups);
+	const urdfChoices = new Map(
+		[...groups]
+			.filter(
+				([, group]) =>
+					group.robot.files === robot?.files &&
+					group.robot.importOrder !== undefined,
+			)
+			.map(([key, group]) => [group.robot.path, key] as const)
+			.sort(([a], [b]) => a.localeCompare(b)),
+	);
 	async function loadDemo(key: string, signal: AbortSignal) {
 		if (key !== "g1" && key !== "bumi" && key !== "human")
 			throw Error("Unknown robot");
@@ -1616,45 +1633,11 @@ function App() {
 			if (token === job.current) loading("");
 		}
 	}
-	function switchModel(key: string) {
+	function switchModel(key: string, motionTab = true) {
 		void withModels([key], (groups) => {
 			const target = groups.get(key);
-			if (target) openGroup(groups, target, true);
+			if (target) openGroup(groups, target, motionTab);
 		});
-	}
-	async function openSiblingUrdf(path: string) {
-		if (!robot || path === robot.path || busy || !robot.files.has(path)) return;
-		const { token, signal } = beginJob();
-		loading(`URDF · ${path}`);
-		const staged = new Set<Robot>();
-		try {
-			const model = await urdf(robot.files, path);
-			staged.add(model);
-			signal.throwIfAborted();
-			model.importOrder = robot.importOrder;
-			const groups = sessionGroups();
-			const saved = groups.get(activeKey);
-			groups.delete(activeKey);
-			let group: Library;
-			try {
-				group = bindRobot(model, saved, folders);
-			} catch {
-				group = bindRobot(model, undefined, folders);
-			}
-			groups.set(modelKey(model), group);
-			openGroup(groups, group, tab === "Motion");
-			staged.delete(model);
-		} catch (error) {
-			signal.throwIfAborted();
-			if (token === job.current) {
-				warn([`${path} · ${String(error)}`]);
-				show("Import report");
-			}
-		} finally {
-			for (const model of staged)
-				if (!retained.current.has(model)) dispose(model.root);
-			if (token === job.current) loading("");
-		}
 	}
 	function displayPair(
 		groups: Map<string, Library>,
@@ -1986,7 +1969,7 @@ function App() {
 						)}
 						{robot &&
 							(tab === "Robot" || tab === "Motion") &&
-							urdfChoices.length > 1 && (
+							urdfChoices.size > 1 && (
 								<label className="robot-select">
 									{t("Select robot")}
 									<select
@@ -1996,9 +1979,12 @@ function App() {
 										)}
 										value={robot.path}
 										disabled={!!busy}
-										onChange={(e) => void openSiblingUrdf(e.target.value)}
+										onChange={(e) => {
+											const key = urdfChoices.get(e.target.value);
+											if (key) switchModel(key, tab === "Motion");
+										}}
 									>
-										{urdfChoices.map((path) => (
+										{[...urdfChoices.keys()].map((path) => (
 											<option key={path} value={path}>
 												{path}
 											</option>

@@ -12,10 +12,9 @@ import {
 } from "lucide-react";
 import { rpy } from "./motion";
 import { transitionRange, type Blend, type Change } from "./motion/editor";
-import { lazy, Suspense } from "react";
-const Analysis = lazy(() =>
-	import("./Analysis").then((m) => ({ default: m.Analysis })),
-);
+import { lazyTool } from "./LazyTool";
+import { loadAnalysis } from "./loadModule";
+const Analysis = lazyTool(loadAnalysis);
 import {
 	jointBounds,
 	effectiveJointLimits,
@@ -404,19 +403,18 @@ export function Inspector({
 									</button>
 								)}
 							</section>
-							<Suspense>
-								<Analysis
-									stage={s}
-									target={target}
-									frame={frame}
-									seek={seek}
-									limitConfig={limitConfig}
-									loadLimits={loadLimits}
-									clearLimits={clearLimits}
-									savedProbes={savedProbes}
-									recordRequest={recordRequest}
-								/>
-							</Suspense>
+
+							<Analysis
+								stage={s}
+								target={target}
+								frame={frame}
+								seek={seek}
+								limitConfig={limitConfig}
+								loadLimits={loadLimits}
+								clearLimits={clearLimits}
+								savedProbes={savedProbes}
+								recordRequest={recordRequest}
+							/>
 						</>
 					)}
 					<section>

@@ -121,11 +121,35 @@ function unitFor(
 	return unit;
 }
 
-function fromItem(item: Item): Spec {
+// Older projects and imported motions can have several tracks with the
+// same name. Keep the original names for export and label each curve uniquely.
+function objectLabels(c: Clip) {
+	const names = new Set(c.tracks.map((track) => track.name));
+	const used = new Set<string>();
+	return c.tracks.map(({ name }) => {
+		let label = name;
+		if (used.has(label)) {
+			let n = 2;
+			do label = `${name} (${n++})`;
+			while (names.has(label) || used.has(label));
+		}
+		used.add(label);
+		return label;
+	});
+}
+
+function fromItem(item: Item, c: Clip): Spec {
 	const l = item.link;
 	const base = { id: 0, color: colors[0], axis: 1 };
 	if (!l)
-		return { ...base, source: "Object", name: item.name, metric: "Position" };
+		return {
+			...base,
+			source: "Object",
+			name:
+				objectLabels(c)[c.tracks.findIndex((t) => t.index === item.index)] ??
+				item.name,
+			metric: "Position",
+		};
 	if (l.index >= 0)
 		return { ...base, source: "Joint", name: l.joint, metric: "Position" };
 	if (l.type === "root")
@@ -301,7 +325,7 @@ function series(
 				}
 			}
 		} else if (source === "Object") {
-			const track = c.tracks.find((t) => t.name === name);
+			const track = c.tracks[objectLabels(c).indexOf(name)];
 			if (track) values = c.rows.map((r) => r[track.index + 2]);
 		} else if (metric === "Root spin") {
 			unit = "rad/s";
@@ -771,20 +795,23 @@ export function Analysis({
 	useEffect(() => {
 		stage.curves?.change({ specs: custom, layout, limits: showLimits });
 	}, [custom, layout, showLimits, stage.curves]);
-	const specs = useMemo(() => custom ?? [fromItem(target)], [custom, target]);
+	const specs = useMemo(
+		() => custom ?? [fromItem(target, c)],
+		[custom, target, c],
+	);
 	const names = useMemo(
 		() => ({
 			Joint: robot?.joints.map((j) => j.joint) ?? [],
 			Link: items.filter((i) => i.link).map((i) => i.name),
 			Root: [""],
-			Object: c.tracks.map((t) => t.name),
+			Object: objectLabels(c),
 			Probe: [
 				...(probe ? ["Live probe"] : []),
 				...savedProbes.map((p) => p.name),
 			],
 			Contact: c.contacts?.names ?? [],
 		}),
-		[robot, items, c.tracks, c.contacts, probe, savedProbes],
+		[robot, items, c, probe, savedProbes],
 	);
 
 	const handledRecord = useRef(0);
@@ -792,7 +819,7 @@ export function Analysis({
 		if (!recordRequest || recordRequest.key === handledRecord.current) return;
 		handledRecord.current = recordRequest.key;
 		set((old) => {
-			const base = old ?? [fromItem(target)];
+			const base = old ?? [fromItem(target, c)];
 			if (base.length >= colors.length) return base;
 			const color =
 				colors.find((col) => !base.some((s) => s.color === col)) ??
@@ -813,7 +840,7 @@ export function Analysis({
 				},
 			];
 		});
-	}, [recordRequest, target, robot]);
+	}, [recordRequest, target, robot, c]);
 
 	const axesList = useMemo(
 		() => [...new Set(specs.map((s) => s.axis))].sort((a, b) => a - b),

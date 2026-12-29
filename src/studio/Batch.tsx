@@ -6,10 +6,10 @@ import type { Take } from "../motion/library";
 import type { Robot } from "../robot";
 import type { Clip } from "../motion";
 import { useLang } from "../i18n";
-import { archiveName } from "../motion/batch";
+import { archiveName, convertBatch } from "../motion/batch";
 import { frameCount, resample } from "../motion/resample";
 import { summary } from "../motion/summary";
-import { runWorker } from "../motion/importer";
+import { runWorker, WorkerUnavailable } from "../motion/importer";
 import { download } from "./video";
 
 type Props = {
@@ -67,6 +67,31 @@ export default function Batch({
 				eulerAxis,
 			})),
 		};
+		const options = { fps, ext, alphabetic, up };
+		let useWorkers = typeof Worker === "function";
+		async function convert(clip: Clip) {
+			if (useWorkers) {
+				let worker: Worker | undefined;
+				try {
+					worker = new Worker(
+						new URL("../motion/batchWorker.ts", import.meta.url),
+						{ type: "module" },
+					);
+					return await runWorker<string | Uint8Array>(
+						worker,
+						{ clip, model, options },
+						job.signal,
+					);
+				} catch (error) {
+					if (worker && !(error instanceof WorkerUnavailable)) throw error;
+					useWorkers = false;
+				}
+			}
+			// Let cancellation and progress updates run between local conversions.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			job.signal.throwIfAborted();
+			return convertBatch(clip, model, options);
+		}
 		setBusy(true);
 		setResults(new Map());
 		fail("");
@@ -75,13 +100,8 @@ export default function Batch({
 				if (job.signal.aborted) return;
 				setResults((prev) => new Map(prev).set(id, "…"));
 				try {
-					const data = await runWorker<string | Uint8Array>(
-						new Worker(new URL("../motion/batchWorker.ts", import.meta.url), {
-							type: "module",
-						}),
-						{ clip, model, options: { fps, ext, alphabetic, up } },
-						job.signal,
-					);
+					const data = await convert(clip);
+					if (job.signal.aborted) return;
 					const path = archiveName(input?.name ?? clip.name, ext, used);
 					files[path] = typeof data === "string" ? strToU8(data) : data;
 					setResults((prev) => new Map(prev).set(id, `✓ ${path}`));
@@ -91,9 +111,10 @@ export default function Batch({
 				}
 			}
 			if (Object.keys(files).length && !job.signal.aborted) {
+				// fflate also creates workers to compress large entries.
 				const stop = zip(
 					files,
-					{ level: ext === "npz" ? 0 : 4 },
+					{ level: !useWorkers || ext === "npz" ? 0 : 4 },
 					(err, data) => {
 						if (job.signal.aborted) return;
 						if (err) fail(String(err));

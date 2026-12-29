@@ -58,6 +58,17 @@ for (const file of stls) {
 	assert(readFileSync(`public/${file}`).equals(packed[name]), file);
 }
 
+const bumi = unzipSync(readFileSync("dist/bumi/meshes.zip"));
+const bumiNames = new Set(
+	Array.from(
+		read("dist/bumi/Bumi.urdf").matchAll(/filename="([^"]+\.STL)"/g),
+		([, name]) => name,
+	),
+);
+assert(bumiNames.size > 0);
+assert.deepEqual(Object.keys(bumi).sort(), [...bumiNames].sort());
+for (const name of bumiNames) assert(bumi[name].length > 0, name);
+
 for (const file of ["LICENSE", "LICENSE.en"]) {
 	assert.equal(read(`dist/${file}.txt`), read(file), file);
 }

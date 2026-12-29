@@ -7,6 +7,23 @@ function g1Archive(): Plugin {
 	return {
 		name: "g1-archive",
 		apply: "build",
+		transformIndexHtml() {
+			// Start the production archive alongside the entry script. The
+			// development server loads individual meshes instead.
+			return [
+				{
+					tag: "link",
+					attrs: {
+						rel: "preload",
+						as: "fetch",
+						crossorigin: "",
+						href: "/g1/meshes.zip",
+						fetchpriority: "low",
+					},
+					injectTo: "head",
+				},
+			];
+		},
 		async buildStart() {
 			const dir = "public/g1/";
 			const xml = await this.fs.readFile(`${dir}G1.urdf`, { encoding: "utf8" });

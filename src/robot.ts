@@ -17,7 +17,11 @@ export function dispose(o: T.Object3D) {
 }
 const material = (color: T.ColorRepresentation = 0xc3c4c5) =>
 	new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.19 });
-export async function mesh(files: Files, path: string) {
+export async function mesh(
+	files: Files,
+	path: string,
+	dependencies?: Set<string>,
+) {
 	const f = files.get(path);
 	if (!f) throw Error(`Missing ${path}`);
 	if (/\.stl$/i.test(path)) {
@@ -43,7 +47,9 @@ export async function mesh(files: Files, path: string) {
 	const manager = new T.LoadingManager();
 	manager.setURLModifier((uri) => {
 		if (uri.startsWith("data:") || uri.startsWith("blob:")) return uri;
-		const asset = files.get(resolve(files, path, uri));
+		const key = resolve(files, path, uri);
+		const asset = files.get(key);
+		dependencies?.add(key);
 		if (!asset) throw Error(`Missing ${uri}`);
 		const url = URL.createObjectURL(asset);
 		urls.push(url);
@@ -196,7 +202,7 @@ export async function urdf(
 			const key = resolve(files, path, g.getAttribute("filename") || "");
 			usedMeshes.add(key);
 			frame.userData.meshPath = key;
-			if (!cache.has(key)) cache.set(key, mesh(files, key));
+			if (!cache.has(key)) cache.set(key, mesh(files, key, usedMeshes));
 			const loaded = await cache.get(key);
 			if (!loaded) throw Error(key);
 			shape = loaded.clone();

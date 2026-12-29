@@ -29,8 +29,19 @@ export function interpolate(
 				j.index,
 				readRotation(a, j.index).slerp(readRotation(b, j.index), t),
 			);
-		else if (j.type === "continuous")
-			out[j.index] = a[j.index] + delta(a[j.index], b[j.index], true) * t;
+		else if (j.type === "continuous") {
+			const k = j.index;
+			// Outside the principal interval the values encode explicit turns.
+			// Keep short-arc samples wrapped so resampling twice is stable.
+			if (
+				Math.abs(a[k]) <= Math.PI &&
+				Math.abs(b[k]) <= Math.PI &&
+				Math.abs(b[k] - a[k]) > Math.PI
+			) {
+				const angle = a[k] + delta(a[k], b[k], true) * t;
+				out[k] = Math.atan2(Math.sin(angle), Math.cos(angle));
+			}
+		}
 	return out;
 }
 export function sample(c: Clip, time: number, robot: Rig) {

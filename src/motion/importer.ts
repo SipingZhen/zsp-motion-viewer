@@ -14,6 +14,8 @@ export function readMotion(
 	});
 	return runWorker<MotionEntry[]>(worker, file, signal);
 }
+export class WorkerUnavailable extends Error {}
+
 export function runWorker<T>(
 	worker: Worker,
 	payload: unknown,
@@ -26,7 +28,10 @@ export function runWorker<T>(
 		signal.addEventListener("abort", cancel, { once: true });
 		worker.onmessage = ({ data }) =>
 			data.error ? reject(Error(data.error)) : resolve(data.fields);
-		worker.onerror = (e) => reject(Error(e.message));
+		worker.onerror = (e) => {
+			e.preventDefault();
+			reject(new WorkerUnavailable(e.message));
+		};
 		worker.onmessageerror = () =>
 			reject(Error("Cannot decode worker response"));
 		worker.postMessage(payload);

@@ -38,7 +38,7 @@ Open the URL printed by Vite. Start with a demo or drag your own files into the 
 3. Choose **Quality CSV** to scan the selection with the current thresholds. The viewer downloads `motion-quality.csv` as UTF-8 with a BOM. Each issue interval includes the clip path, FPS, frame count, issue type, affected item, inclusive frame and time range, peak value, and unit. Frame numbers start at zero. The report includes every interval even when the UI reaches its 10,000-interval limit. Passing clips and failed scans each get a row. Cancelling discards the partial report.
 4. Use the batch conversion panel to preview a resampled copy or export a ZIP. A batch covers the current rig's clips across imports and excludes the rest pose. Switch rigs to process another group. Failed conversions leave the source clips intact.
 
-Keep the source frame rate or select 30, 50, 60, 100, or 120 FPS. The viewer rounds the duration times the target FPS to get the interval count, preserves both endpoints, and uses linear and spherical interpolation. Contact labels carry forward from the preceding frame. Each output can contain up to 250,000 frames. Preview copies start unchecked so you can compare them with the originals before exporting.
+Keep the source frame rate or select 30, 50, 60, 100, or 120 FPS. The viewer rounds the duration times the target FPS to get the interval count, preserves both endpoints, and uses linear and spherical interpolation. Continuous joints take the shortest arc when both angles are within ±180°. Otherwise the viewer interpolates the supplied angles to preserve explicit turns. Contact labels carry forward from the preceding frame. Each output can contain up to 250,000 frames. Preview copies start unchecked so you can compare them with the originals before exporting.
 
 ZIP exports preserve relative folders and number duplicate names. Choose model order or alphabetical joint order. JSON and NPZ support Z-up or Y-up and retain valid velocities, torques, and contacts. Batch CSV uses Z-up and includes time, pose, and joint positions. All three use right-handed coordinates, meters, radians, and XYZW quaternions.
 
@@ -157,9 +157,11 @@ AMASS SMPL-H and SMPL-X default to Z-up unless `up_axis` says otherwise. The vie
 
 ### Startup and caching
 
-The welcome screen starts empty. The browser prioritizes G1 and its sample motions, then schedules Bumi (about 9.8 MB compressed), BVH, and SMPL during idle time. Production builds pack all 35 G1 meshes into a lossless ZIP (about 8.7 MB, down from 19.7 MB). For each robot the browser requests the URDF and ZIP in parallel. The dev server uses the original G1 meshes, which also serve as a fallback if the production archive fails. Selecting a demo reuses work in progress. Unopened demos stay out of motion libraries and saved projects.
+The welcome screen starts empty. The browser prioritizes G1 and its sample motions, then schedules Bumi (about 9.8 MB compressed), BVH, and SMPL during idle time. The production page requests the G1 archive at low priority alongside the entry script. Production builds pack all 35 G1 meshes into a lossless ZIP (about 8.7 MB, down from 19.7 MB). For each robot the browser requests the URDF and ZIP in parallel. The dev server uses the original G1 meshes, which also serve as a fallback if the production archive fails. Selecting a demo reuses work in progress. Unopened demos stay out of motion libraries and saved projects.
 
-Built-in robot downloads retry once after a network error, 30 seconds without data, or a server 5xx response. Later attempts fetch only missing meshes. If a worker cannot start, the browser downloads the files and defers unpacking and parsing until you open the model. Clearing the session releases these caches.
+Built-in robot downloads retry once after a network error, 30 seconds without data, or a server 5xx response. Later attempts fetch only missing G1 meshes. An incomplete Bumi archive is downloaded again on the next attempt. If a worker cannot start, the browser downloads the files and defers unpacking and parsing until you open the model. Clearing the session releases these caches.
+
+If the analysis or batch tool fails to load, click **Retry** in the tool to keep your session and edits. Without workers, the browser converts clips one at a time on the main thread. Large clips may briefly slow the interface.
 
 ## Privacy and static deployment
 
@@ -184,7 +186,7 @@ VIEWER_LANG=en npm run test:browser
 LAFAN1=1 node smoke.mjs
 ```
 
-Use Node.js 22.22 or later for the browser tests. The eight suites run in Chinese by default. The English run switches languages through the UI. Override `/usr/bin/google-chrome` and `http://localhost:5173` with the `CHROME` and `URL` environment variables. Deploy the static files in `dist/`. Vite may warn that the initial JavaScript bundle exceeds 500 kB.
+Use Node.js 22.22 or later for the browser tests. The nine suites run in Chinese by default. The English run switches languages through the UI. Override `/usr/bin/google-chrome` and `http://localhost:5173` with the `CHROME` and `URL` environment variables. Deploy the static files in `dist/`. Vite may warn that the initial JavaScript bundle exceeds 500 kB.
 
 - The G1 model uses the [Unitree 29-DoF URDF](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/g1_description) with local mesh paths. See the [URDF license](public/g1/LICENSE-URDF).
 - The 35 STL files come from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1). Waist and torso files were renamed to match the mesh names. See the [mesh license](public/g1/LICENSE).

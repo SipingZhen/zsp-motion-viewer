@@ -110,3 +110,27 @@ it.each(["Bumi.urdf", "meshes.zip"])(
 		expect(fetch.mock.calls[2][0]).toMatch(missing);
 	},
 );
+
+it("rejects incomplete Bumi archives without a worker and can fetch a replacement", async () => {
+	vi.stubGlobal("Worker", undefined);
+	const { zipSync } = await import("fflate");
+	const fetch = vi.fn(async (url: string) =>
+		url.endsWith(".urdf")
+			? new Response('<mesh filename="base.STL"/>')
+			: new Response(new Uint8Array(zipSync({}))),
+	);
+	vi.stubGlobal("fetch", fetch);
+	const assets = new BuiltinAssets();
+	const signal = new AbortController().signal;
+	await assets.prepare("bumi", signal, () => {});
+	await expect(assets.extractArchive(signal, () => {})).rejects.toThrow(
+		"Incomplete Bumi",
+	);
+	fetch.mockResolvedValueOnce(
+		new Response(new Uint8Array(zipSync({ "base.STL": new Uint8Array([1]) }))),
+	);
+	await assets.prepare("bumi", signal, () => {});
+	await assets.extractArchive(signal, () => {});
+	expect(assets.files.has("base.STL")).toBe(true);
+	expect(fetch).toHaveBeenCalledTimes(3);
+});

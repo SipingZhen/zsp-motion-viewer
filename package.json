@@ -16,7 +16,7 @@
 		"build": "tsc && vite build",
 		"typecheck": "tsc",
 		"test": "vitest run",
-		"test:browser": "node preload-smoke.mjs && node smoke.mjs && node robot-smoke.mjs && node analysis-smoke.mjs && node regression-smoke.mjs && node studio-smoke.mjs && node batch-smoke.mjs && node review-smoke.mjs",
+		"test:browser": "node preload-smoke.mjs && node smoke.mjs && node robot-smoke.mjs && node analysis-smoke.mjs && node regression-smoke.mjs && node studio-smoke.mjs && node batch-smoke.mjs && node review-smoke.mjs && node recovery-smoke.mjs",
 		"lint": "biome lint src",
 		"check:release": "npm run typecheck && node check-release.mjs"
 	},

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
-import { type Files, resolve } from "../files";
+import type { Files } from "../files";
 import type { CurvePreset } from "../Analysis";
 import { type Clip, validateClip } from "../motion";
 import {
@@ -104,12 +104,6 @@ export async function pack(session: Session, signal: AbortSignal) {
 			signal.throwIfAborted();
 			const file = files.get(path);
 			if (!file) throw Error(`Missing asset ${path}`);
-			if (/\.gltf$/i.test(path)) {
-				const doc = JSON.parse(await file.text());
-				for (const resource of [...(doc.buffers ?? []), ...(doc.images ?? [])])
-					if (resource.uri && !resource.uri.startsWith("data:"))
-						pathsSet.add(resolve(files, path, resource.uri));
-			}
 			let key = sources.get(file);
 			if (!key) {
 				key = `assets/${sources.size}`;
@@ -130,7 +124,10 @@ export async function pack(session: Session, signal: AbortSignal) {
 			source: o.source
 				? {
 						path: o.source.path,
-						files: await assets(o.source.files, [o.source.path]),
+						files: await assets(o.source.files, [
+							o.source.path,
+							...(o.source.dependencies ?? []),
+						]),
 					}
 				: undefined,
 			pieces: o.source ? undefined : geometry(o),
@@ -371,9 +368,12 @@ export async function unpack(
 			throw Error("Invalid project object");
 		const source = o.source && {
 			files: files(o.source.files),
+			dependencies: new Set<string>(),
 			path: o.source.path,
 		};
-		const geo = source ? await mesh(source.files, source.path) : new T.Group();
+		const geo = source
+			? await mesh(source.files, source.path, source.dependencies)
+			: new T.Group();
 		owned.push(geo);
 		for (const piece of o.pieces ?? []) {
 			const g = new T.BufferGeometry();

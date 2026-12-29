@@ -120,3 +120,31 @@ it("keeps contact values and edit masks at exact sample boundaries", () => {
 	);
 	expect(resample(doubled, model, 120).contacts).toEqual(contacts);
 });
+
+it("preserves explicit wheel turns and repeated short-arc resampling", () => {
+	const sample = (a: number, b: number) =>
+		prepare(
+			"wheel.json",
+			{
+				fps: 1,
+				angle_unit: "deg",
+				joint_pos: [
+					[a, 0],
+					[b, 0],
+				],
+			},
+			model,
+			new Map(),
+		).clip;
+	for (const [a, b] of [
+		[0, 720],
+		[360, 0],
+		[0, -720],
+	]) {
+		const rows = resample(sample(a, b), model, 30).rows;
+		for (const [i, row] of rows.entries())
+			expect(row[7]).toBeCloseTo(((a + ((b - a) * i) / 30) * Math.PI) / 180, 9);
+	}
+	const wrapped = resample(resample(sample(179, -179), model, 30), model, 120);
+	for (const row of wrapped.rows) expect(Math.abs(row[7])).toBeGreaterThan(3.1);
+});

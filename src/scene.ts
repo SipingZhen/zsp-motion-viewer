@@ -11,7 +11,11 @@ export type Item = {
 	geometry: T.Object3D;
 	link?: Link;
 	index: number;
-	source?: { files: import("./files").Files; path: string };
+	source?: {
+		files: import("./files").Files;
+		path: string;
+		dependencies?: Set<string>;
+	};
 };
 export type Mark = { item?: Item; local: T.Vector3 };
 export function point(m: Mark) {

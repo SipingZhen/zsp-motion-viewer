@@ -315,10 +315,7 @@ try {
 		.locator('option[value="urdf:2"]:checked')
 		.waitFor({ state: "attached" });
 	assert.equal(await left.inputValue(), "urdf:1");
-	// A multi-URDF package opens only its first model. Import the third
-	// separately so the rebinding checks below have three independent robots.
-	assert.equal(await right.locator('option[value="urdf:3"]').count(), 0);
-	await open.setInputFiles(model("Third"));
+	// Each imported URDF has its own library, even with identical channels.
 	await right.locator('option[value="urdf:3"]').waitFor({ state: "attached" });
 	await p.locator(".studio-trigger").click();
 	const current = p.getByLabel(/当前机器人|Current robot/, { exact: true });

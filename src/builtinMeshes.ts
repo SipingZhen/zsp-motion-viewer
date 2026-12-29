@@ -120,10 +120,18 @@ export class BuiltinAssets {
 		this.files.set(path, xml.value);
 		if (key === "bumi" && archive.status === "rejected") throw archive.reason;
 		if (this.files.has("meshes.zip")) return { path, deferred: true };
-		if (key === "bumi") return { path, deferred: false };
-
 		const names = await meshNames(xml.value);
-		if ([...names].some((name) => !this.files.has(name))) await load(names);
+		if ([...names].some((name) => !this.files.has(name))) {
+			if (key === "bumi") {
+				this.triedArchive = false;
+				this.files.clear();
+				this.files.set(path, xml.value);
+				for (const geometry of this.geometries.values()) geometry.dispose();
+				this.geometries.clear();
+				throw Error("Incomplete Bumi archive");
+			}
+			await load(names);
+		}
 		return { path, deferred: this.geometries.size < names.size };
 	}
 
@@ -140,12 +148,16 @@ export class BuiltinAssets {
 		const g1 = this.files.get("G1.urdf");
 		try {
 			const entries = unzipSync(new Uint8Array(bytes));
-			if (g1 && [...(await meshNames(g1))].some((name) => !entries[name]))
-				throw Error("Incomplete G1 archive");
+			const xml = g1 ?? this.files.get("Bumi.urdf");
+			if (!xml || [...(await meshNames(xml))].some((name) => !entries[name]))
+				throw Error(g1 ? "Incomplete G1 archive" : "Incomplete Bumi archive");
 			for (const [path, data] of Object.entries(entries))
 				this.files.set(path, new File([new Uint8Array(data)], path));
 		} catch (error) {
-			if (!g1) throw error;
+			if (!g1) {
+				this.triedArchive = false;
+				throw error;
+			}
 			await this.prepare("g1", signal, progress, () => true);
 		}
 	}

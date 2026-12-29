@@ -1,3 +1,4 @@
+import { loadAnalysis, loadBatch, loadDemo } from "./loadModule";
 import { dispose, urdf, type Robot } from "./robot";
 import { BuiltinAssets } from "./builtinMeshes";
 import type { Clip } from "./motion";
@@ -39,7 +40,7 @@ function createDemo(key: Demo | "smpl", buildHuman?: HumanBuilder) {
 		function fetchMotions() {
 			if (key !== "g1" && key !== "bumi")
 				throw Error("Unexpected motion source");
-			motions ??= import("./demo")
+			motions ??= loadDemo()
 				.then(({ fetchDemo }) => fetchDemo(key, signal))
 				.catch((error) => {
 					motions = undefined;
@@ -284,11 +285,7 @@ export function createPreload(buildHuman?: HumanBuilder) {
 }
 
 export function warmTools(motion: boolean) {
-	const analysis = [
-		() => import("./Analysis"),
-		() => import("./studio/Batch"),
-		() => import("./studio/surface"),
-	];
+	const analysis = [loadAnalysis, loadBatch, () => import("./studio/surface")];
 	const geometry = [
 		() => import("./terrain"),
 		() => import("three/examples/jsm/loaders/OBJLoader.js"),

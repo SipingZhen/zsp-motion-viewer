@@ -1,7 +1,9 @@
 import { names, qualityCsv } from "./qualityCsv";
 import { download } from "./video";
 import { diagnostic } from "../diagnostics";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazyTool } from "../LazyTool";
+import { loadBatch } from "../loadModule";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Activity,
 	Layers,
@@ -41,7 +43,7 @@ import { trim, join, mirror, referenceRow, errors } from "./clips";
 import { lockFoot } from "./ik";
 import "./studio.css";
 
-const Batch = lazy(() => import("./Batch"));
+const Batch = lazyTool(loadBatch);
 type Inputs = {
 	compareModels: (
 		pair?: [string, string],
@@ -1485,21 +1487,19 @@ export function useStudio({
 					{tab === 5 && (
 						<section>
 							{robot && (
-								<Suspense>
-									<Batch
-										settings={batchSettings}
-										downloads={downloads}
-										expanded={expandBatch}
-										robot={robot}
-										takes={takes}
-										current={current}
-										disabled={!!batch || busy}
-										preview={
-											skin || readOnly ? undefined : (fn) => derive(fn, true)
-										}
-										scan={startBatch}
-									/>
-								</Suspense>
+								<Batch
+									settings={batchSettings}
+									downloads={downloads}
+									expanded={expandBatch}
+									robot={robot}
+									takes={takes}
+									current={current}
+									disabled={!!batch || busy}
+									preview={
+										skin || readOnly ? undefined : (fn) => derive(fn, true)
+									}
+									scan={startBatch}
+								/>
 							)}
 							<input
 								type="search"

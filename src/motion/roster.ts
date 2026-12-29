@@ -35,9 +35,12 @@ export function defaultPair(
 }
 
 // Match the closest containing directory. Two URDFs in that directory are ambiguous.
-export function robotForMotion(path: string, models: Robot[]) {
+export function robotForMotion<T extends Pick<Robot, "path">>(
+	path: string,
+	models: T[],
+) {
 	let longest = -1;
-	let match: Robot | undefined;
+	let match: T | undefined;
 	for (const model of models) {
 		const dir = model.path
 			.slice(0, model.path.lastIndexOf("/") + 1)
