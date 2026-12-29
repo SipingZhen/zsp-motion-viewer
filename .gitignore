@@ -34,3 +34,4 @@ __pycache__/
 SMPL*_NEUTRAL.npz
 SMPL*_NEUTRAL.pkl
 *.zspmotion
+/robot/
