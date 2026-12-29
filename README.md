@@ -15,7 +15,7 @@
 
 浏览器本地机器人工作台。首页保持空场景，打开时优先加载 G1 和示例动作，随后在空闲时依次加载 Bumi、BVH 骨架和 SMPL 蒙皮及其示例动作。进入工作区后，根据机器人或动作界面优先准备相应工具。文件在浏览器本地处理。刷新会清空动作与编辑记录。手动导入的 SMPL 人体模型会作为默认模型保存在当前站点的 IndexedDB 中。支持浏览、测量和修改运动学姿态，不提供动力学仿真或真机控制。
 
-![空视窗](docs/images/empty.png)
+![空视窗](docs/images/zh/empty.png)
 
 ## 快速开始
 
@@ -51,13 +51,13 @@ npm run dev
 - ZIP 保留相对目录，为重名文件增加编号。可按当前模型或关节名称排序。JSON、NPZ 可选 Z 或 Y 向上，保留有效的速度、力矩和接触数据。CSV 固定 Z 向上，仅含时间、位姿与关节位置。三者统一为右手系、米、弧度和 XYZW。
 - 在「动作 → 多帧残影」设置每侧 0–4 帧、间隔和方向。过去为青色，未来为橙色。可显示全身、单个连杆或其子树，缺少独立刚性网格的连杆以标记点表示。桌面端可拖动两侧分隔线，聚焦后按方向键微调，双击恢复默认宽度。
 
-![G1 工作台](docs/images/G1.png)
+![G1 工作台](docs/images/zh/G1.png)
 
 ## 机器人模式与动作模式
 
 单独拖入机器人文件夹，左侧 Robot 标签显示 Mesh files 和 Structure，右侧 Joints 列出全部活动关节。可搜索关节、切换 deg / rad、拖动滑块或拖动 Link。直线关节始终用米。初始关节值为限位内离零最近的值。重置按钮只重置当前帧的关节，保留基座和物体位置。点击 Inspector 查看选中 Link 的属性与精确输入框。
 
-![关节调整](docs/images/robot-mode.png)
+![关节调整](docs/images/zh/robot-mode.png)
 
 导入动作后界面显示时间轴，右侧默认 Inspector。点击 Joints 可以切回完整滑块，暂停后调整会修改当前动作。Motion → Rest pose 回到独立姿态。动作播放过程中也可以直接拖入另一个 URDF 文件夹。
 
@@ -70,27 +70,27 @@ npm run dev
 - View 提供前后左右和上下六个视角。拖动空白处旋转，点击 Orbit over links 后可从模型表面直接旋转相机，避免改动姿态。Locked 模式下请先切回 Orbit。
 - 点击 Robot → Mesh files 内的文件名，可以在独立视窗中旋转、缩放、切换线框并查看三角形数与包围盒尺寸。预览展示文件自身的几何，不施加 URDF 装配位置和缩放。单独导入的网格也可在 Scene 点击 Preview mesh。关闭预览返回原帧。
 
-![独立 Mesh 预览](docs/images/mesh-view.png)
+![独立 Mesh 预览](docs/images/zh/mesh-view.png)
 
 ### Display 图层
 
 两种模式共用 Display。Visual geometry 是 URDF 视觉几何总开关，Mesh files 可单独隐藏外部网格并保留基本几何体。Collision 显示碰撞几何，Joint axes 为活动关节轴，Link frames 是各 Link 的局部坐标系。另有线框、世界坐标轴、地面网格、阴影、轨迹等开关。
 
-![惯量与质心](docs/images/inertia.png)
+![惯量与质心](docs/images/zh/inertia.png)
 
 粉色点为 URDF 声明的各 Link 质心，黄色点为所有已声明正质量的加权中心，随姿态更新。未声明质量的部件不参与计算。紫色椭球是具有相同质量和惯量的均匀实心椭球，根据完整对称惯量张量的主轴及惯性坐标系位姿绘制。不可构成实椭球的张量跳过，面板显示有效数量。没有惯性数据时相应功能不可用。
 
 ## 操作
 
-- 左键拖动空白旋转，右键平移，滚轮缩放。双击结构树节点聚焦。眼睛图标切换当前几何，Shift 点击切换分支。Link frames、Joint axes、Collision 和 Trajectory 分别显示局部坐标系、关节轴、碰撞几何和选中部件的路径。
+- 左键拖动空白旋转，右键平移，滚轮缩放。也支持 Isaac Lab 风格的键盘视角控制：`WASD` 前后左右移动、`Q / E` 下降与上升（按住 `Shift` 加速）、`IJKL` 或 `Shift + 方向键` 旋转视角、`+ / -` 缩放、`F` 聚焦选中项、`Home` 重置视角、`Esc` 关闭弹窗或退出展开与测量。双击结构树节点聚焦。眼睛图标切换当前几何，Shift 点击切换分支。Link frames、Joint axes、Collision 和 Trajectory 分别显示局部坐标系、关节轴、碰撞几何和选中部件的路径。
 - 仅查看机器人时可直接拖动身体部件操纵关节。动作模式下，暂停后还需点击视口上方的 **拖动姿态**。固定部件沿父链查找活动关节。Alt 拖动任意 Link 移动基座。拖动基座或场景物体时 Shift 控制高度。普通拖动只调整一个关节，按其轴在屏幕上的投影估算变化量。精确值在 Inspector 输入后回车。
 - 导入完成后停在第 0 帧。空格播放或暂停，方向键逐帧。底部可输入帧号、拖动、倒放、切换 0.1–4 倍速、设置循环起止帧。输入循环边界后按回车或移开焦点生效，Esc 取消输入。时钟按时间戳定位，帧间保持，窗口失焦暂停。Follow 跟随基座平移，Locked 锁定视角。
-- 选择关节、基座或运动物体后，先设 Before、After 和 Apply offset through frame，再修改数值或拖动。默认前后各 6 帧过渡，均设为 0 且不延长保持区间即可只改当前帧。连续旋转关节输入 ±180° 范围内的姿态时采用最短角差。要指定多圈目标，可输入这个范围之外的角度。区间内将同一偏移叠加到原始运动，相邻过渡帧使用线性或零端点斜率的三次 Hermite 权重。旋转用归一化四元数 SLERP，关节编辑受 URDF 上下限约束。未主动编辑的导入数据不截断。支持最多 30 步姿态撤销、重做、Original 对比和 Restore original。静态场景调整不进入动作历史。
+- 选择关节、基座或运动物体后，先设 Before、After 和 Apply offset through frame，再修改数值或拖动。默认前后各 6 帧过渡，均设为 0 且不延长保持区间即可只改当前帧。连续旋转关节输入 ±180° 范围内的姿态时采用最短角差。要指定多圈目标，可输入这个范围之外的角度。区间内将同一偏移叠加到原始运动，相邻过渡帧使用线性或零端点斜率的三次 Hermite 权重。旋转用归一化四元数 SLERP，关节编辑受 URDF 上下限约束。未主动编辑的导入数据不截断。支持最多 30 步姿态撤销（`Ctrl / Cmd + Z`）、重做（`Ctrl / Cmd + Shift + Z`）、Original 对比和 Restore original。静态场景调整不进入动作历史。
 - Scene 可为已有物体轨迹绑定本地网格，或选择静态物体后用 Animate in a copy 在动作副本中新增可编辑轨迹。绑定使用网格自己的坐标原点，单位米。
-- 标尺在模型表面或地面点两次。也可依次选两个节点点击 Origin，或用 Ground 选当前投影点。表面点随所属部件移动，地面点固定。Feet 分别给出脚部 Link 原点 Z 和视觉网格最低顶点 Z，负值表示几何穿地。脚部通过名称后缀 ankle_roll_link、foot_link 或 sole_link 识别。任意 Link 可用 Link bottom 查看最低点曲线。
-- 点击曲线跳帧。关节和对象的 Position、Velocity、Acceleration 分别展示关节位置或物体 Z 及其数值导数。Root speed、Root spin 是根的线速度与角速度大小。位置的速度和加速度根据实际采样时间用相邻三点的二次插值估算，端点用最前或最后三点。Root spin 按相邻帧的最短旋转角计算，单个采样间隔内超过 180° 的转动无法仅凭姿态还原。原始速度、力矩按关节分别提供，编辑后不再沿用旧值。Link 曲线最多取 1000 帧，游标读数按当前帧计算。路径线最多 1500 帧，长序列统计为采样估计，可能漏掉短暂峰值。
+- 标尺在模型表面或地面点两次，也可依次选两个节点点击 Origin，或用 Ground 选当前投影点。表面点随所属部件移动，地面点固定。**射线测距探针**可在表面或地面放置可旋转的 3D 虚线坐标系，拖动圆环调整方向、点击轴向与场景物体或地面求交，并保存多个探针以在曲线中绘制距离及变化率。Feet 分别给出脚部 Link 原点 Z 和视觉网格最低顶点 Z，负值表示几何穿地。脚部通过名称后缀 ankle_roll_link、foot_link 或 sole_link 识别。任意 Link 可用 Link bottom 查看最低点曲线。
+- 支持拖入或通过机器人面板的 `.py` 按钮加载 Isaac Lab 机器人配置，自动提取关节位置与速度限位并在曲线中以红色虚线标出，同时约束关节编辑、IK、足端锁定与质量检查。点击曲线跳帧，分析面板支持弹出为自由缩放的浮动窗口，可在单个 XY 轴叠加多曲线或多坐标轴同屏平铺。关节和对象的 Position、Velocity、Acceleration 分别展示关节位置或物体 Z 及其数值导数。Root speed、Root spin 是根的线速度与角速度大小。位置的速度和加速度根据实际采样时间用相邻三点的二次插值估算，端点用最前或最后三点。Root spin 按相邻帧的最短旋转角计算，单个采样间隔内超过 180° 的转动无法仅凭姿态还原。原始速度、力矩按关节分别提供，编辑后不再沿用旧值。Link 曲线最多取 1000 帧，游标读数按当前帧计算。路径线最多 1500 帧，长序列统计为采样估计，可能漏掉短暂峰值。
 
-![编辑与测量](docs/images/edit.png)
+![编辑与测量](docs/images/zh/edit.png)
 
 ## 动作工具
 
@@ -125,6 +125,8 @@ npm run dev
 | --- | --- |
 | URDF + STL | Chrome 实测 G1 文件夹、独立 STL、缺失网格。支持相对路径和 package 路径匹配、box、sphere、cylinder、fixed、revolute、continuous、prismatic。未知关节按固定处理并警告。没有 mimic 联动、Xacro 展开或完整材质系统。 |
 | OBJ、GLTF、GLB | 浏览器验证简单静态三角形及 GLTF 外部 BIN。未完整验证纹理、骨骼、压缩扩展。OBJ 不解析外部 MTL。 |
+| SDF / 高度场 NPY | 支持将 SDF 地形/场景网格及高度场二维 `.npy` 网格导入 Scene，用于可视化、射线测距与足端支撑面检测。 |
+| Isaac Lab `.py` | 提取配置中的关节位置限位与速度限位（含软限位系数与正则/通配匹配），在曲线中叠加限位参考线并参与编辑与质检。 |
 | CSV / TSV | 实测有表头数据往返、无表头数值矩阵和 3945 帧 G1 数据。支持逗号、分号、制表符或空白分隔，以及 time、timestamp、time_s、time_ms、timestamp_ms 列和具名关节。支持 base_pos_*、root_quat_* 和 roll/pitch/yaw 等表头。无表头时可识别首列递增时间或连续整数帧号，要求其余列恰好是浮动基座和当前模型关节且四元数长度接近 1。根表头为 root_x,root_y,root_z,root_qx,root_qy,root_qz,root_qw。支持恒定 fps 或 dt 列。BONES-SEED G1 的 36 列具名 CSV 按厘米、角度和 29 个关节解析，默认 120 FPS，可在动作设置里调整。 |
 | JSON / JSONL / NDJSON | 支持逐行帧记录、嵌套 root 位姿、按名称匹配的逐帧 objects 和按时间排列的多维数值数组。测试字段数组、关节名、根位置、物体位置和回读。也接受数值二维数组和 frames 对象数组。逐帧 `joints` 字典可省略关节，首次赋值前使用模型静态值，之后沿用最近一次赋值。显式空值会报错。支持[按名称组织多个片段](tests/fixtures/review-cases/two_in_one.json)以及 clips、motions 或 sequences 集合，每个片段可单独选择。 |
 | NPY / NPZ | 实测 NumPy 生成的矩阵、压缩归档和导出回读。以 float32/64、常见整数和固定长度名字数组为主。部分 object 数组使用受限的 pickle 解码器。不支持任意嵌套结构。高维数组按第 0 维作为时间轴展平，body_pos_w 和 body_quat_w 取首个刚体。 |
@@ -167,6 +169,8 @@ npm test
 npm run check:release
 # 保持开发服务器运行，在另一终端执行
 npm run test:browser
+# 按关键词过滤运行指定浏览器冒烟测试
+npm run test:browser -- smoke review
 VIEWER_LANG=en npm run test:browser
 # 可选，使用本地 LAFAN1 数据替代小型 CSV 样例
 LAFAN1=1 node tests/browser/smoke.mjs

@@ -79,14 +79,14 @@ Pink points mark link centers of mass. The yellow point tracks the weighted cent
 
 | Action | How |
 | --- | --- |
-| Navigate | Left-drag empty space to orbit, right-drag to pan, and scroll to zoom. Choose a preset in View or enable **Orbit over links** to rotate from a model surface. |
+| Navigate | Left-drag empty space to orbit, right-drag to pan, and scroll to zoom. Keyboard navigation (Isaac Lab style): `WASD` / `Q` / `E` to move (hold `Shift` to boost), `IJKL` or `Shift` + arrows to orbit, `+` / `-` to zoom, `F` to focus the selection, and `Home` to reset view. Choose a preset in View or enable **Orbit over links** to rotate from a model surface. |
 | Inspect a link | Double-click a tree node to focus it. Click the eye to toggle its geometry or Shift-click to toggle the branch. |
-| Pose a robot | Drag a body part in robot mode. During motion playback, pause and enable pose dragging first. Fixed links use a movable ancestor. |
-| Play a clip | Press Space to play or pause. Step with the arrow keys, enter a frame number, scrub, reverse, loop, or choose 0.1× to 4× speed. Clips open paused at frame 0. |
+| Pose a robot | Drag a body part in robot mode. During motion playback, pause and enable **Drag pose** first. Fixed links use a movable ancestor. `Alt`-drag any link to move the base; hold `Shift` while dragging the base or an object to lift vertically. |
+| Play & undo | Press `Space` to play or pause, `←` / `→` to step, `Ctrl / Cmd + Z` to undo, `Ctrl / Cmd + Shift + Z` to redo (up to 30 steps), and `Esc` to close dialogs or exit measurement/expanded mode. Clips open paused at frame 0. |
 | Blend an edit | Select a joint, base, or object. Set **Before**, **After**, and **Apply offset through frame** before editing. The default transition spans six frames on each side. Set both to zero for a sharp change. |
 | Animate an object | Bind a local mesh to an object track in Scene, or select a static object and choose **Animate in a copy**. |
-| Measure | Pick two surface or ground points. Use **Origin** for node origins and **Ground** for the projected point. Surface points move with their links. |
-| Read curves | Click a curve to seek. Inspect joint position or object height, velocity, acceleration, root speed, and spin. |
+| Measure & ray probe | Pick two surface or ground points (`Origin` for node origins, `Ground` for projected points). Or use **Ray distance probe** to place a rotatable 3D dashed frame, drag rings to aim, pick an axis to intersect targets, and save probes to record distance curves. |
+| Limits & curves | Drop an Isaac Lab `.py` config (or click `.py` in Robot) to overlay position and velocity limits as red dashed lines. Click a curve to seek; pop out **Analysis** into a resizable floating window with multi-curve overlays or tiled axes. |
 | Compare nearby poses | Show up to four ghost frames on each side. Past poses are cyan and future poses orange. Choose the whole body, one link, or a subtree. |
 | Resize panels | Drag a divider, focus it and use arrow keys, or double-click to restore its default width. |
 
@@ -101,6 +101,8 @@ Open the motion tools from the top bar after loading a robot or clip. Frame numb
 Scan the current clip for joint position and speed violations, abrupt changes, ground penetration, possible sliding, and self-collisions. Select an interval or timeline marker to jump to it. Consecutive issues of the same type are grouped by part or pair of parts.
 
 Self-collision checks examine sampled poses only. Collisions between frames can go undetected. For URDFs, the viewer prefers collision geometry and falls back to visual geometry. It skips pairs on the same link and pairs with the nearest ancestor that has geometry. Surface intersections, touching surfaces, and containment can all trigger a result. BVH checks exclude overlaps present in the initial pose. SMPL checks approximate collisions using bone bounds and surface samples.
+
+In the viewport, **Contact** shares the same self-collision checks and color-codes links in real time: green for ground, yellow for scene objects, purple for nearby links (default 20 mm; enter a threshold in mm next to Near or `0` to disable), and red for self-collisions. Purple proximity warnings do not count as quality issues. Rigid models enable **Ignore assembly gaps** by default, skipping rigid attachments and adjacent joints and capping nearby assemblies at 10–20 mm. Priority when multiple states apply is red, yellow, purple, green.
 
 For foot contact, choose automatic detection, height estimates, or a preference for source labels. Automatic mode uses matching labels when available and falls back to geometry for edited frames. Without labels, the viewer samples beneath the sole to find floors, slopes, steps, and objects. The default contact gap is 10 mm. Sliding estimates account for the motion of the supporting object.
 
@@ -141,6 +143,8 @@ Folder settings use browser-provided relative paths and persist for the session.
 | --- | --- |
 | URDF + STL | Relative and package paths, boxes, spheres, cylinders, and fixed, revolute, continuous, and prismatic joints. Unknown joint types become fixed with a warning. No mimic coupling, Xacro expansion, or full material system. |
 | OBJ, GLTF, GLB | Tested with simple static triangles and external GLTF BIN files. Texture, skinning, and compression support has limited testing. OBJ ignores external MTL files. |
+| SDF / Heightfield NPY | Loads SDF scenes/terrains and 2D heightfield `.npy` grids into Scene for visualization, ray probing, and foot support surface detection. |
+| Isaac Lab `.py` | Extracts joint position and velocity limits (including soft limit factors and pattern rules) for plot overlays, editing, IK, and quality checks. |
 | CSV / TSV | Named columns or numeric matrices separated by commas, semicolons, tabs, or whitespace. Recognizes timestamps, frame indices, fixed FPS or time steps, and named joints. Headerless floating-base data must match the rig and have near-unit quaternions. Named 36-column BONES-SEED G1 files default to centimeters, degrees, and 120 FPS. |
 | JSON / JSONL / NDJSON | Frame records, nested root poses, named objects, arrays, and [multiple named clips](tests/fixtures/review-cases/two_in_one.json). Collections may use `clips`, `motions`, or `sequences`. Omitted joint keys retain their last value or the rest value before first assignment. Explicit nulls are invalid. |
 | NPY / NPZ | Float32/64, common integer types, and fixed-width names. A restricted pickle decoder handles some object arrays. Arbitrary nesting is unsupported. Higher-dimensional arrays use axis 0 for time. `body_pos_w` and `body_quat_w` use the first rigid body. |
@@ -189,6 +193,8 @@ npm run check:release
 
 # Keep the development server running and use another terminal.
 npm run test:browser
+# Filter specific browser smoke tests by name
+npm run test:browser -- smoke review
 VIEWER_LANG=en npm run test:browser
 
 # Optional test with local LAFAN1 data in place of the small CSV sample.

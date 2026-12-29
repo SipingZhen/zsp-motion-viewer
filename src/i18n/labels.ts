@@ -340,16 +340,6 @@ const zhDict = {
 	"Open an issue": "提交 Issue",
 	". If you find this tool useful, please give it a star on GitHub!":
 		"。如果这个工具对你有帮助，欢迎在 GitHub 上点个 Star！",
-	"help:1":
-		"拖入包含网格的 URDF 文件夹即可加载机器人；仅拖入机器人动作文件会自动加载默认 Unitree G1，拖入人体动作数据（AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH）会自动切换内置人体模型。在「动作设置」中可按文件或文件夹调整 FPS、单位与坐标系。",
-	"help:2":
-		"鼠标左键旋转、右键平移、滚轮缩放；也支持类似 Isaac Lab 的键盘视角控制：WASD 前后左右移动、E/Q 上升下降（按住 Shift 加速）、IJKL 或 Shift+方向键 旋转视角、+/- 缩放、F 聚焦选中项、Home 重置视角。动作模式下默认锁定 3D 拖动防误碰，点击顶部「拖动姿态」解锁后可拖动关节。",
-	"help:3":
-		"支持加载 Isaac Lab 机器人配置 .py 文件（拖入或点 .py 按钮），自动提取位置与速度限位并在曲线坐标轴中以红色虚线标出。曲线图支持拉出为自由缩放浮动窗口，可在单个 XY 轴叠加多曲线或多坐标轴同屏平铺。",
-	"help:4":
-		"Space 播放/暂停，左右方向键逐帧步进。修改动作前可设置前后过渡帧，编辑仅平滑影响设定范围；Ctrl / Cmd + Z 撤销编辑。",
-	"help:5":
-		"测量支持「两点测距」与「空间射线测距」（放置虚线坐标系、拖动圆环旋转、选择轴向求交并记录到曲线）。坐标单位为 m（Z-up）。",
 	"Files are processed locally. Refreshing clears unsaved edits. Imported SMPL models may remain in browser storage until you clear site data.":
 		"文件在本地处理。刷新会丢失未保存的修改。导入的 SMPL 模型可能保存在浏览器中，清除此站点的数据可移除。",
 } as const;
@@ -387,16 +377,6 @@ const enOverrides: Partial<Record<keyof typeof zhDict, string>> = {
 	"metric:Root Y": "Root Y",
 	"metric:Distance": "Distance",
 	"metric:Distance speed": "Distance speed",
-	"help:1":
-		"Drop a URDF folder with its meshes. A motion alone loads Unitree G1 and pauses at frame 0. In Motion settings, choose a file or folder to set FPS, units and orientation. Open Field mapping to create a remapped copy.",
-	"help:2":
-		"Drag to orbit, right drag to pan, scroll to zoom. Keyboard camera navigation (Isaac Lab style): WASD/QE to move (Shift to boost), IJKL or Shift+Arrows to orbit, +/- to zoom, F to focus, Home to reset view. In motion mode, 3D pose dragging is locked by default; enable Drag pose to edit joints in 3D.",
-	"help:3":
-		"Load an Isaac Lab .py robot config to overlay joint position and velocity limits as red dashed lines on plots. Pop out Analysis to freely drag, resize, overlay multiple curves on one XY axis, or tile multiple axes simultaneously.",
-	"help:4":
-		"Space plays or pauses. Arrow keys step. Set transition frames before posing. Changes affect the current frame and those neighbors only. Ctrl / Cmd + Z undoes a motion edit.",
-	"help:5":
-		"Use 2-Point measure or Ray Axis probe (place a rotatable dashed spatial frame, pick a ray direction to intersect objects, and record distance curves). Positions are in m, Z-up.",
 };
 
 export type Key = keyof typeof zhDict;
