@@ -45,6 +45,11 @@ it("recognizes a SolidWorks link table and leaves motion csv alone", () => {
 	expect(
 		linkTableCsv("Link Name,Mesh Filename,Joint Name\nbase_link,a.stl,waist"),
 	).toBe(true);
+	expect(
+		linkTableCsv(
+			"joint_name,parent_link,child_link,urdf_original_type\nhip,pelvis,thigh,revolute",
+		),
+	).toBe(true);
 	expect(linkTableCsv("root_x,root_y,joint\n0,0,0.1")).toBe(false);
 });
 it("measures the transformed lowest vertex, not the frame origin", () => {

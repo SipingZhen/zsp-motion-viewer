@@ -155,7 +155,7 @@ export async function mjcf(files: Files, path: string): Promise<Robot> {
 						...numbers(el, "actuatorfrcrange", 2).map(Math.abs),
 					);
 				joints.push(link);
-				rest.push(reference);
+				rest.push(T.MathUtils.clamp(reference, min, max));
 			}
 			links.push(link);
 			previous = link;

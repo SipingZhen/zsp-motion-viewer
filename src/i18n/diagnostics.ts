@@ -120,6 +120,9 @@ const messages: Record<string, string> = {
 	"Unknown MJCF mesh:": "未知 MJCF 网格：",
 	"MJCF equality constraints are not simulated.": "该模型包含等式约束，查看器不求解闭链等约束。",
 	"MJCF ball joint cone limit ignored:": "未应用球关节锥角限制：",
+	"Mimic constraint ignored:": "已忽略无效的联动（mimic）约束：",
+	"No visible geometry loaded. Check the mesh folder or enable collisions.":
+		"未加载到可见几何体，请检查网格文件夹或开启碰撞体显示。",
 	"Multiple MJCF free bodies are not supported": "暂不支持包含多个自由基座的 MJCF 场景",
 	"Expected MJCF <mujoco> with <worldbody>": "MJCF 需要包含 worldbody 的 mujoco 根节点",
 	"Unsupported MJCF geometry or invalid size:": "不支持的 MJCF 几何体或尺寸无效：",

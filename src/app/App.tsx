@@ -65,7 +65,13 @@ import { useBatch } from "../motion/useBatch";
 import { createPreload, type Demo, warmTools, whenIdle } from "../preload";
 import type { Probe } from "../probe";
 import { ResizeHandle } from "../ResizeHandle";
-import { dispose, mesh, type Robot, loadRobot } from "../robot";
+import {
+	dispose,
+	mesh,
+	mimicDependents,
+	type Robot,
+	loadRobot,
+} from "../robot";
 import { defaults, JointPanel, MeshPreview, type Source } from "../RobotTools";
 import {
 	apply,
@@ -90,6 +96,15 @@ import { ViewportDock } from "./ViewportDock";
 import { Welcome } from "./Welcome";
 
 let sequence = 0;
+
+function isNoticeWarning(warning: string) {
+	return (
+		warning === "MJCF equality constraints are not simulated." ||
+		warning.startsWith("MJCF ball joint cone limit ignored:") ||
+		warning.startsWith("Mimic constraint ignored:") ||
+		/treated as fixed:/i.test(warning)
+	);
+}
 
 export function App() {
 	const { lang, t } = useLang();
@@ -338,6 +353,28 @@ export function App() {
 					? { ...op, continuous: true, periodic: !!o.link?.eulerAxis }
 					: op,
 			);
+		if (robot) {
+			const edited = new Map<number, number>();
+			for (const op of ops) {
+				if (typeof op.value === "number" && op.index >= 7) {
+					const min = op.min ?? -Infinity;
+					const max = op.max ?? Infinity;
+					edited.set(op.index, Math.min(max, Math.max(min, op.value)));
+				}
+			}
+			const derived = mimicDependents(robot, edited);
+			if (derived.length) {
+				ops = [
+					...ops,
+					...derived.map(({ joint, value }) => ({
+						index: joint.index,
+						value,
+						...jointBounds(robot, joint, limitConfig),
+						continuous: joint.type === "continuous",
+					})),
+				];
+			}
+		}
 		const next = edit(active.clip, p.frame, ops, blend);
 		if (finish) {
 			previewClip(undefined);
@@ -836,7 +873,11 @@ export function App() {
 						groups.set(key, group);
 					} else register(model, true);
 					imported.push(model);
-					errors.push(...model.warnings.map((w) => `${path} · ${w}`));
+					errors.push(
+						...model.warnings
+							.filter((w) => !isNoticeWarning(w))
+							.map((w) => `${path} · ${w}`),
+					);
 				} catch (error) {
 					signal.throwIfAborted();
 					errors.push(`${path} · ${String(error)}`);

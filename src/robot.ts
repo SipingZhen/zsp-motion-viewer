@@ -85,8 +85,11 @@ export async function mesh(
 			});
 			for (const node of extras) node.removeFromParent();
 			await ready;
-			// ColladaLoader normalizes Z_UP to Y-up, as used by glTF.
-			scene.rotateX(Math.PI / 2);
+			// ColladaLoader rotates Z_UP assets by -90° around X into Three.js Y-up,
+			// while Y_UP exports (MeshLab, Assimp, Cinema 4D) leave rotation at 0.
+			// ROS/URDF treats COLLADA scenes directly in Z-up, so reset the root
+			// rotation instead of unconditionally rotating +90°.
+			scene.rotation.set(0, 0, 0);
 			return scene;
 		}
 		const { GLTFLoader } = await import(
@@ -102,12 +105,18 @@ export async function mesh(
 		for (const url of urls) URL.revokeObjectURL(url);
 	}
 }
+export type Mimic = {
+	joint: string;
+	multiplier: number;
+	offset: number;
+};
 export type Link = {
 	/** MJCF positions are absolute coordinates relative to the reference pose. */
 	reference?: number;
 	pivot?: T.Vector3;
 	/** Channels of a generated intrinsic ZYX rotation, not mechanical stops. */
 	eulerAxis?: "z" | "y" | "x";
+	mimic?: Mimic;
 	name: string;
 	joint: string;
 	type: string;
@@ -169,6 +178,58 @@ export function jointOrigin(j: Link, target: T.Vector3) {
 	return j.pivot
 		? target.copy(j.pivot).applyMatrix4(j.node.matrixWorld)
 		: target.setFromMatrixPosition(j.node.matrixWorld);
+}
+export function applyMimicRow(
+	robot: Robot,
+	row: number[],
+	locked?: ReadonlySet<number>,
+) {
+	const byJoint = new Map(robot.joints.map((j) => [j.joint, j]));
+	for (let pass = 0; pass < robot.joints.length; pass++) {
+		let changed = false;
+		for (const j of robot.joints) {
+			if (!j.mimic || locked?.has(j.index)) continue;
+			const master = byJoint.get(j.mimic.joint);
+			if (!master) continue;
+			const next = T.MathUtils.clamp(
+				j.mimic.multiplier * row[master.index] + j.mimic.offset,
+				j.min,
+				j.max,
+			);
+			if (Math.abs(next - row[j.index]) > 1e-12) {
+				row[j.index] = next;
+				changed = true;
+			}
+		}
+		if (!changed) break;
+	}
+}
+export function mimicDependents(
+	robot: Robot,
+	values: ReadonlyMap<number, number>,
+): { joint: Link; value: number }[] {
+	if (!values.size || !robot.joints.some((j) => j.mimic)) return [];
+	const byJoint = new Map(robot.joints.map((j) => [j.joint, j]));
+	const current = new Map(values);
+	const derived = new Map<number, { joint: Link; value: number }>();
+	for (let pass = 0; pass < robot.joints.length; pass++) {
+		let changed = false;
+		for (const j of robot.joints) {
+			if (!j.mimic || values.has(j.index)) continue;
+			const master = byJoint.get(j.mimic.joint);
+			if (!master || !current.has(master.index)) continue;
+			const next =
+				j.mimic.multiplier * (current.get(master.index) ?? 0) + j.mimic.offset;
+			const prev = current.get(j.index);
+			if (prev === undefined || Math.abs(next - prev) > 1e-12) {
+				current.set(j.index, next);
+				derived.set(j.index, { joint: j, value: next });
+				changed = true;
+			}
+		}
+		if (!changed) break;
+	}
+	return [...derived.values()];
 }
 export function pose(robot: Robot, row: number[]) {
 	robot.root.position.fromArray(row);
@@ -351,10 +412,26 @@ export async function urdf(
 		).normalize();
 		const limit = e?.querySelector("limit");
 		const moving = ["revolute", "prismatic", "continuous"].includes(type);
-		if (!moving && e && type !== "fixed")
+		const rootFloating =
+			type === "floating" &&
+			depth === 1 &&
+			!byName.get(parent)?.querySelector(":scope > visual,:scope > collision");
+		if (!moving && e && type !== "fixed" && !rootFloating)
 			warnings.push(`${type} treated as fixed: ${joint}`);
-		if (e?.querySelector("mimic"))
-			warnings.push(`Mimic constraint ignored: ${joint}`);
+		const mimicEl = moving ? e?.querySelector(":scope > mimic") : null;
+		let mimic: Mimic | undefined;
+		if (mimicEl) {
+			const target = mimicEl.getAttribute("joint") || "";
+			try {
+				mimic = {
+					joint: target,
+					multiplier: num(mimicEl.getAttribute("multiplier"), 1),
+					offset: num(mimicEl.getAttribute("offset"), 0),
+				};
+			} catch {
+				warnings.push(`Mimic constraint ignored: ${joint}`);
+			}
+		}
 		if (moving && !axis.length()) throw Error(`Zero axis ${joint}`);
 		const { node, visual, collision, frame, arrow } = linkNodes(base, axis);
 		const inertialElement = byName
@@ -369,6 +446,7 @@ export async function urdf(
 		}
 		const l: Link = {
 			inertial,
+			mimic,
 			name,
 			parent,
 			depth,
@@ -407,6 +485,20 @@ export async function urdf(
 	if (links.length !== elements.length)
 		throw Error("Disconnected links or cycle in URDF");
 	await Promise.all(jobs);
+	const byJoint = new Map(joints.map((j) => [j.joint, j]));
+	for (const j of joints) {
+		if (!j.mimic) continue;
+		const seen = new Set<string>([j.joint]);
+		let cur: Link | undefined = byJoint.get(j.mimic.joint);
+		while (cur?.mimic && !seen.has(cur.joint)) {
+			seen.add(cur.joint);
+			cur = byJoint.get(cur.mimic.joint);
+		}
+		if (!cur || seen.has(cur.joint)) {
+			j.mimic = undefined;
+			warnings.push(`Mimic constraint ignored: ${j.joint}`);
+		}
+	}
 	const rest = [
 		0,
 		0,
@@ -429,6 +521,7 @@ export async function urdf(
 		rest,
 		warnings: [...new Set(warnings)],
 	};
+	applyMimicRow(result, rest);
 	pose(result, rest);
 	const bottom = Math.min(...links.map((l) => lowest(l.visual)));
 	if (Number.isFinite(bottom)) rest[2] = -bottom;

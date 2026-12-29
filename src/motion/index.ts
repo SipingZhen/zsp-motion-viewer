@@ -1,6 +1,6 @@
 import { seriesKeys, isMotionSeries, InvalidSeries } from "./fields";
 import { Quaternion, Vector3, Euler } from "three";
-import type { Robot } from "../robot";
+import { applyMimicRow, type Robot } from "../robot";
 import {
 	type Fields,
 	csvJointHeader,
@@ -540,6 +540,7 @@ export function convert(
 			? d.__jointStarts
 			: undefined;
 	const quatFirst = o.packed && o.packedOrder === "quat-pos";
+	const hasMimic = robot.joints.some((j) => j.mimic);
 	const rows = times.map((_, i) => {
 		const a = joint[i];
 		const row = transform(
@@ -547,9 +548,12 @@ export function convert(
 			o.packed ? (quatFirst ? a?.slice(0, 4) : a?.slice(3, 7)) : rotations[i],
 			robot.rest,
 		);
+		const mapped = hasMimic ? new Set<number>() : undefined;
 		robot.joints.forEach((j, k) => {
+			const hasValue = a && map[k] >= 0 && i >= (firstSample?.[map[k]] ?? 0);
+			if (hasValue) mapped?.add(j.index);
 			row.push(
-				a && map[k] >= 0 && i >= (firstSample?.[map[k]] ?? 0)
+				hasValue
 					? a[map[k] + (o.packed ? 7 : 0)] *
 							(j.type === "prismatic"
 								? o.scale
@@ -559,6 +563,7 @@ export function convert(
 					: robot.rest[j.index],
 			);
 		});
+		if (hasMimic) applyMimicRow(robot, row, mapped);
 		for (const t of objects)
 			row.push(...transform(t.pos[i], t.rot[i], identity, t.order));
 		return row;

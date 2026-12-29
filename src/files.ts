@@ -93,12 +93,16 @@ export function looseMeshes(
 	});
 }
 
-// SolidWorks URDF export writes a link table beside the URDF. It is not motion.
+// SolidWorks and CAD URDF/MJCF exports often write link/joint metadata tables
+// beside the model (e.g. JOINTS.csv). They are not motion files.
 export function linkTableCsv(head: string) {
 	const text = head.slice(0, 4000).replace(/^\uFEFF/, "");
 	return (
-		/link name\s*,/i.test(text) &&
-		/mesh filename/i.test(text) &&
-		/joint name/i.test(text)
+		(/link name\s*,/i.test(text) &&
+			/mesh filename/i.test(text) &&
+			/joint name/i.test(text)) ||
+		(/joint[_\s]name\s*,/i.test(text) &&
+			/parent[_\s]link/i.test(text) &&
+			/child[_\s]link/i.test(text))
 	);
 }
