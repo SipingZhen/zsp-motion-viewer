@@ -100,7 +100,11 @@ export function summary(input: MotionInput, zh: boolean) {
 		field(tr("关节", "Joints"), o.joint),
 		...(o.packed
 			? [
-					`${origin("packedOrder", data.packed_order, inferred)} · ${o.packedOrder}`,
+					`${origin("packedOrder", data.packed_order, inferred)} · ${
+						o.order === "rotvec" || o.order === "rpy"
+							? `pos + ${o.order}`
+							: o.packedOrder
+					}`,
 				]
 			: [
 					field(tr("根位置", "Root position"), o.pos),

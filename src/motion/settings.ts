@@ -1,9 +1,10 @@
 import { Euler, Quaternion } from "three";
-import { AmbiguousJoint } from "./fields";
+import { AmbiguousJoint, seriesKeys } from "./fields";
 import {
 	convert,
 	inspect,
 	mapping,
+	matrix,
 	recordedRate,
 	type Clip,
 	type Options,
@@ -143,6 +144,44 @@ function mjcfPositions(data: Fields, robot: Robot): Fields {
 	return { ...data, qpos };
 }
 
+// PHC / H2O / ASAP robot exports occasionally store only 3D axis-angle poses
+// (root + per-joint angle*axis) without a separate 1D dof array.
+function poseAaPositions(data: Fields, robot: Robot): Fields {
+	if (
+		!robot.joints.length ||
+		!robot.joints.every((j) => j.axis) ||
+		data.pose_aa === undefined ||
+		seriesKeys.joint.some((k) => Array.isArray(data[k]) && data[k].length)
+	)
+		return data;
+	const rows = matrix(data.pose_aa);
+	if (!rows.length) return data;
+	const cols = rows[0].length;
+	const jointCount = robot.joints.length;
+	const hasRoot = cols === (jointCount + 1) * 3;
+	if (!hasRoot && cols !== jointCount * 3) return data;
+	const baseOffset = hasRoot ? 3 : 0;
+	const dofPos = rows.map((r) =>
+		robot.joints.map((j, k) => {
+			const off = baseOffset + k * 3;
+			return r[off] * j.axis.x + r[off + 1] * j.axis.y + r[off + 2] * j.axis.z;
+		}),
+	);
+	const hasRot = seriesKeys.rot.some(
+		(k) => Array.isArray(data[k]) && data[k].length,
+	);
+	const derived = Array.isArray(data.__derived)
+		? [...(data.__derived as string[])]
+		: [];
+	derived.push("dof_pos");
+	const next: Fields = { ...data, dof_pos: dofPos, __derived: derived };
+	if (hasRoot && !hasRot) {
+		next.root_rot_aa = rows.map((r) => r.slice(0, 3));
+		derived.push("root_rot_aa");
+	}
+	return next;
+}
+
 export function prepare(
 	name: string,
 	data: Fields,
@@ -150,7 +189,7 @@ export function prepare(
 	folders: Folders,
 	manual?: { options: Options; map: number[] },
 ) {
-	data = mjcfPositions(data, robot);
+	data = poseAaPositions(mjcfPositions(data, robot), robot);
 	// A leading timestamp/frame index is common in headerless qpos tables.
 	// Require an exact layout and a plausible quaternion before dropping a column.
 	const raw = data.motion;

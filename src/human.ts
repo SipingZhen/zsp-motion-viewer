@@ -391,13 +391,24 @@ const smplTranslationKeys = [
 		"pred_cam_t",
 		"trans_world",
 		"root_translation",
-		...seriesKeys.pos.filter((key) => key !== "body_pos_w"),
+		...seriesKeys.pos.filter(
+			(key) => key !== "body_pos_w" && key !== "rigid_body_pos",
+		),
 	]),
 ];
 
 export function isSmplHumanData(d: Fields): boolean {
 	if (isMotionX322(d)) return true;
-	if (findJointPositionField(d)) return true;
+	const hasRobotJoints =
+		d.dof !== undefined ||
+		d.dof_pos !== undefined ||
+		d.joint_pos !== undefined ||
+		d.joint_positions !== undefined ||
+		d.qpos !== undefined ||
+		d.joint_names !== undefined ||
+		d.dof_names !== undefined;
+	if (!hasRobotJoints && findJointPositionField(d)) return true;
+	if (hasRobotJoints) return false;
 	// Strong SMPL / AMASS / SMPL-H / SMPL-X / AIST++ / WHAM / GVHMR / SONIC signatures
 	if (
 		d.pose_body !== undefined ||
@@ -414,6 +425,7 @@ export function isSmplHumanData(d: Fields): boolean {
 		const hasPose =
 			matrix(d.poses).length > 0 ||
 			matrix(d.pose).length > 0 ||
+			matrix(d.pose_aa).length > 0 ||
 			matrix(d.pose_body).length > 0 ||
 			matrix(d.body_pose).length > 0 ||
 			matrix(d.smpl_poses).length > 0 ||
@@ -422,24 +434,23 @@ export function isSmplHumanData(d: Fields): boolean {
 			matrix(d.rot6d).length > 0;
 		if (hasPose) return true;
 	}
-	// AMASS / 3DPW / AIST++-like poses array with trans/transl and no robot joint_names
-	if (!d.joint_names && !d.dof_names) {
-		const poses = matrix(d.poses ?? d.pose);
-		const cols = poses[0]?.length ?? 0;
-		if (
-			poses.length > 0 &&
-			[
-				63, 66, 69, 72, 84, 88, 92, 96, 126, 132, 138, 144, 156, 165, 189, 198,
-				207, 216,
-			].includes(cols) &&
-			([156, 165].includes(cols) ||
-				smplTranslationKeys.some((key) => d[key] !== undefined) ||
-				d.gender !== undefined ||
-				d.mocap_framerate !== undefined ||
-				d.mocap_frame_rate !== undefined)
-		)
-			return true;
-	}
+	// AMASS / 3DPW / AIST++ / PHC SMPL pose_aa or poses array with trans/transl
+	const poses = matrix(d.poses ?? d.pose ?? d.pose_aa);
+	const cols = poses[0]?.length ?? 0;
+	if (
+		poses.length > 0 &&
+		[
+			63, 66, 69, 72, 84, 88, 92, 96, 126, 132, 138, 144, 156, 165, 189, 198,
+			207, 216,
+		].includes(cols) &&
+		([156, 165].includes(cols) ||
+			d.pose_aa !== undefined ||
+			smplTranslationKeys.some((key) => d[key] !== undefined) ||
+			d.gender !== undefined ||
+			d.mocap_framerate !== undefined ||
+			d.mocap_frame_rate !== undefined)
+	)
+		return true;
 	return false;
 }
 
@@ -832,6 +843,7 @@ export function convertSmplMotion(name: string, d: Fields, human: Robot): Clip {
 		![
 			d.poses,
 			d.pose,
+			d.pose_aa,
 			d.smpl_poses,
 			d.pose_body,
 			d.body_pose,
@@ -850,6 +862,7 @@ export function convertSmplMotion(name: string, d: Fields, human: Robot): Clip {
 	const fullKeys = [
 		"poses",
 		"pose",
+		"pose_aa",
 		"smpl_poses",
 		"full_pose",
 		"poses_6d",

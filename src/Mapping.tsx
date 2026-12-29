@@ -17,10 +17,10 @@ export function Mapping({ request }: { request: Request }) {
 	const { name, d, robot, done } = request;
 	const [opt, set] = useState(request.options),
 		[error, fail] = useState("");
-	const { joint, packed } = opt;
+	const { joint, packed, order } = opt;
 	const { map, labels } = useMemo(
-		() => mapping(d, robot, { joint, packed } as Options),
-		[d, robot, joint, packed],
+		() => mapping(d, robot, { joint, packed, order } as Options),
+		[d, robot, joint, packed, order],
 	);
 	const [custom, change] = useState<number[] | undefined>(request.initialMap);
 	const actual = custom || map;
@@ -68,7 +68,10 @@ export function Mapping({ request }: { request: Request }) {
 				{text}
 				<select
 					value={opt[k]}
-					onChange={(e) => set({ ...opt, [k]: e.target.value })}
+					onChange={(e) => {
+						if (k === "order" && opt.packed) change(undefined);
+						set({ ...opt, [k]: e.target.value });
+					}}
 				>
 					{list.map((v) => (
 						<option key={v}>{v}</option>

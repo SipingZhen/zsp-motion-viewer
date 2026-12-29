@@ -6,6 +6,7 @@ import {
 	dropped,
 	type Files,
 	indexFiles,
+	isJsonMotionText,
 	linkTableCsv,
 	looseMeshes,
 	mjcfPattern,
@@ -889,7 +890,9 @@ export function App() {
 			const bvhs = paths.filter((n) => /\.bvh$/i.test(n));
 			const motions = paths.filter(
 				(n) =>
-					/\.(npz|npy|csv|tsv|json|jsonl|ndjson|pkl|pt|pth)$/i.test(n) &&
+					/\.(npz|npy|csv|tsv|json|jsonl|ndjson|pkl|joblib|pt|pth|motion|txt)$/i.test(
+						n,
+					) &&
 					!(
 						/\.json$/i.test(n) &&
 						robots.length &&
@@ -963,8 +966,10 @@ export function App() {
 				const file = files.get(path);
 				if (!file) continue;
 				if (
-					/\.csv$/i.test(path) &&
-					linkTableCsv(await file.slice(0, 4096).text())
+					(/\.csv$/i.test(path) &&
+						linkTableCsv(await file.slice(0, 4096).text())) ||
+					(/\.txt$/i.test(path) &&
+						!isJsonMotionText(await file.slice(0, 4096).text()))
 				) {
 					motionCount--;
 					continue;
@@ -1206,12 +1211,13 @@ export function App() {
 				!robots.length &&
 				!assets.length &&
 				!sdfs.length &&
+				!objects.length &&
 				!bvhs.length &&
-				!motions.length &&
+				!motionCount &&
 				!pyConfigs.length
 			)
 				errors.push(
-					"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
+					"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, JOBLIB, PT, MOTION, BVH or Isaac Lab .py config file.",
 				);
 		} catch (e) {
 			errors.push(String(e));

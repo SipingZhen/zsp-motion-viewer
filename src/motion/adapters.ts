@@ -1,6 +1,6 @@
 import { InvalidSeries, isMotionSeries, seriesKeys } from "./fields";
 import { maxMotionBytes, numpy } from "./numpy";
-import { decodeTorchZip, unpickle } from "./pickle";
+import { decodeTorchZip } from "./pickle";
 
 export type Fields = Record<string, unknown>;
 const rootKeys = ["root_x", "root_y", "root_z"],
@@ -162,6 +162,65 @@ function containsSeries(value: Fields) {
 	);
 }
 
+function splitByPoints(d: Fields): MotionEntry[] | undefined {
+	const raw = d.split_points;
+	if (!Array.isArray(raw) || raw.length < 3 || raw.length > 201)
+		return undefined;
+	const points = raw.map((v) =>
+		Array.isArray(v) && v.length === 1 ? Number(v[0]) : Number(v),
+	);
+	if (
+		points[0] !== 0 ||
+		points.some(
+			(p, i) => !Number.isInteger(p) || (i > 0 && p <= points[i - 1]),
+		)
+	)
+		return undefined;
+	const total = points[points.length - 1];
+	const hasMatchingSeries = Object.entries(d).some(
+		([k, v]) =>
+			k !== "split_points" &&
+			isMotionSeries(k) &&
+			Array.isArray(v) &&
+			v.length === total,
+	);
+	if (!hasMatchingSeries) return undefined;
+	const skip = new Set([
+		"split_points",
+		"joint_names",
+		"dof_names",
+		"jointNames",
+		"object_names",
+		"contact_names",
+		"contact_bodies",
+		"__derived",
+		"__jointStarts",
+	]);
+	const shapes = record(d.__shapes)
+		? (d.__shapes as Record<string, number[]>)
+		: undefined;
+	const entries: MotionEntry[] = [];
+	for (let s = 0; s < points.length - 1; s++) {
+		const start = points[s];
+		const end = points[s + 1];
+		const slice: Fields = {};
+		const sliceShapes: Record<string, number[]> | undefined = shapes
+			? { ...shapes }
+			: undefined;
+		for (const [k, v] of Object.entries(d)) {
+			if (k === "split_points" || k === "__shapes") continue;
+			if (!skip.has(k) && Array.isArray(v) && v.length === total) {
+				slice[k] = v.slice(start, end);
+				if (sliceShapes?.[k]?.length)
+					sliceShapes[k] = [end - start, ...sliceShapes[k].slice(1)];
+			} else slice[k] = v;
+		}
+		if (sliceShapes) slice.__shapes = sliceShapes;
+		entries.push({ label: String(s + 1), fields: slice });
+	}
+	return entries;
+}
+
 // Separate a clip container before normalizing individual frame arrays. Metadata
 // on the container is a default, and each child can provide its own values.
 export function motionEntries(raw: unknown): MotionEntry[] {
@@ -195,14 +254,21 @@ export function motionEntries(raw: unknown): MotionEntry[] {
 			if (
 				record(v) &&
 				(container || containsSeries(v)) &&
-				!["metadata", "__shapes"].includes(key)
+				!["metadata", "__shapes", "traj_info"].includes(key)
 			)
 				children.push([key, v]);
 			else if (container && Array.isArray(v))
 				children.push([key, { frames: v }]);
 		}
 	}
-	if (!children.length) return [{ fields: normalizeFields(raw) }];
+	if (!children.length) {
+		const normalized = normalizeFields(raw);
+		return splitByPoints(normalized) ?? [{ fields: normalized }];
+	}
+	if (children.length === 1 && children[0][0] === "traj_data") {
+		const normalized = normalizeFields(raw);
+		return splitByPoints(normalized) ?? [{ fields: normalized }];
+	}
 	const shared = Object.fromEntries(
 		Object.entries(parent).filter(
 			([, value]) => value !== container && !record(value),
@@ -231,10 +297,14 @@ export function normalizeFields(raw: unknown): Fields {
 	if (!raw || typeof raw !== "object")
 		throw Error("Expected a motion object or numeric frame array");
 	let d: Fields = Array.isArray(raw) ? { frames: raw } : { ...(raw as Fields) };
+	if (record(d.traj_info)) {
+		for (const [k, v] of Object.entries(d.traj_info))
+			if (d[k] === undefined && !record(v)) d[k] = v;
+	}
 	if (!containsSeries(d)) {
-		const nested = Object.values(d).filter(
-			(v) => record(v) && containsSeries(v),
-		);
+		const nested = Object.entries(d)
+			.filter(([k, v]) => k !== "traj_info" && record(v) && containsSeries(v))
+			.map(([, v]) => v);
 		if (nested.length > 1)
 			throw Error("Multiple motions require motionEntries");
 		if (nested.length === 1) d = { ...d, ...(nested[0] as Fields) };
@@ -256,7 +326,10 @@ export function normalizeFields(raw: unknown): Fields {
 	) {
 		const rows = d.frames as number[][];
 		const looksLikeDt =
-			("Loop" in d || "loop" in d) &&
+			("Loop" in d || "loop" in d || "LoopMode" in d) &&
+			d.dt === undefined &&
+			d.fps === undefined &&
+			d.FPS === undefined &&
 			rows.every((r) => r[0] > 0 && r[0] <= 0.5);
 		if (looksLikeDt && !d.time) {
 			let acc = 0;
@@ -618,11 +691,10 @@ export async function decode(file: File): Promise<MotionEntry[]> {
 			});
 		return motionEntries(records);
 	}
-	if (/\.json$/i.test(file.name))
+	if (/\.(json|txt)$/i.test(file.name))
 		return motionEntries(JSON.parse(await file.text()));
 	const bytes = new Uint8Array(await file.arrayBuffer());
-	if (/\.pkl$/i.test(file.name)) return motionEntries(unpickle(bytes));
-	if (/\.(pt|pth)$/i.test(file.name))
+	if (/\.(pkl|joblib|pt|pth|motion)$/i.test(file.name))
 		return motionEntries(decodeTorchZip(bytes));
 	return [{ fields: normalizeFields(numpy(bytes, /\.npz$/i.test(file.name))) }];
 }

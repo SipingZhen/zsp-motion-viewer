@@ -129,3 +129,15 @@ export function linkTableCsv(head: string) {
 			/child[_\s]link/i.test(text))
 	);
 }
+
+// DeepMimic / AMP clips are frequently distributed as JSON with a .txt suffix.
+// Ignore unrelated plain-text files such as README.txt, LICENSE.txt, or CMakeLists.txt.
+export function isJsonMotionText(head: string) {
+	const text = head.replace(/^\uFEFF/, "").trimStart();
+	if (text.startsWith("{"))
+		return /"(?:Frames|frames|Loop|loop|LoopMode|FrameDuration|joint_pos|dof_pos|root_pos|qpos|poses|motion|clips|motions|sequences)"\s*:/.test(
+			text,
+		);
+	if (text.startsWith("[")) return /^\[\s*(?:\[|\{)/.test(text);
+	return false;
+}

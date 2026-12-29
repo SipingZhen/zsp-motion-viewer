@@ -79,6 +79,8 @@ export function recordedRate(d: Fields) {
 	for (const key of [
 		"fps",
 		"FPS",
+		"frequency",
+		"freq",
 		"frame_rate",
 		"framerate",
 		"frameRate",
@@ -139,6 +141,23 @@ function uprightScore(rows: number[][], wxyz: boolean) {
 	}
 	return n ? sum / n : 0;
 }
+function packedRootWidth(order?: string) {
+	return order === "rotvec" || order === "rpy" ? 6 : 7;
+}
+function isCompactRot3(rows: number[][], start: number, deg: boolean) {
+	if (!rows.length || rows[0].length < start + 3) return false;
+	const limit = deg ? 361 : 2 * Math.PI + 0.1;
+	const step = Math.max(1, Math.floor(rows.length / 24));
+	let ok = 0,
+		total = 0;
+	for (let i = 0; i < rows.length; i += step) {
+		const r = rows[i];
+		const mag = Math.hypot(r[start], r[start + 1], r[start + 2]);
+		if (Number.isFinite(mag) && mag <= limit) ok++;
+		total++;
+	}
+	return total > 0 && ok / total >= 0.9;
+}
 function rootQuatOrder(rot: string, rows: number[][]) {
 	if (
 		rot === "root_rpy" ||
@@ -146,7 +165,9 @@ function rootQuatOrder(rot: string, rows: number[][]) {
 		rot === "body_quat_w" ||
 		rot === "base_quat_w" ||
 		rot === "root_quat_w" ||
-		rows[0]?.length !== 4
+		!rows[0] ||
+		rows[0].length < 4 ||
+		rows[0].length % 4 !== 0
 	)
 		return "";
 	const wxyz = uprightScore(rows, true);
@@ -187,7 +208,12 @@ export function inspect(d: Fields, robot: Robot) {
 			)
 				return false;
 			const n = Array.isArray(rows[0]) ? rows[0].length : 1;
-			return n === width || (!pos && n === width + 7);
+			return (
+				n === width ||
+				(!pos &&
+					(n === width + 7 ||
+						(!rot && !Array.isArray(names) && n === width + 6)))
+			);
 		}) ?? pick(...seriesKeys.joint);
 	const time = pick(...seriesKeys.time);
 	const obj = pick(...seriesKeys.obj);
@@ -201,16 +227,26 @@ export function inspect(d: Fields, robot: Robot) {
 	const jointRows = joint ? matrix(d[joint]) : [];
 	const jointCols = jointRows[0]?.length || 0;
 	const extraCols = jointCols - (robot.joints.length + 7);
-	const packed =
+	const packed7 =
 		!!joint &&
 		!pos &&
 		extraCols >= 0 &&
 		extraCols % 7 === 0 &&
 		extraCols <= 7 * 16;
+	// MimicKit / DeepMimic exp-map clips pack [root_pos(3), root_exp_map(3), dof(D)].
+	const packed6 =
+		!packed7 &&
+		!!joint &&
+		!pos &&
+		!rot &&
+		!Array.isArray(names) &&
+		jointCols === robot.joints.length + 6 &&
+		isCompactRot3(jointRows, 3, unit === "deg");
+	const packed = packed7 || packed6;
 	// Some OmniRetarget positions also have near-unit length. Compare
 	// residuals across frames, retaining position-first for genuine ties.
 	let quatFirst = false;
-	if (packed) {
+	if (packed7) {
 		const prefix = unitQuatScore(jointRows, 0),
 			suffix = unitQuatScore(jointRows, 3);
 		quatFirst =
@@ -250,14 +286,16 @@ export function inspect(d: Fields, robot: Robot) {
 				: isRotvec
 					? "rotvec"
 					: d.quat_order ||
-						rootQuatOrder(rot, matrix(d[rot])) ||
-						(packedOrder === "quat-pos" ||
-						joint === "qpos" ||
-						rot === "body_quat_w" ||
-						rot === "base_quat_w" ||
-						rot === "root_quat_w"
-							? "wxyz"
-							: "xyzw"),
+						(packed6
+							? "rotvec"
+							: rootQuatOrder(rot, matrix(d[rot])) ||
+								(packedOrder === "quat-pos" ||
+								joint === "qpos" ||
+								rot === "body_quat_w" ||
+								rot === "base_quat_w" ||
+								rot === "root_quat_w"
+									? "wxyz"
+									: "xyzw")),
 		).toLowerCase(),
 		left: /^left/i.test(String(d.handedness ?? d.coordinates ?? "")),
 		packed,
@@ -268,13 +306,15 @@ export type Options = ReturnType<typeof inspect>;
 export function mapping(d: Fields, robot: Robot, opt: Options) {
 	const src = d.joint_names ?? d.dof_names ?? d.jointNames;
 	const rawCols = matrix(d[opt.joint])[0]?.length || 0;
+	const rootW = opt.packed ? packedRootWidth(opt.order) : 0;
 	const extraObjCols =
 		opt.packed &&
+		rootW === 7 &&
 		rawCols >= robot.joints.length + 7 &&
 		(rawCols - robot.joints.length - 7) % 7 === 0
 			? rawCols - robot.joints.length - 7
 			: 0;
-	const count = rawCols - (opt.packed ? 7 + extraObjCols : 0);
+	const count = rawCols - (opt.packed ? rootW + extraObjCols : 0);
 	const labels = Array.from(
 		{ length: Math.min(1024, Math.max(0, count)) },
 		(_, i) => (Array.isArray(src) ? String(src[i]) : `Column ${i + 1}`),
@@ -322,15 +362,12 @@ export function convert(
 		!["Z", "Y"].includes(o.up)
 	)
 		throw Error("Choose a supported orientation and up axis.");
-	if (
-		o.packed &&
-		(!joint.length ||
-			joint[0].length < 7 ||
-			o.order === "rpy" ||
-			o.order === "rotvec")
-	)
+	const rootW = o.packed ? packedRootWidth(o.order) : 0;
+	if (o.packed && (!joint.length || joint[0].length < rootW))
 		throw Error(
-			"Packed motion needs a joint field with XYZ and four quaternion values.",
+			rootW === 6
+				? "Packed motion needs a joint field with XYZ and three rotation values."
+				: "Packed motion needs a joint field with XYZ and four quaternion values.",
 		);
 	if (time.length && time[0].length !== 1)
 		throw Error("Time requires exactly one column");
@@ -343,13 +380,14 @@ export function convert(
 		throw Error("At most 1024 joint columns are supported");
 	const packedObjCount =
 		o.packed &&
+		rootW === 7 &&
 		joint.length &&
 		joint[0].length > robot.joints.length + 7 &&
 		(joint[0].length - robot.joints.length - 7) % 7 === 0
 			? (joint[0].length - robot.joints.length - 7) / 7
 			: 0;
 	const packedJointCols =
-		joint[0]?.length - (o.packed ? 7 + packedObjCount * 7 : 0);
+		joint[0]?.length - (o.packed ? rootW + packedObjCount * 7 : 0);
 	const sourceNames = d.joint_names ?? d.dof_names ?? d.jointNames;
 	if (
 		Array.isArray(sourceNames) &&
@@ -539,13 +577,17 @@ export function convert(
 		o.joint === "joint_pos" && Array.isArray(d.__jointStarts)
 			? d.__jointStarts
 			: undefined;
-	const quatFirst = o.packed && o.packedOrder === "quat-pos";
+	const quatFirst = o.packed && rootW === 7 && o.packedOrder === "quat-pos";
 	const hasMimic = robot.joints.some((j) => j.mimic);
 	const rows = times.map((_, i) => {
 		const a = joint[i];
 		const row = transform(
 			o.packed ? (quatFirst ? a?.slice(4, 7) : a?.slice(0, 3)) : positions[i],
-			o.packed ? (quatFirst ? a?.slice(0, 4) : a?.slice(3, 7)) : rotations[i],
+			o.packed
+				? quatFirst
+					? a?.slice(0, 4)
+					: a?.slice(3, rootW)
+				: rotations[i],
 			robot.rest,
 		);
 		const mapped = hasMimic ? new Set<number>() : undefined;
@@ -554,7 +596,7 @@ export function convert(
 			if (hasValue) mapped?.add(j.index);
 			row.push(
 				hasValue
-					? a[map[k] + (o.packed ? 7 : 0)] *
+					? a[map[k] + (o.packed ? rootW : 0)] *
 							(j.type === "prismatic"
 								? o.scale
 								: o.unit === "deg"
@@ -594,7 +636,7 @@ export function convert(
 		source: [
 			o.joint,
 			...(o.packed
-				? ["XYZ + quaternion"]
+				? [rootW === 6 ? `XYZ + ${o.order}` : "XYZ + quaternion"]
 				: [o.pos || "No root translation", o.rot]),
 			o.time,
 			o.obj,
@@ -621,6 +663,7 @@ export function extractContacts(
 		"contact_states",
 		"contact_mask",
 		"body_contacts",
+		"rigid_body_contacts",
 		"contact",
 	]) {
 		const arr = matrix(d[key]);

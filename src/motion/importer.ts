@@ -6,7 +6,8 @@ export function readMotion(
 	if (signal.aborted) return Promise.reject(Error("Cancelled"));
 	if (
 		typeof Worker === "undefined" ||
-		(file.size < 256000 && !/\.(npz|pt|pth)$/i.test(file.name))
+		(file.size < 256000 &&
+			!/\.(npz|pkl|joblib|pt|pth|motion)$/i.test(file.name))
 	)
 		return decode(file);
 	const worker = new Worker(new URL("./worker.ts", import.meta.url), {

@@ -87,6 +87,8 @@ const messages: Record<string, string> = {
 	"Map one or more unique joint columns.": "请映射至少一个关节列，且不能重复。",
 	"Ambiguous joint columns": "关节列名存在歧义",
 	"Map fields manually": "请手动映射字段",
+	"Packed motion needs a joint field with XYZ and three rotation values.":
+		"打包数据需包含 XYZ 和旋转的三个分量。",
 	"Packed motion needs a joint field with XYZ and four quaternion values.":
 		"打包数据需包含 XYZ 和四元数的四个分量。",
 	"Choose a supported orientation and up axis.":
@@ -107,6 +109,9 @@ const messages: Record<string, string> = {
 	"Expected a JSON object or frames": "需要 JSON 对象或帧序列",
 	"Motion file exceeds 128 MB": "动作文件超过 128 MB",
 	"NPZ expands beyond 128 MB": "NPZ 解压后超过 128 MB",
+	"Pickle expands beyond 128 MB": "Pickle 解压后超过 128 MB",
+	"Compressed pickle (bz2/lzma) is not supported":
+		"暂不支持 bz2/lzma 压缩的 Pickle 文件",
 	"Invalid NPY header": "NPY 文件头无效",
 	"Unsupported NumPy array": "不支持的 NumPy 数组",
 	"Unsupported dtype": "不支持的数据类型",
@@ -143,8 +148,8 @@ const messages: Record<string, string> = {
 		"未找到匹配的关节位置或速度限位",
 	"Load a robot model first, then open an Isaac Lab .py config file to apply joint limits.":
 		"请先加载机器人模型，再打开 Isaac Lab .py 配置应用关节限位。",
-	"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.":
-		"请选择 URDF/MJCF XML/SDF 文件夹，或 STL、DAE、OBJ、GLB、GLTF、CSV、TSV、JSON、JSONL、NPZ、NPY、PKL、PT、BVH、Isaac Lab .py 文件。",
+	"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, JOBLIB, PT, MOTION, BVH or Isaac Lab .py config file.":
+		"请选择 URDF/MJCF XML/SDF 文件夹，或 STL、DAE、OBJ、GLB、GLTF、CSV、TSV、JSON、JSONL、NPZ、NPY、PKL、JOBLIB、PT、MOTION、BVH、Isaac Lab .py 文件。",
 };
 export function diagnostic(value: string, lang: Lang) {
 	if (lang === "en") return value;

@@ -1,16 +1,19 @@
 import { expect, it } from "vitest";
-import { zipSync } from "fflate";
+import { gzipSync, zipSync, zlibSync } from "fflate";
+import { Vector3 } from "three";
 import { convert, inspect, mapping } from "./index";
-import { jsonData, normalizeFields } from "./adapters";
+import { decode, jsonData, motionEntries, normalizeFields } from "./adapters";
 import { decodeTypedArray, encodeNpy, numpy } from "./numpy";
 import { decodeTorchZip, unpickle } from "./pickle";
+import { prepare } from "./settings";
+import { buildSmplHuman, convertSmplMotion, isSmplHumanData } from "../human";
 import type { Robot } from "../robot";
 
 const bot = {
 	rest: [0, 0, 0.8, 0, 0, 0, 1, 0, 0],
 	joints: [
-		{ joint: "a", index: 7, type: "revolute" },
-		{ joint: "b", index: 8, type: "revolute" },
+		{ joint: "a", index: 7, type: "revolute", axis: new Vector3(0, 1, 0) },
+		{ joint: "b", index: 8, type: "revolute", axis: new Vector3(1, 0, 0) },
 	],
 } as unknown as Robot;
 
@@ -249,4 +252,274 @@ it("unpickles protocol-4 Python dicts with NumPy ndarrays and PyTorch zip tensor
 	});
 	const ptObj = decodeTorchZip(ptBytes) as Record<string, unknown>;
 	expect(ptObj.dof_pos).toEqual([[1.25, -0.75]]);
+});
+
+it("auto-detects MimicKit 6+D packed frames [pos(3), exp_map(3), dof(D)]", () => {
+	const halfPi = Math.PI / 2;
+	const c = read({
+		fps: 30,
+		loop_mode: 0,
+		frames: [
+			[0.1, 0.2, 0.9, 0, 0, 0, 0.4, -0.3],
+			[0.3, 0.2, 0.95, 0, 0, halfPi, 0.6, -0.1],
+		],
+	});
+	expect(c.fps).toBe(30);
+	expect(c.rows[0].slice(0, 3)).toEqual([0.1, 0.2, 0.9]);
+	expect(c.rows[0].slice(3, 7)).toEqual([0, 0, 0, 1]);
+	expect(c.rows[0].slice(7, 9)).toEqual([0.4, -0.3]);
+	expect(c.rows[1][5]).toBeCloseTo(Math.SQRT1_2, 5);
+	expect(c.rows[1][6]).toBeCloseTo(Math.SQRT1_2, 5);
+	expect(c.rows[1].slice(7, 9)).toEqual([0.6, -0.1]);
+});
+
+it("decodes DeepMimic/AMP .txt without stripping root_x when FrameDuration is set", async () => {
+	const txt = JSON.stringify({
+		LoopMode: "Wrap",
+		Loop: "wrap",
+		FrameDuration: 0.02,
+		Frames: [
+			[0.15, 0.2, 0.85, 0, 0, 0, 1, 0.25, -0.5],
+			[0.25, 0.2, 0.85, 0, 0, 0, 1, 0.35, -0.4],
+		],
+	});
+	const entries = await decode(new File([txt], "amp_walk.txt"));
+	expect(entries).toHaveLength(1);
+	const o = inspect(entries[0].fields, bot);
+	const c = convert(
+		"amp_walk.txt",
+		entries[0].fields,
+		bot,
+		o,
+		mapping(entries[0].fields, bot, o).map,
+	);
+	expect(c.fps).toBeCloseTo(50, 5);
+	expect(c.rows[0].slice(0, 3)).toEqual([0.15, 0.2, 0.85]);
+	expect(c.rows[1].slice(7, 9)).toEqual([0.35, -0.4]);
+});
+
+it("decodes compressed joblib NumpyArrayWrapper pickles with and without alignment padding", async () => {
+	const enc = new TextEncoder();
+	function buildJoblibPickle(aligned: boolean) {
+		const bytes: number[] = [];
+		const push = (...a: number[]) => bytes.push(...a);
+		const pushStr = (s: string) => {
+			const b = enc.encode(s);
+			push(0x8c, b.length, ...b);
+		};
+		push(0x80, 0x04, 0x7d, 0x28); // PROTO 4, EMPTY_DICT, MARK
+		pushStr("fps");
+		push(0x4b, 50);
+		pushStr("dof_pos");
+		pushStr("joblib.numpy_pickle");
+		pushStr("NumpyArrayWrapper");
+		push(0x93, 0x29, 0x81); // STACK_GLOBAL, EMPTY_TUPLE, NEWOBJ
+		// State dict: {shape: (2, 2), order: "C", dtype: dtype("f4"), ...}
+		push(0x7d, 0x28);
+		pushStr("shape");
+		push(0x4b, 2, 0x4b, 2, 0x86);
+		pushStr("order");
+		pushStr("C");
+		pushStr("dtype");
+		pushStr("numpy");
+		pushStr("dtype");
+		push(0x93);
+		pushStr("f4");
+		push(0x85, 0x52);
+		if (aligned) {
+			pushStr("numpy_array_alignment_bytes");
+			push(0x4b, 16);
+		}
+		push(0x75, 0x62); // SETITEMS, BUILD -> immediately followed by raw payload
+		if (aligned) {
+			push(3, 0xff, 0xff, 0xff); // padding_length = 3 + 3 padding bytes
+		}
+		const payload = new Uint8Array(
+			new Float32Array([0.1, 0.2, 0.3, 0.4]).buffer,
+		);
+		push(...payload);
+		push(0x75, 0x2e); // SETITEMS, STOP
+		return new Uint8Array(bytes);
+	}
+
+	const uncompressedAligned = buildJoblibPickle(true);
+	const parsedAligned = unpickle(uncompressedAligned) as Record<
+		string,
+		unknown
+	>;
+	expect(parsedAligned.fps).toBe(50);
+	expect((parsedAligned.dof_pos as number[][])[0][0]).toBeCloseTo(0.1, 5);
+	expect((parsedAligned.dof_pos as number[][])[1][1]).toBeCloseTo(0.4, 5);
+
+	const rawCompressed = buildJoblibPickle(false);
+	for (const compressed of [zlibSync(rawCompressed), gzipSync(rawCompressed)]) {
+		const entries = await decode(new File([compressed], "phc_clip.joblib"));
+		expect(entries[0].fields.fps).toBe(50);
+		expect((entries[0].fields.dof_pos as number[][])[1][0]).toBeCloseTo(0.3, 5);
+	}
+
+	expect(() => unpickle(new Uint8Array([0x42, 0x5a, 0x68, 0x39]))).toThrow(
+		/bz2\/lzma/,
+	);
+});
+
+it("decodes PyTorch .motion files with BFloat16Storage, non-contiguous stride, and ProtoMotions fields", async () => {
+	const enc = new TextEncoder();
+	const ptPkl: number[] = [];
+	const p = (...a: number[]) => ptPkl.push(...a);
+	const ps = (s: string) => {
+		const b = enc.encode(s);
+		p(0x8c, b.length, ...b);
+	};
+	const pushTensor = (
+		storageClass: string,
+		key: string,
+		size: number[],
+		stride: number[],
+		offset = 0,
+	) => {
+		ps("torch._utils");
+		ps("_rebuild_tensor_v2");
+		p(0x93, 0x28);
+		p(0x28);
+		ps("storage");
+		ps("torch");
+		ps(storageClass);
+		p(0x93);
+		ps(key);
+		ps("cpu");
+		p(0x4b, 16, 0x74, 0x51); // storage pid
+		p(0x4b, offset);
+		p(0x28, ...size.flatMap((n) => [0x4b, n]), 0x74);
+		p(0x28, ...stride.flatMap((n) => [0x4b, n]), 0x74);
+		p(0x74, 0x52);
+	};
+
+	p(0x80, 0x04, 0x7d, 0x28);
+	ps("fps");
+	p(0x4b, 30);
+	ps("dof_pos");
+	// Transposed 2x2 BFloat16 tensor: logical [[1.5, -2.0], [0.5, 4.0]] stored column-major as [1.5, 0.5, -2.0, 4.0]
+	pushTensor("BFloat16Storage", "0", [2, 2], [1, 2], 0);
+	ps("rigid_body_pos");
+	pushTensor("FloatStorage", "1", [2, 2, 3], [6, 3, 1], 0);
+	ps("rigid_body_rot");
+	pushTensor("FloatStorage", "2", [2, 2, 4], [8, 4, 1], 0);
+	ps("rigid_body_contacts");
+	pushTensor("FloatStorage", "3", [2, 2], [2, 1], 0);
+	p(0x75, 0x2e);
+
+	const f32ToBf16 = (v: number) => {
+		const u = new Uint32Array(new Float32Array([v]).buffer)[0];
+		return u >>> 16;
+	};
+	const bf16 = new Uint8Array(
+		new Uint16Array([1.5, 0.5, -2.0, 4.0].map(f32ToBf16)).buffer,
+	);
+	const bodyPos = new Uint8Array(
+		new Float32Array([
+			0, 0, 0.9, 0.1, 0.2, 0.3, 0.5, 0, 0.92, 0.6, 0.2, 0.3,
+		]).buffer,
+	);
+	const bodyRot = new Uint8Array(
+		new Float32Array([
+			0, 0, 0, 1, 0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2, 0, 0, 0, 1,
+		]).buffer,
+	);
+	const contacts = new Uint8Array(new Float32Array([1, 0, 0, 1]).buffer);
+
+	const motionBytes = zipSync({
+		"archive/data.pkl": new Uint8Array(ptPkl),
+		"archive/data/0": bf16,
+		"archive/data/1": bodyPos,
+		"archive/data/2": bodyRot,
+		"archive/data/3": contacts,
+	});
+	const entries = await decode(new File([motionBytes], "walk.motion"));
+	expect(entries).toHaveLength(1);
+	const clip = prepare("walk.motion", entries[0].fields, bot, new Map()).clip;
+	expect(clip.fps).toBe(30);
+	expect(clip.rows[0][0]).toBeCloseTo(0, 5);
+	expect(clip.rows[0][1]).toBeCloseTo(0, 5);
+	expect(clip.rows[0][2]).toBeCloseTo(0.9, 5);
+	expect(clip.rows[0].slice(7, 9)).toEqual([1.5, -2]);
+	expect(clip.rows[1].slice(7, 9)).toEqual([0.5, 4]);
+	expect(clip.rows[1][5]).toBeCloseTo(Math.SQRT1_2, 5);
+	expect(clip.contacts?.values).toEqual([
+		[1, 0],
+		[0, 1],
+	]);
+});
+
+it("splits LocoMuJoCo trajectories by split_points and reads frequency", () => {
+	const raw = {
+		traj_info: { frequency: 100 },
+		traj_data: {
+			split_points: [0, 2, 5],
+			qpos: [
+				[0, 0, 0.8, 1, 0, 0, 0, 0.1, 0.2],
+				[0.1, 0, 0.8, 1, 0, 0, 0, 0.2, 0.3],
+				[1, 0, 0.8, 1, 0, 0, 0, 0.4, 0.5],
+				[1.1, 0, 0.8, 1, 0, 0, 0, 0.5, 0.6],
+				[1.2, 0, 0.8, 1, 0, 0, 0, 0.6, 0.7],
+			],
+		},
+	};
+	const entries = motionEntries(raw);
+	expect(entries).toHaveLength(2);
+	const c1 = prepare("loco1", entries[0].fields, bot, new Map()).clip;
+	const c2 = prepare("loco2", entries[1].fields, bot, new Map()).clip;
+	expect(c1.fps).toBe(100);
+	expect(c1.rows).toHaveLength(2);
+	expect(c2.rows).toHaveLength(3);
+	expect(c2.rows[0][0]).toBeCloseTo(1);
+});
+
+it("supports PHC pose_aa for both SMPL humans and robot-only pose_aa clips", () => {
+	// 1. Human SMPL pose_aa (24 joints -> 72 cols)
+	const human = buildSmplHuman();
+	const row0 = Array(72).fill(0);
+	row0[0] = Math.PI / 2;
+	row0[4 * 3] = 0.4; // left_knee_x
+	const humanPhc = {
+		fps: 30,
+		root_trans_offset: [
+			[0, 0, 0.95],
+			[0.1, 0, 0.95],
+		],
+		pose_aa: [row0, row0],
+	};
+	expect(isSmplHumanData(humanPhc)).toBe(true);
+	const humanClip = convertSmplMotion("phc_human.pkl", humanPhc, human);
+	expect(humanClip.rows[0].slice(0, 3)).toEqual([0, 0, 0.95]);
+	const kneeX = human.joints.find((j) => j.joint === "left_knee_x");
+	expect(kneeX && humanClip.rows[0][kneeX.index]).toBeCloseTo(0.4, 4);
+
+	// 2. Robot PHC clip carrying dof + pose_aa + betas must stay a robot motion
+	expect(
+		isSmplHumanData({
+			fps: 30,
+			dof: [[0.1, 0.2]],
+			pose_aa: [row0],
+			betas: Array(10).fill(0),
+		}),
+	).toBe(false);
+
+	// 3. Robot pose_aa-only clip: (1 + 2 joints) * 3 = 9 cols projected onto joint axes (Y, X)
+	const robotPoseAa = {
+		fps: 50,
+		root_trans_offset: [
+			[0, 0, 0.8],
+			[0.2, 0, 0.8],
+		],
+		pose_aa: [
+			[0, 0, 0, 0, 0.5, 0, -0.25, 0, 0],
+			[0, 0, Math.PI / 2, 0, 0.8, 0, 0.4, 0, 0],
+		],
+	};
+	expect(isSmplHumanData(robotPoseAa)).toBe(false);
+	const robotClip = prepare("phc_bot.pkl", robotPoseAa, bot, new Map()).clip;
+	expect(robotClip.rows[0].slice(7, 9)).toEqual([0.5, -0.25]);
+	expect(robotClip.rows[1].slice(7, 9)).toEqual([0.8, 0.4]);
+	expect(robotClip.rows[1][5]).toBeCloseTo(Math.SQRT1_2, 5);
 });

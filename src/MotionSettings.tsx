@@ -210,17 +210,32 @@ export function MotionSettings({ input, fps, folders, update, map }: Props) {
 						[t("RightHand"), false],
 						[t("LeftHand"), true],
 					])}
-					{select("order", t("Rotation"), [
-						["xyzw", "xyzw"],
-						["wxyz", "wxyz"],
-						...(file
-							? [
-									["rpy", "rpy"] as [string, string],
-									["rotvec", "rotvec"] as [string, string],
-								]
-							: []),
-					])}
+					{select(
+						"order",
+						t("Rotation"),
+						file && input.base.packed
+							? ["rpy", "rotvec"].includes(input.base.order)
+								? [
+										["rotvec", "rotvec"],
+										["rpy", "rpy"],
+									]
+								: [
+										["xyzw", "xyzw"],
+										["wxyz", "wxyz"],
+									]
+							: [
+									["xyzw", "xyzw"],
+									["wxyz", "wxyz"],
+									...(file
+										? [
+												["rpy", "rpy"] as [string, string],
+												["rotvec", "rotvec"] as [string, string],
+											]
+										: []),
+								],
+					)}
 					{input.applied.packed &&
+						!["rpy", "rotvec"].includes(input.applied.order) &&
 						select("packedOrder", t("Packed layout"), [
 							["pos + quat", "pos-quat"],
 							["quat + pos", "quat-pos"],

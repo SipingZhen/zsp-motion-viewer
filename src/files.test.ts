@@ -1,6 +1,6 @@
 import { BoxGeometry, BufferGeometry, Mesh } from "three";
 import { expect, it } from "vitest";
-import { linkTableCsv, looseMeshes, resolve } from "./files";
+import { isJsonMotionText, linkTableCsv, looseMeshes, resolve } from "./files";
 import { lowest } from "./robot";
 it("keeps package mesh references local to each robot when folders repeat", () => {
 	const paths = ["a/arm/meshes/base.stl", "b/arm/meshes/base.stl"];
@@ -71,6 +71,20 @@ it("recognizes a SolidWorks link table and leaves motion csv alone", () => {
 		),
 	).toBe(true);
 	expect(linkTableCsv("root_x,root_y,joint\n0,0,0.1")).toBe(false);
+});
+it("recognizes DeepMimic/AMP JSON motion .txt files and ignores plain text", () => {
+	expect(isJsonMotionText('{"Loop": "wrap", "Frames": [[0.033, 0, 0]]}')).toBe(
+		true,
+	);
+	expect(
+		isJsonMotionText(
+			'{"LoopMode": "Wrap", "FrameDuration": 0.02, "Frames": [[0, 0, 0]]}',
+		),
+	).toBe(true);
+	expect(isJsonMotionText("CC0 1.0 Universal\nPublic Domain Dedication")).toBe(
+		false,
+	);
+	expect(isJsonMotionText("cmake_minimum_required(VERSION 3.10)")).toBe(false);
 });
 it("measures the transformed lowest vertex and skips empty meshes", () => {
 	const foot = new Mesh(new BoxGeometry(1, 2, 3));

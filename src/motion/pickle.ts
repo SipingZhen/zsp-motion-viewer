@@ -1,9 +1,14 @@
-import { unzipSync } from "fflate";
-import { decodeTypedArray } from "./numpy";
+import { Gunzip, Unzlib, unzipSync } from "fflate";
+import {
+	decodeStridedTypedArray,
+	decodeTypedArray,
+	dtypeByteWidth,
+	maxMotionBytes,
+} from "./numpy";
 
-// Safe data-only Python Pickle (protocols 0-5) & PyTorch .pt unpickler.
+// Safe data-only Python Pickle (protocols 0-5), joblib & PyTorch .pt/.motion unpickler.
 // Never executes arbitrary code; reconstructs plain Python containers,
-// NumPy ndarrays/scalars, and PyTorch CPU tensor storages.
+// NumPy ndarrays/scalars, joblib NumpyArrayWrappers, and PyTorch tensor storages.
 
 const MARK = Symbol("MARK");
 
@@ -14,6 +19,9 @@ type NdArrayShell = {
 	shape?: number[];
 	dtype?: string;
 	data?: unknown;
+};
+type JoblibArrayShell = {
+	__joblibArray: true;
 };
 type DtypeRef = { __dtype: string };
 type StorageRef = {
@@ -29,11 +37,71 @@ function isGlobal(v: unknown): v is GlobalRef {
 function isNdShell(v: unknown): v is NdArrayShell {
 	return typeof v === "object" && v !== null && "__ndarray" in v;
 }
+function isJoblibArray(v: unknown): v is JoblibArrayShell {
+	return typeof v === "object" && v !== null && "__joblibArray" in v;
+}
 function isDtype(v: unknown): v is DtypeRef {
 	return typeof v === "object" && v !== null && "__dtype" in v;
 }
 function isStorage(v: unknown): v is StorageRef {
 	return typeof v === "object" && v !== null && "__storage" in v;
+}
+
+function inflateBounded(
+	bytes: Uint8Array,
+	stream: Gunzip | Unzlib,
+): Uint8Array {
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	stream.ondata = (chunk) => {
+		total += chunk.byteLength;
+		if (total > maxMotionBytes) throw Error("Pickle expands beyond 128 MB");
+		chunks.push(chunk);
+	};
+	stream.push(bytes, true);
+	const out = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return out;
+}
+
+function maybeDecompressPickle(bytes: Uint8Array): Uint8Array {
+	if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b)
+		return inflateBounded(bytes, new Gunzip());
+	if (
+		bytes.length >= 2 &&
+		bytes[0] === 0x78 &&
+		((bytes[0] << 8) | bytes[1]) % 31 === 0
+	)
+		return inflateBounded(bytes, new Unzlib());
+	if (
+		(bytes.length >= 3 &&
+			bytes[0] === 0x42 &&
+			bytes[1] === 0x5a &&
+			bytes[2] === 0x68) ||
+		(bytes.length >= 6 &&
+			bytes[0] === 0xfd &&
+			bytes[1] === 0x37 &&
+			bytes[2] === 0x7a &&
+			bytes[3] === 0x58 &&
+			bytes[4] === 0x5a &&
+			bytes[5] === 0x00)
+	)
+		throw Error("Compressed pickle (bz2/lzma) is not supported");
+	return bytes;
+}
+
+function isContiguousStride(size: number[], stride: number[]) {
+	if (size.length !== stride.length) return false;
+	let expected = 1;
+	for (let i = size.length - 1; i >= 0; i--) {
+		if (size[i] > 1 && stride[i] !== expected) return false;
+		expected *= size[i];
+	}
+	return true;
 }
 
 function normalizeNumpyDtype(spec: unknown): string {
@@ -76,6 +144,7 @@ function normalizeNumpyDtype(spec: unknown): string {
 function torchStorageDtype(typeName: string): string {
 	const name = typeName.split(".").pop() || typeName;
 	const map: Record<string, string> = {
+		BFloat16Storage: "<bf2",
 		HalfStorage: "<f2",
 		FloatStorage: "<f4",
 		DoubleStorage: "<f8",
@@ -112,13 +181,22 @@ function bytesOf(v: unknown): Uint8Array | undefined {
 }
 
 export function unpickle(
-	bytes: Uint8Array,
+	rawBytes: Uint8Array,
 	storages?: Map<string, Uint8Array>,
 ): unknown {
+	const bytes = maybeDecompressPickle(rawBytes);
+	return unpickleAt(bytes, 0, storages).value;
+}
+
+function unpickleAt(
+	bytes: Uint8Array,
+	startPos: number,
+	storages?: Map<string, Uint8Array>,
+): { value: unknown; nextPos: number } {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const utf8 = new TextDecoder("utf-8");
 	const latin1 = new TextDecoder("latin1");
-	let pos = 0;
+	let pos = startPos;
 	const stack: unknown[] = [];
 	const memo = new Map<number, unknown>();
 
@@ -179,6 +257,12 @@ export function unpickle(
 		) {
 			return { __ndarray: true } satisfies NdArrayShell;
 		}
+		if (
+			ref === "joblib.numpy_pickle.NumpyArrayWrapper" ||
+			ref === "joblib.numpy_pickle_compat.NDArrayWrapper"
+		) {
+			return { __joblibArray: true } satisfies JoblibArrayShell;
+		}
 		if (ref === "numpy.dtype") {
 			return {
 				__dtype: normalizeNumpyDtype(args[0]),
@@ -225,10 +309,28 @@ export function unpickle(
 			const storage = args[0];
 			const storageOffset = Number(args[1] ?? 0);
 			const size = Array.isArray(args[2]) ? args[2].map(Number) : [];
+			const stride = Array.isArray(args[3]) ? args[3].map(Number) : undefined;
 			if (isStorage(storage) && storages) {
 				const raw = storages.get(storage.key);
 				if (raw) {
-					const width = Number(storage.dtype.slice(2)) || 4;
+					const width = dtypeByteWidth(storage.dtype) || 4;
+					if (
+						stride &&
+						stride.length === size.length &&
+						!isContiguousStride(size, stride)
+					) {
+						try {
+							return decodeStridedTypedArray(
+								raw,
+								storage.dtype,
+								size,
+								stride,
+								storageOffset,
+							);
+						} catch {
+							return undefined;
+						}
+					}
 					const count = size.reduce((a, b) => a * b, 1);
 					const byteStart = storageOffset * width;
 					const byteEnd = byteStart + count * width;
@@ -262,6 +364,44 @@ export function unpickle(
 				}
 			}
 			return obj;
+		}
+		if (isJoblibArray(obj) && state && typeof state === "object" && !Array.isArray(state)) {
+			const meta = state as DictObj;
+			const shape = Array.isArray(meta.shape) ? meta.shape.map(Number) : [];
+			const dt = isDtype(meta.dtype)
+				? meta.dtype.__dtype
+				: normalizeNumpyDtype(meta.dtype);
+			const fortran = String(meta.order ?? "C").toUpperCase() === "F";
+			if (/^[<>|=]?O$/.test(dt)) {
+				const nested = unpickleAt(bytes, pos, storages);
+				pos = nested.nextPos;
+				return nested.value;
+			}
+			// Joblib >= 1.3 writes a 1-byte padding length followed by padding bytes
+			// before the raw array payload when numpy_array_alignment_bytes is set.
+			if (
+				meta.numpy_array_alignment_bytes !== undefined &&
+				meta.numpy_array_alignment_bytes !== null
+			) {
+				if (pos >= bytes.length)
+					throw Error(`Truncated joblib array payload (${dt})`);
+				const paddingLength = readU8();
+				if (pos + paddingLength > bytes.length)
+					throw Error(`Invalid joblib alignment padding (${dt})`);
+				pos += paddingLength;
+			}
+			const width = dtypeByteWidth(dt);
+			const count = shape.reduce((a, b) => a * b, 1);
+			const byteCount = width * count;
+			if (
+				!width ||
+				!Number.isInteger(byteCount) ||
+				byteCount < 0 ||
+				pos + byteCount > bytes.length
+			)
+				throw Error(`Invalid joblib array payload (${dt})`);
+			const raw = readBytes(byteCount);
+			return decodeTypedArray(raw, dt, shape, fortran);
 		}
 		if (isNdShell(obj) && Array.isArray(state)) {
 			// ndarray.__setstate__(version, shape, dtype, isfortran, rawdata)
@@ -312,7 +452,7 @@ export function unpickle(
 				readU64();
 				break;
 			case 0x2e: // STOP '.'
-				return stack.pop();
+				return { value: stack.pop(), nextPos: pos };
 			case 0x28: // MARK '('
 				stack.push(MARK);
 				break;
@@ -597,12 +737,18 @@ export function unpickle(
 				throw Error(`Unsupported pickle opcode 0x${op.toString(16)}`);
 		}
 	}
-	return stack.pop();
+	return { value: stack.pop(), nextPos: pos };
 }
 
 export function decodeTorchZip(bytes: Uint8Array): unknown {
-	// PyTorch .pt/.pth zip files start with PK\x03\x04
-	if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+	// PyTorch .pt/.pth/.motion zip files start with PK\x03\x04
+	if (
+		bytes.length < 4 ||
+		bytes[0] !== 0x50 ||
+		bytes[1] !== 0x4b ||
+		bytes[2] !== 0x03 ||
+		bytes[3] !== 0x04
+	) {
 		return unpickle(bytes);
 	}
 	let total = 0;

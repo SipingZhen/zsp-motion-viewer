@@ -14,25 +14,86 @@ function float16(bits: number) {
 	return sign * 2 ** (exp - 15) * (1 + frac / 1024);
 }
 
+const bf16Buf = new ArrayBuffer(4);
+const bf16U32 = new Uint32Array(bf16Buf);
+const bf16F32 = new Float32Array(bf16Buf);
+
+function bfloat16(bits: number) {
+	bf16U32[0] = bits << 16;
+	return bf16F32[0];
+}
+
+function readScalar(
+	bytes: Uint8Array,
+	view: DataView,
+	index: number,
+	dtype: string,
+) {
+	const isBf16 = /^[<>|=]?bf2$/.test(dtype);
+	const little = dtype[0] !== ">";
+	const kind = isBf16 ? "bf" : dtype[1];
+	const length = isBf16 ? 2 : Number(dtype.slice(2));
+	const width = length * (kind === "U" ? 4 : 1);
+	const p = index * width;
+	if (kind === "S")
+		return new TextDecoder()
+			.decode(bytes.subarray(p, p + width))
+			.replaceAll("\0", "");
+	if (kind === "U") {
+		let s = "";
+		for (let k = p; k < p + width; k += 4) {
+			const cp = view.getUint32(k, little);
+			if (cp) s += String.fromCodePoint(cp);
+		}
+		return s;
+	}
+	if (isBf16) return bfloat16(view.getUint16(p, little));
+	if (kind === "f" && width === 2) return float16(view.getUint16(p, little));
+	if (kind === "f" && width === 4) return view.getFloat32(p, little);
+	if (kind === "f" && width === 8) return view.getFloat64(p, little);
+	if (kind === "b" && width === 1) return view.getUint8(p) ? 1 : 0;
+	if (kind !== "f") {
+		const signed = kind === "i";
+		if (width === 1) return signed ? view.getInt8(p) : view.getUint8(p);
+		if (width === 2)
+			return signed ? view.getInt16(p, little) : view.getUint16(p, little);
+		if (width === 4)
+			return signed ? view.getInt32(p, little) : view.getUint32(p, little);
+		if (width === 8)
+			return Number(
+				signed ? view.getBigInt64(p, little) : view.getBigUint64(p, little),
+			);
+	}
+	throw Error(`Unsupported dtype ${dtype}`);
+}
+
+export function dtypeByteWidth(dtype: string) {
+	if (/^[<>|=]?bf2$/.test(dtype)) return 2;
+	if (!/^[<>|=]([fiubSU])\d+$/.test(dtype)) return 0;
+	const kind = dtype[1];
+	const length = Number(dtype.slice(2));
+	return length * (kind === "U" ? 4 : 1);
+}
+
 export function decodeTypedArray(
 	bytes: Uint8Array,
 	dtype: string,
 	shape: number[],
 	fortran: boolean,
 ): unknown {
-	const little = dtype[0] !== ">",
-		kind = dtype[1],
-		length = Number(dtype.slice(2));
-	const width = length * (kind === "U" ? 4 : 1),
-		count = shape.reduce((a, b) => a * b, 1);
+	const isBf16 = /^[<>|=]?bf2$/.test(dtype);
+	const kind = isBf16 ? "bf" : dtype[1];
+	const width = dtypeByteWidth(dtype);
+	const count = shape.reduce((a, b) => a * b, 1);
 	if (
-		!/^[<>|=]([fiubSU])\d+$/.test(dtype) ||
 		!width ||
 		width * count > bytes.byteLength ||
 		// A 250k-frame G1 export has 9M doubles. Bound floating point
 		// matrices by their decoded size, keeping the other array limits.
 		count >
-			(kind === "f" && shape.length === 2 ? maxMotionBytes / 8 : 8_000_000) ||
+			((kind === "f" || isBf16) && shape.length === 2
+				? maxMotionBytes / 8
+				: 8_000_000) ||
 		shape.some((x) => x < 0 || !Number.isInteger(x)) ||
 		shape.length > 8 ||
 		(shape[0] ?? 0) > maxFrames
@@ -49,36 +110,7 @@ export function decodeTypedArray(
 			}
 			i = index;
 		}
-		const p = i * width;
-		if (kind === "S")
-			return new TextDecoder()
-				.decode(bytes.subarray(p, p + width))
-				.replaceAll("\0", "");
-		if (kind === "U") {
-			let s = "";
-			for (let k = p; k < p + width; k += 4) {
-				const cp = view.getUint32(k, little);
-				if (cp) s += String.fromCodePoint(cp);
-			}
-			return s;
-		}
-		if (kind === "f" && width === 2) return float16(view.getUint16(p, little));
-		if (kind === "f" && width === 4) return view.getFloat32(p, little);
-		if (kind === "f" && width === 8) return view.getFloat64(p, little);
-		if (kind === "b" && width === 1) return view.getUint8(p) ? 1 : 0;
-		if (kind !== "f") {
-			const signed = kind === "i";
-			if (width === 1) return signed ? view.getInt8(p) : view.getUint8(p);
-			if (width === 2)
-				return signed ? view.getInt16(p, little) : view.getUint16(p, little);
-			if (width === 4)
-				return signed ? view.getInt32(p, little) : view.getUint32(p, little);
-			if (width === 8)
-				return Number(
-					signed ? view.getBigInt64(p, little) : view.getBigUint64(p, little),
-				);
-		}
-		throw Error(`Unsupported dtype ${dtype}`);
+		return readScalar(bytes, view, i, dtype);
 	}
 	if (!shape.length) return get(0);
 	if (shape.length === 1)
@@ -87,6 +119,62 @@ export function decodeTypedArray(
 	return Array.from({ length: shape[0] }, (_, i) =>
 		Array.from({ length: cols }, (_, j) => get(i * cols + j)),
 	);
+}
+
+export function decodeStridedTypedArray(
+	bytes: Uint8Array,
+	dtype: string,
+	shape: number[],
+	stride: number[],
+	storageOffset: number,
+): unknown {
+	const isBf16 = /^[<>|=]?bf2$/.test(dtype);
+	const kind = isBf16 ? "bf" : dtype[1];
+	const width = dtypeByteWidth(dtype);
+	const count = shape.reduce((a, b) => a * b, 1);
+	if (
+		!width ||
+		shape.length !== stride.length ||
+		!Number.isInteger(storageOffset) ||
+		storageOffset < 0 ||
+		shape.some((x) => x < 0 || !Number.isInteger(x)) ||
+		stride.some((s) => s < 0 || !Number.isInteger(s)) ||
+		shape.length > 8 ||
+		(shape[0] ?? 0) > maxFrames ||
+		count >
+			((kind === "f" || isBf16) && shape.length === 2
+				? maxMotionBytes / 8
+				: 8_000_000)
+	)
+		throw Error(`Unsupported NumPy array ${dtype}`);
+	if (count === 0) return [];
+	let maxIndex = storageOffset;
+	for (let d = 0; d < shape.length; d++)
+		maxIndex += (shape[d] - 1) * stride[d];
+	if ((maxIndex + 1) * width > bytes.byteLength)
+		throw Error(`Unsupported NumPy array ${dtype}`);
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	if (!shape.length) return readScalar(bytes, view, storageOffset, dtype);
+	if (shape.length === 1)
+		return Array.from({ length: shape[0] }, (_, i) =>
+			readScalar(bytes, view, storageOffset + i * stride[0], dtype),
+		);
+	const cols = count / shape[0];
+	const innerShape = shape.slice(1);
+	const innerStride = stride.slice(1);
+	return Array.from({ length: shape[0] }, (_, i) => {
+		const rowBase = storageOffset + i * stride[0];
+		return Array.from({ length: cols }, (_, j) => {
+			let rem = j;
+			let offset = rowBase;
+			for (let d = innerShape.length - 1; d >= 0; d--) {
+				const dim = innerShape[d];
+				offset += (rem % dim) * innerStride[d];
+				rem = Math.floor(rem / dim);
+			}
+			return readScalar(bytes, view, offset, dtype);
+		});
+	});
 }
 
 export function npyWithShape(bytes: Uint8Array): {
