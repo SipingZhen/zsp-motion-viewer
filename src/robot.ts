@@ -24,14 +24,21 @@ export const collisionMaterial = () =>
 		depthWrite: false,
 		wireframe: true,
 	});
-const material = (color: T.ColorRepresentation = 0xc3c4c5, alpha = 1) =>
-	new T.MeshStandardMaterial({
+const material = (
+	color: T.ColorRepresentation = 0xc3c4c5,
+	alpha = 1,
+	isDefault = false,
+) => {
+	const m = new T.MeshStandardMaterial({
 		color,
 		roughness: 0.55,
 		metalness: 0.19,
 		opacity: alpha,
 		transparent: alpha < 1,
 	});
+	if (isDefault) m.userData.defaultMaterial = true;
+	return m;
+};
 const MISSING_TEXTURE_URL =
 	"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 export function hasEmbeddedMaterial(meshObj: T.Mesh, key?: string) {
@@ -42,7 +49,7 @@ export function hasEmbeddedMaterial(meshObj: T.Mesh, key?: string) {
 		color?: T.Color;
 		vertexColors?: boolean;
 	};
-	if (!m) return false;
+	if (!m || m.userData?.defaultMaterial) return false;
 	return Boolean(
 		m.map ||
 			m.vertexColors ||
@@ -66,13 +73,17 @@ export async function mesh(
 				new DataView(b).getUint32(80, true) * 50 + 84 > b.byteLength)
 		)
 			throw Error(`Invalid STL: ${path}`);
-		return new T.Mesh(new STLLoader().parse(b), material());
+		return new T.Mesh(new STLLoader().parse(b), material(undefined, 1, true));
 	}
 	if (/\.obj$/i.test(path)) {
 		const { OBJLoader } = await import(
 			"three/examples/jsm/loaders/OBJLoader.js"
 		);
-		return new OBJLoader().parse(await f.text());
+		const obj = new OBJLoader().parse(await f.text());
+		obj.traverse((node) => {
+			if (node instanceof T.Mesh) node.material = material(undefined, 1, true);
+		});
+		return obj;
 	}
 	const isDae = /\.dae$/i.test(path);
 	const urls: string[] = [];
@@ -142,6 +153,12 @@ export async function mesh(
 					}
 				});
 			}
+			// Replace ColladaLoader's fallback pure-white MeshPhongMaterial on
+			// bare DAEs with the viewer's standard default material.
+			scene.traverse((node) => {
+				if (node instanceof T.Mesh && !hasEmbeddedMaterial(node, path))
+					node.material = material(undefined, 1, true);
+			});
 			// ColladaLoader rotates Z_UP assets by -90° around X into Three.js Y-up,
 			// while Y_UP exports (MeshLab, Assimp, Cinema 4D) leave rotation at 0.
 			// ROS/URDF treats COLLADA scenes directly in Z-up, so reset the root

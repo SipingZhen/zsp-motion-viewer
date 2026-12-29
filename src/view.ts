@@ -33,6 +33,8 @@ export function viewer(
 ) {
 	const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
 	renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+	renderer.toneMapping = T.NeutralToneMapping;
+	renderer.toneMappingExposure = 0.88;
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = T.PCFSoftShadowMap;
 	const canvas = renderer.domElement;

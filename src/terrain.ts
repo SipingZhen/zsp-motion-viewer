@@ -60,7 +60,7 @@ export async function loadSdf(
 				const rgba = matColor ? nums(matColor, [0.7, 0.72, 0.75, 1]) : null;
 				const mat = new T.MeshStandardMaterial({
 					color: rgba
-						? new T.Color(rgba[0], rgba[1], rgba[2])
+						? new T.Color(rgba[0], rgba[1], rgba[2]).convertSRGBToLinear()
 						: new T.Color(0x9ea4ab),
 					roughness: 0.65,
 					metalness: 0.12,

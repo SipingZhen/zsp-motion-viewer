@@ -167,6 +167,12 @@ it("preserves embedded DAE/GLB materials while allowing URDF colors on bare mesh
 	const bareDae = new Mesh(new BufferGeometry(), new MeshPhongMaterial());
 	expect(hasEmbeddedMaterial(bareDae, "part.dae")).toBe(false);
 
+	const fallbackMat = new MeshStandardMaterial({ color: 0xc3c4c5 });
+	fallbackMat.userData.defaultMaterial = true;
+	expect(
+		hasEmbeddedMaterial(new Mesh(new BufferGeometry(), fallbackMat), "part.dae"),
+	).toBe(false);
+
 	const textured = new Mesh(
 		new BufferGeometry(),
 		new MeshStandardMaterial({ map: new Texture() }),
