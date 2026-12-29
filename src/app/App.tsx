@@ -362,7 +362,9 @@ export function App() {
 					edited.set(op.index, Math.min(max, Math.max(min, op.value)));
 				}
 			}
-			const derived = mimicDependents(robot, edited);
+			const derived = mimicDependents(robot, edited, (j) =>
+				jointBounds(robot, j, limitConfig),
+			);
 			if (derived.length) {
 				ops = [
 					...ops,

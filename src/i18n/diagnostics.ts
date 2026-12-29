@@ -131,6 +131,7 @@ const messages: Record<string, string> = {
 	"Expected valid URDF XML": "需要有效的 URDF XML",
 	"Missing or duplicate link name": "连杆名称缺失或重复",
 	"Missing mesh": "缺少网格",
+	"Missing texture:": "缺少贴图：",
 	"Missing geometry": "缺少几何体",
 	"No triangles in this mesh": "网格中没有三角形",
 	"Invalid project": "项目无效",

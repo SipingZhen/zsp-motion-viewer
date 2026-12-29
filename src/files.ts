@@ -37,32 +37,55 @@ export async function dropped(data: DataTransfer): Promise<Files> {
 	await Promise.all(entries.map((e) => e && read(e)));
 	return new Map([...files].sort(([a], [b]) => a.localeCompare(b)));
 }
+function safeDecode(uri: string) {
+	try {
+		return decodeURIComponent(uri);
+	} catch {
+		return uri;
+	}
+}
+function findExactOrCaseInsensitive(files: Files, candidate: string) {
+	if (files.has(candidate)) return candidate;
+	const lower = candidate.toLowerCase();
+	const hits = [...files.keys()].filter((k) => k.toLowerCase() === lower);
+	return hits.length === 1 ? hits[0] : undefined;
+}
 export function resolve(files: Files, base: string, uri: string) {
-	const ref = decodeURIComponent(uri)
+	const ref = safeDecode(uri)
 		.replaceAll("\\", "/")
-		.replace(/^package:\/\//, "");
+		.replace(/^(?:package|model|file):\/\/+/i, "");
 	const stack = base.split("/").slice(0, -1);
 	for (const part of ref.split("/")) {
 		if (part === "..") stack.pop();
 		else if (part && part !== ".") stack.push(part);
 	}
-	if (files.has(stack.join("/"))) return stack.join("/");
+	const direct = findExactOrCaseInsensitive(files, stack.join("/"));
+	if (direct) return direct;
+	const keys = [...files.keys()];
 	let suffix = ref.replace(/^(\.\.?\/)+/, "");
 	while (suffix) {
-		const hits = [...files.keys()].filter(
-			(k) => k === suffix || k.endsWith(`/${suffix}`),
-		);
+		const exact = keys.filter((k) => k === suffix || k.endsWith(`/${suffix}`));
+		const lowerSuffix = suffix.toLowerCase();
+		const hits = exact.length
+			? exact
+			: keys.filter((k) => {
+					const lk = k.toLowerCase();
+					return lk === lowerSuffix || lk.endsWith(`/${lowerSuffix}`);
+				});
 		if (hits.length === 1) return hits[0];
-		if (hits.length > 1 && uri.startsWith("package://")) {
-			// Multiple copies of the same package can be dropped together.
+		if (hits.length > 1) {
+			// Multiple copies of the same package or robot can be dropped together.
 			const parent = base.split("/").slice(0, -1);
 			while (parent.length) {
-				const local = `${parent.join("/")}/${suffix}`;
-				if (files.has(local)) return local;
+				const local = findExactOrCaseInsensitive(
+					files,
+					`${parent.join("/")}/${suffix}`,
+				);
+				if (local) return local;
 				parent.pop();
 			}
+			throw Error(`Ambiguous mesh path: ${uri}`);
 		}
-		if (hits.length > 1) throw Error(`Ambiguous mesh path: ${uri}`);
 		if (!suffix.includes("/")) break;
 		suffix = suffix.slice(suffix.indexOf("/") + 1);
 	}

@@ -24,12 +24,37 @@ export const collisionMaterial = () =>
 		depthWrite: false,
 		wireframe: true,
 	});
-const material = (color: T.ColorRepresentation = 0xc3c4c5) =>
-	new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.19 });
+const material = (color: T.ColorRepresentation = 0xc3c4c5, alpha = 1) =>
+	new T.MeshStandardMaterial({
+		color,
+		roughness: 0.55,
+		metalness: 0.19,
+		opacity: alpha,
+		transparent: alpha < 1,
+	});
+const MISSING_TEXTURE_URL =
+	"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+export function hasEmbeddedMaterial(meshObj: T.Mesh, key?: string) {
+	if (!key || !/\.(dae|glb|gltf)$/i.test(key)) return false;
+	if (Array.isArray(meshObj.material)) return meshObj.material.length > 0;
+	const m = meshObj.material as T.MeshStandardMaterial & {
+		map?: T.Texture | null;
+		color?: T.Color;
+		vertexColors?: boolean;
+	};
+	if (!m) return false;
+	return Boolean(
+		m.map ||
+			m.vertexColors ||
+			m.name ||
+			(m.color && m.color.getHex() !== 0xffffff),
+	);
+}
 export async function mesh(
 	files: Files,
 	path: string,
 	dependencies?: Set<string>,
+	warnings?: string[],
 ) {
 	const f = files.get(path);
 	if (!f) throw Error(`Missing ${path}`);
@@ -49,20 +74,31 @@ export async function mesh(
 		);
 		return new OBJLoader().parse(await f.text());
 	}
+	const isDae = /\.dae$/i.test(path);
 	const urls: string[] = [];
+	let missingTextures = false;
 	const manager = new T.LoadingManager();
 	manager.setURLModifier((uri) => {
 		if (uri.startsWith("data:") || uri.startsWith("blob:")) return uri;
-		const key = resolve(files, path, uri);
-		const asset = files.get(key);
-		dependencies?.add(key);
-		if (!asset) throw Error(`Missing ${uri}`);
-		const url = URL.createObjectURL(asset);
-		urls.push(url);
-		return url;
+		try {
+			const key = resolve(files, path, uri);
+			const asset = files.get(key);
+			dependencies?.add(key);
+			if (!asset) throw Error(`Missing ${uri}`);
+			const url = URL.createObjectURL(asset);
+			urls.push(url);
+			return url;
+		} catch (error) {
+			if (isDae) {
+				missingTextures = true;
+				warnings?.push(`Missing texture: ${uri}`);
+				return MISSING_TEXTURE_URL;
+			}
+			throw error;
+		}
 	});
 	try {
-		if (/\.dae$/i.test(path)) {
+		if (isDae) {
 			const { ColladaLoader } = await import(
 				"three/examples/jsm/loaders/ColladaLoader.js"
 			);
@@ -85,6 +121,27 @@ export async function mesh(
 			});
 			for (const node of extras) node.removeFromParent();
 			await ready;
+			if (missingTextures) {
+				scene.traverse((node) => {
+					if (!(node instanceof T.Mesh)) return;
+					for (const mat of [node.material].flat()) {
+						const record = mat as unknown as Record<string, unknown>;
+						let cleared = false;
+						for (const [prop, val] of Object.entries(record)) {
+							if (
+								val instanceof T.Texture &&
+								(val.image as { src?: string } | undefined)?.src ===
+									MISSING_TEXTURE_URL
+							) {
+								val.dispose();
+								record[prop] = null;
+								cleared = true;
+							}
+						}
+						if (cleared) mat.needsUpdate = true;
+					}
+				});
+			}
 			// ColladaLoader rotates Z_UP assets by -90° around X into Three.js Y-up,
 			// while Y_UP exports (MeshLab, Assimp, Cinema 4D) leave rotation at 0.
 			// ROS/URDF treats COLLADA scenes directly in Z-up, so reset the root
@@ -152,7 +209,7 @@ export type Robot = {
 	importOrder?: number;
 };
 function num(raw: string | null, fallback: number) {
-	if (raw === null) return fallback;
+	if (raw === null || !raw.trim()) return fallback;
 	const n = Number(raw);
 	if (!Number.isFinite(n)) throw Error(`Invalid URDF number ${raw}`);
 	return n;
@@ -183,6 +240,7 @@ export function applyMimicRow(
 	robot: Robot,
 	row: number[],
 	locked?: ReadonlySet<number>,
+	bounds?: (joint: Link) => { min: number; max: number },
 ) {
 	const byJoint = new Map(robot.joints.map((j) => [j.joint, j]));
 	for (let pass = 0; pass < robot.joints.length; pass++) {
@@ -191,10 +249,11 @@ export function applyMimicRow(
 			if (!j.mimic || locked?.has(j.index)) continue;
 			const master = byJoint.get(j.mimic.joint);
 			if (!master) continue;
+			const { min, max } = bounds ? bounds(j) : j;
 			const next = T.MathUtils.clamp(
 				j.mimic.multiplier * row[master.index] + j.mimic.offset,
-				j.min,
-				j.max,
+				min,
+				max,
 			);
 			if (Math.abs(next - row[j.index]) > 1e-12) {
 				row[j.index] = next;
@@ -207,6 +266,7 @@ export function applyMimicRow(
 export function mimicDependents(
 	robot: Robot,
 	values: ReadonlyMap<number, number>,
+	bounds?: (joint: Link) => { min: number; max: number },
 ): { joint: Link; value: number }[] {
 	if (!values.size || !robot.joints.some((j) => j.mimic)) return [];
 	const byJoint = new Map(robot.joints.map((j) => [j.joint, j]));
@@ -218,8 +278,12 @@ export function mimicDependents(
 			if (!j.mimic || values.has(j.index)) continue;
 			const master = byJoint.get(j.mimic.joint);
 			if (!master || !current.has(master.index)) continue;
-			const next =
-				j.mimic.multiplier * (current.get(master.index) ?? 0) + j.mimic.offset;
+			const { min, max } = bounds ? bounds(j) : j;
+			const next = T.MathUtils.clamp(
+				j.mimic.multiplier * (current.get(master.index) ?? 0) + j.mimic.offset,
+				min,
+				max,
+			);
 			const prev = current.get(j.index);
 			if (prev === undefined || Math.abs(next - prev) > 1e-12) {
 				current.set(j.index, next);
@@ -256,6 +320,7 @@ export function lowest(group: T.Object3D) {
 	group.traverse((x) => {
 		if (!(x instanceof T.Mesh)) return;
 		const p = x.geometry.getAttribute("position");
+		if (!p) return;
 		const m = x.matrixWorld.elements;
 		for (let i = 0; i < p.count; i++)
 			low = Math.min(
@@ -334,6 +399,26 @@ export async function urdf(
 	for (const [name, geometry] of prepared ?? [])
 		cache.set(name, Promise.resolve(new T.Mesh(geometry, material())));
 	const usedMeshes = new Set<string>();
+	function parseRgba(el?: Element | null) {
+		const raw = el?.getAttribute("rgba")?.trim();
+		if (!raw) return undefined;
+		const parts = raw.split(/\s+/).map(Number);
+		if (parts.length < 3 || !parts.slice(0, 4).every(Number.isFinite))
+			return undefined;
+		return [parts[0], parts[1], parts[2], parts[3] ?? 1];
+	}
+	const namedColors = new Map<string, number[]>();
+	// Top-level <robot><material> definitions take precedence, with earlier link
+	// definitions available as fallback for URDFs that reuse named materials.
+	for (const el of [
+		...r.querySelectorAll(":scope > material"),
+		...r.querySelectorAll("link > visual > material"),
+	]) {
+		const name = el.getAttribute("name");
+		if (!name || namedColors.has(name)) continue;
+		const color = parseRgba(el.querySelector("color"));
+		if (color) namedColors.set(name, color);
+	}
 	async function geometry(e: Element, group: T.Group, collision: boolean) {
 		const g = e.querySelector("geometry")?.firstElementChild;
 		if (!g) throw Error("Missing geometry");
@@ -341,11 +426,14 @@ export async function urdf(
 		origin(frame, e);
 		group.add(frame);
 		let shape: T.Object3D;
+		let meshKey: string | undefined;
 		if (g.tagName === "mesh") {
 			const key = resolve(files, path, g.getAttribute("filename") || "");
+			meshKey = key;
 			usedMeshes.add(key);
 			frame.userData.meshPath = key;
-			if (!cache.has(key)) cache.set(key, mesh(files, key, usedMeshes));
+			if (!cache.has(key))
+				cache.set(key, mesh(files, key, usedMeshes, warnings));
 			const loaded = await cache.get(key);
 			if (!loaded) throw Error(key);
 			shape = loaded.clone();
@@ -373,21 +461,16 @@ export async function urdf(
 			);
 		} else throw Error(`Unsupported geometry ${g.tagName}`);
 		const m = e.querySelector("material");
-		const rgba = (
-			m?.querySelector("color") ||
-			Array.from(r.querySelectorAll(":scope > material"))
-				.find((x) => x.getAttribute("name") === m?.getAttribute("name"))
-				?.querySelector("color")
-		)
-			?.getAttribute("rgba")
-			?.split(/\s+/)
-			.map(Number);
+		const rgba =
+			parseRgba(m?.querySelector("color")) ??
+			namedColors.get(m?.getAttribute("name") ?? "");
 		shape.traverse((x) => {
 			if (x instanceof T.Mesh) {
 				if (collision) x.material = collisionMaterial();
-				else if (rgba)
+				else if (rgba && !hasEmbeddedMaterial(x, meshKey))
 					x.material = material(
 						new T.Color().fromArray(rgba).convertSRGBToLinear(),
+						rgba[3],
 					);
 				else
 					x.material = Array.isArray(x.material)

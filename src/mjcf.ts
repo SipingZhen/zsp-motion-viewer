@@ -2,11 +2,35 @@ import * as T from "three";
 import type { Files } from "./files";
 import { buildInertial } from "./inertia";
 import { linkNodes, pose, type Link, type Robot } from "./robot";
-import { geometryLoader } from "./mjcfGeometry";
+import { type FramePose, geometryLoader } from "./mjcfGeometry";
 import { numbers, readMjcf, transform, vec } from "./mjcfXml";
 
 const visualOnly = (el: Element) =>
 	el.getAttribute("contype") === "0" && el.getAttribute("conaffinity") === "0";
+const collisionGroup = (el: Element) => {
+	const g = el.getAttribute("group");
+	if (g === null) return false;
+	const n = Number(g);
+	return Number.isFinite(n) && n >= 3;
+};
+
+function composePose(
+	parent: FramePose | undefined,
+	local: T.Object3D,
+): FramePose {
+	if (!parent)
+		return {
+			position: local.position.clone(),
+			quaternion: local.quaternion.clone(),
+		};
+	return {
+		position: local.position
+			.clone()
+			.applyQuaternion(parent.quaternion)
+			.add(parent.position),
+		quaternion: parent.quaternion.clone().multiply(local.quaternion),
+	};
+}
 
 export async function mjcf(files: Files, path: string): Promise<Robot> {
 	const usedMeshes = new Set<string>();
@@ -26,11 +50,35 @@ export async function mjcf(files: Files, path: string): Promise<Robot> {
 	const jobs: Promise<void>[] = [];
 	const rest = [0, 0, 0, 0, 0, 0, 1];
 	const worlds = Array.from(xml.querySelectorAll(":scope > worldbody"));
-	const roots = worlds.flatMap((w) =>
-		Array.from(w.querySelectorAll(":scope > body")),
-	);
-	const floating = roots.filter((body) =>
-		body.querySelector(':scope > freejoint,:scope > joint[type="free"]'),
+
+	function collectContainer(
+		container: Element,
+		parentPose?: FramePose,
+	): {
+		bodies: { el: Element; pose?: FramePose }[];
+		geoms: { el: Element; pose?: FramePose }[];
+	} {
+		const bodies: { el: Element; pose?: FramePose }[] = [];
+		const geoms: { el: Element; pose?: FramePose }[] = [];
+		for (const child of container.children) {
+			if (child.tagName === "body") bodies.push({ el: child, pose: parentPose });
+			else if (child.tagName === "geom")
+				geoms.push({ el: child, pose: parentPose });
+			else if (child.tagName === "frame") {
+				const f = new T.Group();
+				transform(child, f, model);
+				const nested = collectContainer(child, composePose(parentPose, f));
+				bodies.push(...nested.bodies);
+				geoms.push(...nested.geoms);
+			}
+		}
+		return { bodies, geoms };
+	}
+
+	const worldContents = worlds.map((w) => collectContainer(w));
+	const roots = worldContents.flatMap((w) => w.bodies);
+	const floating = roots.filter(({ el }) =>
+		el.querySelector(':scope > freejoint,:scope > joint[type="free"]'),
 	);
 	if (floating.length > 1)
 		throw Error("Multiple MJCF free bodies are not supported");
@@ -38,20 +86,58 @@ export async function mjcf(files: Files, path: string): Promise<Robot> {
 		warnings.push("MJCF equality constraints are not simulated.");
 	if (
 		xml.querySelector(
-			"worldbody replicate, worldbody composite, worldbody attach, worldbody frame",
+			"worldbody replicate, worldbody composite, worldbody attach",
 		)
 	)
 		throw Error("Unsupported MJCF worldbody extension");
 
-	function visit(body: Element, parent: Link | undefined, target: T.Group) {
+	function visitStatic(
+		body: Element,
+		target: T.Group,
+		framePose?: FramePose,
+	) {
+		const group = new T.Group();
+		transform(body, group, model);
+		if (framePose) {
+			group.position
+				.applyQuaternion(framePose.quaternion)
+				.add(framePose.position);
+			group.quaternion.premultiply(framePose.quaternion);
+		}
+		target.add(group);
+		const { bodies, geoms } = collectContainer(body);
+		const hasVisualOnly = geoms.some(({ el }) => visualOnly(el));
+		const hasVisibleGroup = geoms.some(({ el }) => !collisionGroup(el));
+		for (const { el, pose: geomPose } of geoms) {
+			if (
+				visualOnly(el) ||
+				(!hasVisualOnly && (!collisionGroup(el) || !hasVisibleGroup))
+			)
+				jobs.push(geometry(el, group, false, geomPose));
+		}
+		for (const child of bodies) visitStatic(child.el, group, child.pose);
+	}
+
+	function visit(
+		body: Element,
+		parent: Link | undefined,
+		target: T.Group,
+		framePose?: FramePose,
+	) {
 		const name = body.getAttribute("name") || `body_${links.length + 1}`;
 		const base = new T.Group();
 		transform(body, base, model);
+		if (framePose) {
+			base.position
+				.applyQuaternion(framePose.quaternion)
+				.add(framePose.position);
+			base.quaternion.premultiply(framePose.quaternion);
+		}
 		target.add(base);
 		const elements = Array.from(
 			body.querySelectorAll(":scope > joint,:scope > freejoint"),
 		);
-		if (body === floating[0]) {
+		if (body === floating[0]?.el) {
 			if (elements.length !== 1) throw Error(`Invalid free joint: ${name}`);
 			rest.splice(
 				0,
@@ -175,24 +261,30 @@ export async function mjcf(files: Files, path: string): Promise<Robot> {
 				link.node.add(frame);
 			}
 		}
-		const geoms = Array.from(body.querySelectorAll(":scope > geom"));
+		const { bodies, geoms } = collectContainer(body);
 		// A contact geom doubles as the surface when no visual set was supplied.
-		const separate = geoms.some(visualOnly);
-		for (const geom of geoms) {
-			if (visualOnly(geom) || !separate) jobs.push(geometry(geom, link.visual));
-			if (!visualOnly(geom)) jobs.push(geometry(geom, link.collision, true));
+		const hasVisualOnly = geoms.some(({ el }) => visualOnly(el));
+		const hasVisibleGroup = geoms.some(({ el }) => !collisionGroup(el));
+		for (const { el, pose: geomPose } of geoms) {
+			if (
+				visualOnly(el) ||
+				(!hasVisualOnly && (!collisionGroup(el) || !hasVisibleGroup))
+			)
+				jobs.push(geometry(el, link.visual, false, geomPose));
+			if (!visualOnly(el))
+				jobs.push(geometry(el, link.collision, true, geomPose));
 		}
-		for (const child of body.querySelectorAll(":scope > body"))
-			visit(child, link, link.node);
+		for (const child of bodies) visit(child.el, link, link.node, child.pose);
 	}
-	for (const w of worlds)
-		for (const geom of w.querySelectorAll(":scope > geom"))
-			jobs.push(geometry(geom, world));
-	for (const body of roots) {
-		const stationary = floating.length > 0 && body !== floating[0];
+	for (const { geoms } of worldContents)
+		for (const { el, pose: geomPose } of geoms)
+			jobs.push(geometry(el, world, false, geomPose));
+	for (const { el: body, pose: bodyPose } of roots) {
+		const stationary = floating.length > 0 && body !== floating[0]?.el;
 		if (stationary && body.querySelector("joint,freejoint"))
 			throw Error("Unsupported MJCF articulated body outside floating base");
-		visit(body, undefined, stationary ? world : root);
+		if (stationary) visitStatic(body, world, bodyPose);
+		else visit(body, undefined, root, bodyPose);
 	}
 	await Promise.all(jobs);
 	if (!links.length && !world.children.length)

@@ -90,6 +90,14 @@ function defaults(root: Element) {
 		if (name !== "main" && !classes.has(name))
 			throw Error(`Unknown MJCF class: ${name}`);
 		const attrs = new Map(classes.get(name)?.get(el.tagName));
+		// A geom with an explicit mesh attribute defaults to type="mesh" even if
+		// an ancestor default class specifies a primitive type such as capsule.
+		if (
+			el.tagName === "geom" &&
+			el.hasAttribute("mesh") &&
+			!el.hasAttribute("type")
+		)
+			attrs.delete("type");
 		merge(attrs, el);
 		for (const [key, value] of attrs) el.setAttribute(key, value);
 	}
@@ -100,19 +108,29 @@ export async function readMjcf(
 	path: string,
 	dependencies: Set<string>,
 ) {
-	async function expand(file: string): Promise<Element> {
+	const sources = new WeakMap<Element, string>();
+	const fileCompilers = new Map<string, Map<string, string>>();
+	async function expand(file: string, stack: Set<string>): Promise<Element> {
 		const root = await read(files, file);
+		const localCompiler = fileCompilers.get(file) ?? new Map<string, string>();
+		for (const c of root.querySelectorAll(":scope > compiler"))
+			for (const { name, value } of c.attributes) localCompiler.set(name, value);
+		if (localCompiler.size) fileCompilers.set(file, localCompiler);
+		for (const el of root.querySelectorAll("mesh, texture"))
+			if (!sources.has(el)) sources.set(el, file);
 		for (const el of root.querySelectorAll("include")) {
 			const target = includePath(files, file, el);
-			if (target === path || dependencies.has(target))
+			if (stack.has(target))
 				throw Error(`Repeated or circular MJCF include: ${target}`);
 			dependencies.add(target);
-			const child = await expand(target);
+			const nextStack = new Set(stack);
+			nextStack.add(target);
+			const child = await expand(target, nextStack);
 			el.replaceWith(...Array.from(child.children));
 		}
 		return root;
 	}
-	const root = await expand(path);
+	const root = await expand(path, new Set([path]));
 	if (root.tagName !== "mujoco" || !root.querySelector(":scope > worldbody"))
 		throw Error("Expected MJCF <mujoco> with <worldbody>");
 	defaults(root);
@@ -122,7 +140,7 @@ export async function readMjcf(
 	const angle = compiler.get("angle") === "radian" ? 1 : Math.PI / 180;
 	const sequence = compiler.get("eulerseq") ?? "xyz";
 	if (!/^[xyz]{3}$/i.test(sequence)) throw Error("Invalid MJCF eulerseq");
-	return { root, compiler, angle, sequence };
+	return { root, compiler, angle, sequence, sources, fileCompilers };
 }
 export type Mjcf = Awaited<ReturnType<typeof readMjcf>>;
 

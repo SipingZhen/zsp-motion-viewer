@@ -1,4 +1,4 @@
-import { BoxGeometry, Mesh } from "three";
+import { BoxGeometry, BufferGeometry, Mesh } from "three";
 import { expect, it } from "vitest";
 import { linkTableCsv, looseMeshes, resolve } from "./files";
 import { lowest } from "./robot";
@@ -10,8 +10,28 @@ it("keeps package mesh references local to each robot when folders repeat", () =
 		expect(resolve(files, `${dir}/arm/urdf/r.urdf`, uri)).toBe(
 			`${dir}/arm/meshes/base.stl`,
 		);
+		expect(
+			resolve(files, `${dir}/arm/urdf/r.urdf`, "meshes/base.stl"),
+		).toBe(`${dir}/arm/meshes/base.stl`);
 		expect(() => resolve(files, "r.urdf", uri)).toThrow(/Ambiguous/);
 	}
+});
+it("resolves case-insensitive extensions, percent signs, and URI schemes", () => {
+	const files = new Map(
+		["bot/meshes/Part_50%.STL", "bot/meshes/cap.DAE"].map((k) => [
+			k,
+			{} as File,
+		]),
+	);
+	expect(resolve(files, "bot/urdf/r.urdf", "../meshes/part_50%.stl")).toBe(
+		"bot/meshes/Part_50%.STL",
+	);
+	expect(resolve(files, "bot/urdf/r.urdf", "file://meshes/cap.dae")).toBe(
+		"bot/meshes/cap.DAE",
+	);
+	expect(resolve(files, "bot/urdf/r.urdf", "model://bot/meshes/cap.dae")).toBe(
+		"bot/meshes/cap.DAE",
+	);
 });
 it("resolves nested package paths and refuses ambiguous names", () => {
 	const files = new Map(
@@ -52,10 +72,11 @@ it("recognizes a SolidWorks link table and leaves motion csv alone", () => {
 	).toBe(true);
 	expect(linkTableCsv("root_x,root_y,joint\n0,0,0.1")).toBe(false);
 });
-it("measures the transformed lowest vertex, not the frame origin", () => {
+it("measures the transformed lowest vertex and skips empty meshes", () => {
 	const foot = new Mesh(new BoxGeometry(1, 2, 3));
 	foot.position.z = 0.8;
 	foot.rotation.x = Math.PI / 2;
 	foot.updateMatrixWorld();
 	expect(lowest(foot)).toBeCloseTo(-0.2);
+	expect(lowest(new Mesh(new BufferGeometry()))).toBe(Infinity);
 });

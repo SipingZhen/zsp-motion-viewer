@@ -217,10 +217,10 @@ export function MeshPreview({
 			item.body.updateMatrixWorld();
 			let triangles = 0;
 			geo.traverse((x) => {
-				if (x instanceof Mesh)
-					triangles +=
-						(x.geometry.index?.count ?? x.geometry.attributes.position.count) /
-						3;
+				if (x instanceof Mesh) {
+					const pos = x.geometry.getAttribute("position");
+					if (pos) triangles += (x.geometry.index?.count ?? pos.count) / 3;
+				}
 			});
 			if (!triangles) {
 				dispose(geo);

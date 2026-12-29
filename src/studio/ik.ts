@@ -1,15 +1,39 @@
 import { jointBounds, type RobotLimitConfig } from "../limits";
 import { editedContacts } from "../motion/editor";
 import { Vector3 } from "three";
-import { jointOrigin, pose, type Robot, type Link } from "../robot";
+import {
+	applyMimicRow,
+	jointOrigin,
+	pose,
+	type Robot,
+	type Link,
+} from "../robot";
 import type { Clip } from "../motion";
 import { preservePose } from "./quality";
 
+function mimicRoot(robot: Robot, joint: Link) {
+	const byJoint = new Map(robot.joints.map((j) => [j.joint, j]));
+	let current: Link | undefined = joint;
+	const seen = new Set<string>();
+	while (current?.mimic && !seen.has(current.joint)) {
+		seen.add(current.joint);
+		current = byJoint.get(current.mimic.joint);
+	}
+	return current && !current.mimic ? current : undefined;
+}
+
 export function chainFor(robot: Robot, link: Link) {
 	const chain: Link[] = [];
+	const seen = new Set<number>();
 	let current: Link | undefined = link;
 	while (current && chain.length < 7) {
-		if (current.index >= 0) chain.push(current);
+		if (current.index >= 0) {
+			const driver = current.mimic ? mimicRoot(robot, current) : current;
+			if (driver && !seen.has(driver.index)) {
+				seen.add(driver.index);
+				chain.push(driver);
+			}
+		}
 		const parent: string = current.parent;
 		current = robot.links.find((l) => l.name === parent);
 	}
@@ -28,6 +52,8 @@ export function solve(
 	limits?: RobotLimitConfig,
 ) {
 	const out = row.slice(),
+		hasMimic = robot.joints.some((j) => j.mimic),
+		mimicBounds = (j: Link) => jointBounds(robot, j, limits),
 		chain = chainFor(robot, link).map((j) => ({
 			j,
 			...jointBounds(robot, j, limits),
@@ -45,6 +71,7 @@ export function solve(
 	const points = local.map(() => new Vector3());
 	let error = Infinity;
 	for (let pass = 0; pass <= iterations; pass++) {
+		if (hasMimic) applyMimicRow(robot, out, undefined, mimicBounds);
 		pose(robot, out);
 		let cost = 0;
 		points.forEach((p, i) => {
