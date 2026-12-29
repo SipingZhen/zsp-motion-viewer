@@ -30,7 +30,7 @@
 ## 来源和复现
 
 - G1 来自项目 public/g1，包含 Unitree 官方 URDF 和 Menagerie STL，附两份源许可。Go2 来自 [Unitree ROS](https://github.com/unitreerobotics/unitree_ros/tree/master/robots/go2_description)，在本地将七个 DAE 转为 GLB，更新 URDF 路径，使用网格内材质。保留 [许可](robots/Go2/LICENSE)。
-- [LAFAN1 重定向数据集](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 仅供可选的本地验证。先阅读上游 README 和许可，在授权范围内把所需 CSV 放到 `references/motions/G1/LAFAN1/`。`LAFAN1=1 node smoke.mjs` 使用 `walk1_subject1.csv` 和 `dance1_subject1.csv`。不要将数据提交到 Git 或放进 `public/`。
+- [LAFAN1 重定向数据集](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset) 仅供可选的本地验证。先阅读上游 README 和许可，在授权范围内把所需 CSV 放到 `references/motions/G1/LAFAN1/`。`LAFAN1=1 node tests/browser/smoke.mjs` 使用 `walk1_subject1.csv` 和 `dance1_subject1.csv`。不要将数据提交到 Git 或放进 `public/`。
 - SCARA 模型及其余动作是本项目制作的样例。walk.py 按实际 G1 URDF 建立腿部运动学，固定支撑脚，逐帧求解摆动脚和骨盆的相对姿态。generate.py 生成另外五个合成动作。g1_examples.py 基于 Walk 首帧生成 Arms、Core、Greeting 目录下的五个测试动作。在有 NumPy、SciPy 的 Python 3 环境中运行这些脚本会重写对应的合成文件，直接使用时无需 Python。
 
 ## 内置 Bumi 示例

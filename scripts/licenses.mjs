@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const root = new URL("../", import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), "utf8");
 
 function packageNotice(path) {
 	const { name, version } = JSON.parse(read(`${path}/package.json`));
 	const text = ["LICENSE", "LICENSE.md", "LICENSE.txt"].find((file) =>
-		existsSync(new URL(`${path}/${file}`, import.meta.url)),
+		existsSync(new URL(`${path}/${file}`, root)),
 	);
 	if (!text) throw new Error(`Missing license for ${name} ${version}`);
 	return `${name} ${version}\n\n${read(`${path}/${text}`).trim()}`;

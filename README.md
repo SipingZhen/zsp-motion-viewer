@@ -1,14 +1,21 @@
-# ZSP Motion Viewer
+<h1 align="center">ZSP Motion Viewer</h1>
 
-**简体中文** · [English](README.en.md) · [许可协议](LICENSE) · [License in English](LICENSE.en)
+<p align="center">
+  <strong>简体中文</strong> &nbsp;·&nbsp; <a href="README.en.md">English</a><br>
+  <a href="LICENSE">许可证（中文原文）</a> &nbsp;·&nbsp; <a href="LICENSE.en">英文译本</a>
+</p>
 
-[在线使用 ZSP Motion Viewer](https://zsp-motion-viewer.com/) · [参与贡献](CONTRIBUTING.md) · [安全反馈](SECURITY.md)
+<p align="center">
+  <a href="https://zsp-motion-viewer.com/"><strong>在线使用 ZSP Motion Viewer</strong></a> &nbsp;·&nbsp;
+  <a href=".github/CONTRIBUTING.md">参与贡献</a> &nbsp;·&nbsp;
+  <a href=".github/SECURITY.md">安全反馈</a>
+</p>
 
 > **源码公开，仅限个人非商业使用**。个人可免费使用、修改、部署和分享本项目。禁止商用或借此直接、间接获利，包括企业内部业务、付费服务和广告变现。分享时请保留版权声明和[完整许可协议](LICENSE)，修改版须标明改动。第三方模型、数据及依赖遵循各自的许可条款。
 
 浏览器本地机器人工作台。首页保持空场景，打开时优先加载 G1 和示例动作，随后在空闲时依次加载 Bumi、BVH 骨架和 SMPL 蒙皮及其示例动作。进入工作区后，根据机器人或动作界面优先准备相应工具。文件在浏览器本地处理。刷新会清空动作与编辑记录。手动导入的 SMPL 人体模型会作为默认模型保存在当前站点的 IndexedDB 中。支持浏览、测量和修改运动学姿态，不提供动力学仿真或真机控制。
 
-![空视窗](docs/empty.png)
+![空视窗](docs/images/empty.png)
 
 ## 快速开始
 
@@ -44,13 +51,13 @@ npm run dev
 - ZIP 保留相对目录，为重名文件增加编号。可按当前模型或关节名称排序。JSON、NPZ 可选 Z 或 Y 向上，保留有效的速度、力矩和接触数据。CSV 固定 Z 向上，仅含时间、位姿与关节位置。三者统一为右手系、米、弧度和 XYZW。
 - 在「动作 → 多帧残影」设置每侧 0–4 帧、间隔和方向。过去为青色，未来为橙色。可显示全身、单个连杆或其子树，缺少独立刚性网格的连杆以标记点表示。桌面端可拖动两侧分隔线，聚焦后按方向键微调，双击恢复默认宽度。
 
-![G1 工作台](docs/G1.png)
+![G1 工作台](docs/images/G1.png)
 
 ## 机器人模式与动作模式
 
 单独拖入机器人文件夹，左侧 Robot 标签显示 Mesh files 和 Structure，右侧 Joints 列出全部活动关节。可搜索关节、切换 deg / rad、拖动滑块或拖动 Link。直线关节始终用米。初始关节值为限位内离零最近的值。重置按钮只重置当前帧的关节，保留基座和物体位置。点击 Inspector 查看选中 Link 的属性与精确输入框。
 
-![关节调整](docs/robot-mode.png)
+![关节调整](docs/images/robot-mode.png)
 
 导入动作后界面显示时间轴，右侧默认 Inspector。点击 Joints 可以切回完整滑块，暂停后调整会修改当前动作。Motion → Rest pose 回到独立姿态。动作播放过程中也可以直接拖入另一个 URDF 文件夹。
 
@@ -63,13 +70,13 @@ npm run dev
 - View 提供前后左右和上下六个视角。拖动空白处旋转，点击 Orbit over links 后可从模型表面直接旋转相机，避免改动姿态。Locked 模式下请先切回 Orbit。
 - 点击 Robot → Mesh files 内的文件名，可以在独立视窗中旋转、缩放、切换线框并查看三角形数与包围盒尺寸。预览展示文件自身的几何，不施加 URDF 装配位置和缩放。单独导入的网格也可在 Scene 点击 Preview mesh。关闭预览返回原帧。
 
-![独立 Mesh 预览](docs/mesh-view.png)
+![独立 Mesh 预览](docs/images/mesh-view.png)
 
 ### Display 图层
 
 两种模式共用 Display。Visual geometry 是 URDF 视觉几何总开关，Mesh files 可单独隐藏外部网格并保留基本几何体。Collision 显示碰撞几何，Joint axes 为活动关节轴，Link frames 是各 Link 的局部坐标系。另有线框、世界坐标轴、地面网格、阴影、轨迹等开关。
 
-![惯量与质心](docs/inertia.png)
+![惯量与质心](docs/images/inertia.png)
 
 粉色点为 URDF 声明的各 Link 质心，黄色点为所有已声明正质量的加权中心，随姿态更新。未声明质量的部件不参与计算。紫色椭球是具有相同质量和惯量的均匀实心椭球，根据完整对称惯量张量的主轴及惯性坐标系位姿绘制。不可构成实椭球的张量跳过，面板显示有效数量。没有惯性数据时相应功能不可用。
 
@@ -83,7 +90,7 @@ npm run dev
 - 标尺在模型表面或地面点两次。也可依次选两个节点点击 Origin，或用 Ground 选当前投影点。表面点随所属部件移动，地面点固定。Feet 分别给出脚部 Link 原点 Z 和视觉网格最低顶点 Z，负值表示几何穿地。脚部通过名称后缀 ankle_roll_link、foot_link 或 sole_link 识别。任意 Link 可用 Link bottom 查看最低点曲线。
 - 点击曲线跳帧。关节和对象的 Position、Velocity、Acceleration 分别展示关节位置或物体 Z 及其数值导数。Root speed、Root spin 是根的线速度与角速度大小。位置的速度和加速度根据实际采样时间用相邻三点的二次插值估算，端点用最前或最后三点。Root spin 按相邻帧的最短旋转角计算，单个采样间隔内超过 180° 的转动无法仅凭姿态还原。原始速度、力矩按关节分别提供，编辑后不再沿用旧值。Link 曲线最多取 1000 帧，游标读数按当前帧计算。路径线最多 1500 帧，长序列统计为采样估计，可能漏掉短暂峰值。
 
-![编辑与测量](docs/edit.png)
+![编辑与测量](docs/images/edit.png)
 
 ## 动作工具
 
@@ -162,7 +169,7 @@ npm run check:release
 npm run test:browser
 VIEWER_LANG=en npm run test:browser
 # 可选，使用本地 LAFAN1 数据替代小型 CSV 样例
-LAFAN1=1 node smoke.mjs
+LAFAN1=1 node tests/browser/smoke.mjs
 ```
 
 浏览器测试推荐使用 Node 22.22 或更新版本以直接加载中英文词典。九套浏览器测试默认在中文界面运行，英文测试通过页面语言按钮切换。默认使用 /usr/bin/google-chrome 和 http://localhost:5173，可用 CHROME 和 URL 环境变量指定。生产静态目录为 dist。首屏 JS 包超过 Vite 的 500 kB 提示阈值。

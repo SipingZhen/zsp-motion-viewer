@@ -3,8 +3,8 @@ name: 缺陷反馈 / Bug report
 about: 报告可复现的功能或显示问题 / Report a reproducible problem
 ---
 
-<!-- 安全问题请先阅读 SECURITY.md。请勿上传私人数据、未授权模型或完整项目。
-For security issues read SECURITY.md first. Omit private data, restricted models and full projects. -->
+<!-- 安全问题请先阅读 .github/SECURITY.md。请勿上传私人数据、未授权模型或完整项目。
+For security issues read .github/SECURITY.md first. Omit private data, restricted models and full projects. -->
 
 ### 环境 / Environment
 

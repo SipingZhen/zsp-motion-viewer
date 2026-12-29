@@ -1,6 +1,6 @@
 import { zipSync } from "fflate";
 import { defineConfig, type Plugin } from "vite";
-import { licenses } from "./licenses.mjs";
+import { licenses } from "./scripts/licenses.mjs";
 
 // Keep the original STLs available for individual retries and local imports.
 function g1Archive(): Plugin {

@@ -1,8 +1,17 @@
-# ZSP Motion Viewer
+<h1 align="center">ZSP Motion Viewer</h1>
 
-[简体中文](README.md) · **English** · [License in English](LICENSE.en) · [Chinese original](LICENSE) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+<p align="center">
+  <a href="README.md">简体中文</a> &nbsp;·&nbsp; <strong>English</strong><br>
+  <a href="LICENSE">License (Chinese original)</a> &nbsp;·&nbsp; <a href="LICENSE.en">English translation</a>
+</p>
 
-[Open ZSP Motion Viewer](https://zsp-motion-viewer.com/) and choose **Switch to English** in the toolbar.
+<p align="center">
+  <a href="https://zsp-motion-viewer.com/"><strong>Open ZSP Motion Viewer</strong></a> &nbsp;·&nbsp;
+  <a href=".github/CONTRIBUTING.md">Contributing</a> &nbsp;·&nbsp;
+  <a href=".github/SECURITY.md">Security</a>
+</p>
+
+To use the viewer in English, choose **Switch to English** in the toolbar.
 
 > **Source available for personal, non-commercial use only.** Individuals may use, modify, deploy, and share the software free of charge. Commercial use and direct or indirect financial gain are prohibited, including internal business use, paid services, and advertising revenue. When sharing, retain the copyright notice, include the [full license](LICENSE), and identify any changes. Third-party models, data, and dependencies have their own terms.
 
@@ -10,7 +19,7 @@ Inspect robot models, play motion clips, and edit kinematic poses in your browse
 
 **Save before refreshing.** Download a `.zspmotion` project to keep your work. Reloading clears the session, including unsaved edits. A manually imported SMPL model stays in the site's IndexedDB as the default human model.
 
-![Welcome screen with an empty 3D viewport](docs/empty.png)
+![Welcome screen with an empty 3D viewport](docs/images/empty.png)
 
 ## Quick start
 
@@ -29,7 +38,7 @@ Open the URL printed by Vite. Start with a demo or drag your own files into the 
 - **Open folder** loads a URDF and its meshes. Try [public/g1](public/g1) or the [reference library](references/README.md) with G1, Go2, and SCARA examples. Check Root XYZ in Motion to see world coordinates. Standalone geometry goes into Scene.
 - Drop [ball.json](docs/examples/ball.json) into the viewer. It loads G1 if needed and animates four named joints and an object for nine frames at 3 FPS. In Scene, create a sphere and use **Bind to Target** to replace the box placeholder. The example uses a synthetic trajectory.
 
-![Unitree G1 motion workspace](docs/G1.png)
+![Unitree G1 motion workspace](docs/images/G1.png)
 
 ### Check imports and process clips in batches
 
@@ -46,7 +55,7 @@ ZIP exports preserve relative folders and number duplicate names. Choose model o
 
 With a robot alone, **Robot** lists mesh files and the link tree. **Joints** lists movable joints. Search by name, switch between degrees and radians, drag a slider or link, or enter precise values in **Inspector**. Prismatic joints use meters. Each joint starts at the value closest to zero within its limits. Reset affects the current frame's joints and preserves the base and object positions.
 
-![Adjusting joints in robot mode](docs/robot-mode.png)
+![Adjusting joints in robot mode](docs/images/robot-mode.png)
 
 Importing motion opens the timeline and Inspector. Pause before editing joints. Choose **Motion → Rest pose** to work on an independent pose.
 
@@ -56,13 +65,13 @@ Importing motion opens the timeline and Inspector. Pause before editing joints. 
 - G1, SMPL, and BVH clips are grouped by rig. The BVH skeleton and skin have separate edits and undo histories. Switching to the skin recalculates the pose from the skeleton while preserving skin adjustments.
 - In **Robot → Mesh files**, select a file to inspect its original geometry, wireframe, triangle count, and bounding box in a separate viewport.
 
-![Standalone mesh preview](docs/mesh-view.png)
+![Standalone mesh preview](docs/images/mesh-view.png)
 
 ### Display layers
 
 Use **Display** in either mode to toggle visual geometry, mesh files, collision geometry, joint axes, link frames, wireframes, world axes, the floor grid, shadows, and trajectories. Hiding mesh files keeps primitive shapes visible.
 
-![Link centers of mass and inertia ellipsoids](docs/inertia.png)
+![Link centers of mass and inertia ellipsoids](docs/images/inertia.png)
 
 Pink points mark link centers of mass. The yellow point tracks the weighted center of links with declared positive mass. Purple ellipsoids represent uniform solids with the same mass and inertia as the links. The viewer uses each inertia tensor's principal axes and inertial frame, skips invalid ellipsoids, and reports the valid count.
 
@@ -81,7 +90,7 @@ Pink points mark link centers of mass. The yellow point tracks the weighted cent
 | Compare nearby poses | Show up to four ghost frames on each side. Past poses are cyan and future poses orange. Choose the whole body, one link, or a subtree. |
 | Resize panels | Drag a divider, focus it and use arrow keys, or double-click to restore its default width. |
 
-![Editing a pose and taking measurements](docs/edit.png)
+![Editing a pose and taking measurements](docs/images/edit.png)
 
 ## Motion tools
 
@@ -183,7 +192,7 @@ npm run test:browser
 VIEWER_LANG=en npm run test:browser
 
 # Optional test with local LAFAN1 data in place of the small CSV sample.
-LAFAN1=1 node smoke.mjs
+LAFAN1=1 node tests/browser/smoke.mjs
 ```
 
 Use Node.js 22.22 or later for the browser tests. The nine suites run in Chinese by default. The English run switches languages through the UI. Override `/usr/bin/google-chrome` and `http://localhost:5173` with the `CHROME` and `URL` environment variables. Deploy the static files in `dist/`. Vite may warn that the initial JavaScript bundle exceeds 500 kB.
