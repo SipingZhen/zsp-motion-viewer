@@ -37,7 +37,7 @@ const sectionsZh: HelpSection[] = [
 		items: [
 			{
 				lead: "机器人与动作导入",
-				body: "拖入包含网格的 URDF 文件夹（或点击「打开文件夹」）即可载入机器人；支持一次导入多份 URDF 并在「当前机器人」中切换。仅拖入机器人动作默认加载内置 Unitree G1；拖入人体动作（AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH）会自动切换内置人体模型。",
+				body: "拖入包含网格的 URDF 或 MuJoCo XML（MJCF）文件夹（或点击「打开文件夹」）即可载入机器人；支持一次导入多个模型 并在「当前机器人」中切换。仅拖入机器人动作默认加载内置 Unitree G1；拖入人体动作（AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH）会自动切换内置人体模型。",
 			},
 			{
 				lead: "地形、物体与限位配置",
@@ -109,7 +109,7 @@ const sectionsZh: HelpSection[] = [
 		items: [
 			{
 				lead: "支持格式",
-				body: "模型与场景：URDF、SDF、STL、DAE、OBJ、GLTF、GLB、高度场 NPY；动作：CSV、TSV、JSON、JSONL / NDJSON、NPY、NPZ、PKL、PT、BVH；限位配置：Isaac Lab .py。",
+				body: "模型与场景：URDF、MJCF、SDF、STL、DAE、OBJ、GLTF、GLB、高度场 NPY；动作：CSV、TSV、JSON、JSONL / NDJSON、NPY、NPZ、PKL、PT、BVH；限位配置：Isaac Lab .py。",
 			},
 			{
 				lead: "内部单位与导出",
@@ -125,7 +125,7 @@ const sectionsEn: HelpSection[] = [
 		items: [
 			{
 				lead: "Robots & motions",
-				body: "Drop a URDF folder with meshes (or click Open folder) to load one or multiple robots and switch via Current robot. Dropping a robot motion alone loads Unitree G1; human motions (AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH) automatically load the built-in human rig.",
+				body: "Drop a URDF or MuJoCo XML (MJCF) folder with meshes (or click Open folder) to load one or multiple robots and switch via Current robot. Dropping a robot motion alone loads Unitree G1; human motions (AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH) automatically load the built-in human rig.",
 			},
 			{
 				lead: "Terrain, objects & limit configs",
@@ -197,7 +197,7 @@ const sectionsEn: HelpSection[] = [
 		items: [
 			{
 				lead: "Supported formats",
-				body: "Models & scenes: URDF, SDF, STL, DAE, OBJ, GLTF, GLB, heightfield NPY. Motions: CSV, TSV, JSON, JSONL / NDJSON, NPY, NPZ, PKL, PT, BVH. Limits: Isaac Lab .py.",
+				body: "Models & scenes: URDF, MJCF, SDF, STL, DAE, OBJ, GLTF, GLB, heightfield NPY. Motions: CSV, TSV, JSON, JSONL / NDJSON, NPY, NPZ, PKL, PT, BVH. Limits: Isaac Lab .py.",
 			},
 			{
 				lead: "SI units & exports",

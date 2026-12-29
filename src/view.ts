@@ -7,7 +7,7 @@ import { startVideo } from "./studio/video";
 import { modelLayers, type Proximity } from "./modelLayers";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { dispose, type Robot } from "./robot";
+import { dispose, jointOrigin, type Robot } from "./robot";
 import type { Change } from "./motion/editor";
 
 import {
@@ -715,7 +715,7 @@ export function viewer(
 					.transformDirection(joint.node.matrixWorld);
 				const lever = hit.point
 					.clone()
-					.sub(joint.node.getWorldPosition(new T.Vector3()));
+					.sub(jointOrigin(joint, new T.Vector3()));
 				const tangent = joint.type === "prismatic" ? axis : axis.cross(lever);
 				const origin = hit.point.clone().project(projection);
 				const delta = hit.point

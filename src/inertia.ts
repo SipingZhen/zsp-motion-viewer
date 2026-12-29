@@ -61,18 +61,19 @@ export function marker(radius: number, color: number) {
 export function massProperties(e: Element, frame: T.Group) {
 	const mass = Number(e.querySelector("mass")?.getAttribute("value"));
 	if (!Number.isFinite(mass) || mass <= 0) return;
-	const center = marker(0.012, 0xff6599);
-	frame.add(center);
 	const data = e.querySelector("inertia");
 	const moment = (key: string) => Number(data?.getAttribute(key) ?? 0);
-	const [xx, yy, zz, xy, xz, yz] = [
-		"ixx",
-		"iyy",
-		"izz",
-		"ixy",
-		"ixz",
-		"iyz",
-	].map(moment);
+	return buildInertial(
+		frame,
+		mass,
+		["ixx", "iyy", "izz", "ixy", "ixz", "iyz"].map(moment),
+	);
+}
+
+export function buildInertial(frame: T.Group, mass: number, tensor: number[]) {
+	const center = marker(0.012, 0xff6599);
+	frame.add(center);
+	const [xx, yy, zz, xy = 0, xz = 0, yz = 0] = tensor;
 	const axes = ellipsoid(mass, [
 		[xx, xy, xz],
 		[xy, yy, yz],

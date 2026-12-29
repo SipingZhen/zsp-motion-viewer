@@ -8,6 +8,7 @@ import {
 	indexFiles,
 	linkTableCsv,
 	looseMeshes,
+	mjcfPattern,
 } from "../files";
 import { initialGhosts } from "../Ghosts";
 import { useLang } from "../i18n";
@@ -64,7 +65,7 @@ import { useBatch } from "../motion/useBatch";
 import { createPreload, type Demo, warmTools, whenIdle } from "../preload";
 import type { Probe } from "../probe";
 import { ResizeHandle } from "../ResizeHandle";
-import { dispose, mesh, type Robot, urdf } from "../robot";
+import { dispose, mesh, type Robot, loadRobot } from "../robot";
 import { defaults, JointPanel, MeshPreview, type Source } from "../RobotTools";
 import {
 	apply,
@@ -794,6 +795,11 @@ export function App() {
 		try {
 			const paths = [...files.keys()].sort();
 			const robots = paths.filter((n) => /\.urdf$/i.test(n));
+			if (paths.some((p) => mjcfPattern.test(p))) {
+				const { mjcfEntries } = await import("../mjcfXml");
+				robots.push(...(await mjcfEntries(files, paths, signal)));
+				signal.throwIfAborted();
+			}
 			const candidates = robots.map((path) => ({ path }));
 			let bot = robot;
 			if (demo) {
@@ -810,9 +816,9 @@ export function App() {
 			}
 			const imported: Robot[] = [];
 			for (const path of robots) {
-				loading(`URDF · ${path}`);
+				loading(`${mjcfPattern.test(path) ? "MJCF" : "URDF"} · ${path}`);
 				try {
-					const model = await urdf(files, path);
+					const model = await loadRobot(files, path);
 					staged.add(model);
 					signal.throwIfAborted();
 					await identifyImport(model, groups);
@@ -920,7 +926,7 @@ export function App() {
 					motionCount--;
 					continue;
 				}
-				// Include failed URDFs in the lookup so their motions never silently
+				// Include failed models in the lookup so their motions never silently
 				// fall through to another robot with similarly named joints.
 				const owner = robotForMotion(path, candidates);
 				const target = owner
@@ -1104,7 +1110,7 @@ export function App() {
 				if (!bot) {
 					if (!robots.length && !assets.length && !motionCount)
 						errors.push(
-							"Load a robot URDF first, then open an Isaac Lab .py config file to apply joint limits.",
+							"Load a robot model first, then open an Isaac Lab .py config file to apply joint limits.",
 						);
 				} else {
 					const jointNames = bot.joints.map((j) => j.joint);
@@ -1162,7 +1168,7 @@ export function App() {
 				!pyConfigs.length
 			)
 				errors.push(
-					"Choose a URDF/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
+					"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
 				);
 		} catch (e) {
 			errors.push(String(e));
@@ -1952,7 +1958,7 @@ export function App() {
 					</span>
 					<span>
 						{empty
-							? "URDF　 SDF　 STL　 DAE　 OBJ　 GLB　 CSV　 TSV　 JSON　 JSONL　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
+							? "URDF　 MJCF　 SDF　 STL　 DAE　 OBJ　 GLB　 CSV　 TSV　 JSON　 JSONL　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
 							: t("Z-up　 ·　 m")}
 					</span>
 				</div>

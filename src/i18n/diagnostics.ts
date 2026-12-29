@@ -112,6 +112,18 @@ const messages: Record<string, string> = {
 	"Unsupported dtype": "不支持的数据类型",
 	"Empty array": "数组为空",
 	"Invalid COLLADA:": "COLLADA 文件无效：",
+	"Invalid MJCF:": "MJCF 文件无效：",
+	"Invalid MJCF XML:": "MJCF XML 格式无效：",
+	"Missing or ambiguous MJCF include:": "找不到引用的 XML 或路径有歧义：",
+	"Repeated or circular MJCF include:": "XML 重复引用或循环引用：",
+	"Unknown MJCF class:": "未知 MJCF 默认类：",
+	"Unknown MJCF mesh:": "未知 MJCF 网格：",
+	"MJCF equality constraints are not simulated.": "该模型包含等式约束，查看器不求解闭链等约束。",
+	"MJCF ball joint cone limit ignored:": "未应用球关节锥角限制：",
+	"Multiple MJCF free bodies are not supported": "暂不支持包含多个自由基座的 MJCF 场景",
+	"Expected MJCF <mujoco> with <worldbody>": "MJCF 需要包含 worldbody 的 mujoco 根节点",
+	"Unsupported MJCF geometry or invalid size:": "不支持的 MJCF 几何体或尺寸无效：",
+	"Unsupported MJCF worldbody extension": "暂不支持该 MJCF 场景扩展",
 	"Invalid URDF file": "URDF 文件无效",
 	"Expected valid URDF XML": "需要有效的 URDF XML",
 	"Missing or duplicate link name": "连杆名称缺失或重复",
@@ -125,10 +137,10 @@ const messages: Record<string, string> = {
 	"Applied limits from": "已应用限位配置",
 	"No matching joint position/velocity limits found in":
 		"未找到匹配的关节位置或速度限位",
-	"Load a robot URDF first, then open an Isaac Lab .py config file to apply joint limits.":
-		"请先加载机器人 URDF，再打开 Isaac Lab .py 配置应用关节限位。",
-	"Choose a URDF/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.":
-		"请选择 URDF/SDF 文件夹，或 STL、DAE、OBJ、GLB、GLTF、CSV、TSV、JSON、JSONL、NPZ、NPY、PKL、PT、BVH、Isaac Lab .py 文件。",
+	"Load a robot model first, then open an Isaac Lab .py config file to apply joint limits.":
+		"请先加载机器人模型，再打开 Isaac Lab .py 配置应用关节限位。",
+	"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.":
+		"请选择 URDF/MJCF XML/SDF 文件夹，或 STL、DAE、OBJ、GLB、GLTF、CSV、TSV、JSON、JSONL、NPZ、NPY、PKL、PT、BVH、Isaac Lab .py 文件。",
 };
 export function diagnostic(value: string, lang: Lang) {
 	if (lang === "en") return value;

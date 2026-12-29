@@ -43,6 +43,15 @@ it("binds motions to the nearest model directory, accounting for URDF packages a
 	}
 });
 
+it("prefers motions beside a scene over another model in the same package", () => {
+	const urdf = model("arm/urdf/arm.urdf");
+	const scene = model("arm/mjcf/scene.xml");
+	const models = [urdf, scene];
+	expect(robotForMotion("arm/mjcf/run.json", models)).toBe(scene);
+	expect(robotForMotion("arm/urdf/run.json", models)).toBe(urdf);
+	expect(robotForMotion("arm/run.json", models)).toBeUndefined();
+});
+
 it("remaps derived clips when copying a library and remembers missing sources", () => {
 	const [rest] = bindRobot(model("arm.urdf"), undefined, new Map()).takes;
 	const source = take(rest.clip);

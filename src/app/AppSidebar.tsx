@@ -143,6 +143,7 @@ export function AppSidebar({
 	onRemoveItem: (item: Item) => void;
 }) {
 	const { lang, t } = useLang();
+	const limitSource = limitConfig?.source ?? (robot?.format === "mjcf" ? "MJCF" : "URDF");
 
 	function itemRow(o: Item) {
 		return (
@@ -213,7 +214,7 @@ export function AppSidebar({
 						<select
 							aria-label={t("Select robot")}
 							title={t(
-								"This folder contains more than one URDF. Choose which robot to open.",
+								"This folder contains more than one robot model. Choose which robot to open.",
 							)}
 							value={robot.path}
 							disabled={!!busy}
@@ -244,8 +245,8 @@ export function AppSidebar({
 								{robot.joints.length} DoF
 							</small>
 							<div className="between limit-bar">
-								<small title={limitConfig ? limitConfig.source : "URDF"}>
-									{t("Limits")} · {limitConfig ? limitConfig.source : "URDF"}
+								<small title={limitSource}>
+									{t("Limits")} · {limitSource}
 								</small>
 								<div className="row">
 									<button
@@ -256,7 +257,7 @@ export function AppSidebar({
 									</button>
 									{limitConfig && (
 										<button
-											title={t("Clear .py limits and restore URDF")}
+											title={t("Clear .py limits and restore model limits")}
 											onClick={onClearLimits}
 										>
 											<X />

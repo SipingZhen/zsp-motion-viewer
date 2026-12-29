@@ -78,7 +78,7 @@ export function rigKey(robot: Robot) {
 // Two models with identical channels may still have different geometry and motions.
 export function modelKey(robot: Robot) {
 	return robot.importOrder !== undefined
-		? `urdf:${robot.importOrder}`
+		? `${robot.format ?? "urdf"}:${robot.importOrder}`
 		: (robot.builtin ?? rigKey(robot));
 }
 

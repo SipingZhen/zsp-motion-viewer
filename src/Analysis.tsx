@@ -1238,7 +1238,7 @@ export function Analysis({
 					{large && clearLimits && (
 						<button
 							type="button"
-							title={t("Clear .py limits and restore URDF")}
+							title={t("Clear .py limits and restore model limits")}
 							onClick={clearLimits}
 						>
 							<X />
@@ -1434,8 +1434,12 @@ export function Analysis({
 						<small className="limit-legend">
 							<span className="limit-swatch" /> {t("Red dashed")} ·{" "}
 							{limitConfig
-								? `URDF + ${limitConfig.source}`
-								: t("URDF joint limits")}
+								? `${robot?.format === "mjcf" ? "MJCF" : "URDF"} + ${limitConfig.source}`
+								: t(
+										robot?.format === "mjcf"
+											? "MJCF joint limits"
+											: "URDF joint limits",
+									)}
 						</small>
 					)}
 				</div>

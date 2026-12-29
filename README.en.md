@@ -35,7 +35,8 @@ Open the URL printed by Vite. Start with a demo or drag your own files into the 
 - **Try Unitree G1** loads eight motions. Walk, Wave, and Squat each contain 360 frames at 60 FPS. Walk moves the root forward 2.08 m in six seconds.
 - **Try Bumi** opens the 21-joint Noetix Bumi V3. Its walk matches G1's cadence and distance, with leg poses calculated for each robot's proportions.
 - **Try Human (BVH)** opens a walking skeleton. Switch to the SMPL skin to see the motion on a human mesh.
-- **Open folder** loads a URDF and its meshes. Try [public/g1](public/g1) or the [reference library](references/README.md) with G1, Go2, and SCARA examples. Check Root XYZ in Motion to see world coordinates. Standalone geometry goes into Scene.
+- **MuJoCo XML** opens directly for self-contained `.xml` or `.mjcf` files. For external assets, drop the parent folder containing the model, includes, meshes and textures. A `scene.xml` that includes a robot XML loads as one model. Mixed folders open URDF first. Select the XML under Current robot to switch. Native `qpos` uses model joint order, XYZ + WXYZ for a floating base, and radians.
+- **Open folder** loads URDF or MuJoCo MJCF models and their meshes. Try [public/g1](public/g1) or the [reference library](references/README.md) with G1, Go2, and SCARA examples. Check Root XYZ in Motion to see world coordinates. Standalone geometry goes into Scene.
 - Drop [ball.json](docs/examples/ball.json) into the viewer. It loads G1 if needed and animates four named joints and an object for nine frames at 3 FPS. In Scene, create a sphere and use **Bind to Target** to replace the box placeholder. The example uses a synthetic trajectory.
 
 ![Unitree G1 motion workspace](docs/images/G1.png)
@@ -121,7 +122,7 @@ For foot contact, choose automatic detection, height estimates, or a preference 
 
 ### Save projects and record video
 
-Download a local `.zspmotion` project and drop it back into the viewer to resume. Projects include motion groups, source and copy relationships, edit and undo histories, markers, scene objects, curves, camera settings, playback ranges, and analysis settings. Custom URDFs and referenced meshes are packaged with the project. Built-in rigs reload separately. Keep the same custom SMPL model available. The unpacked project limit is 512 MiB.
+Download a local `.zspmotion` project and drop it back into the viewer to resume. Projects include motion groups, source and copy relationships, edit and undo histories, markers, scene objects, curves, camera settings, playback ranges, and analysis settings. Custom URDF and MJCF files, included XML files and referenced assets are packaged with the project. Built-in rigs reload separately. Keep the same custom SMPL model available. The unpacked project limit is 512 MiB.
 
 Record the 3D viewport while playing a clip or moving the camera. Stop recording to download a silent video separately. The browser must support MediaRecorder. The viewer prefers WebM and can fall back to MP4 where supported. The long edge is capped at 1,920 pixels and the frame rate at 30 FPS. Actual frame rate depends on rendering speed.
 
@@ -141,6 +142,7 @@ Folder settings use browser-provided relative paths and persist for the session.
 
 | Input | Support and limitations |
 | --- | --- |
+| MuJoCo MJCF | Supports include, default / childclass, one free base, hinges, slides, ball joints, explicit inertials, common primitives, meshes and basic materials. Ball joints use three ZYX editing channels. Geoms with both contact masks set to zero supply the visual layer. Other geoms supply collisions and double as visuals on bodies without separate visuals. No dynamics, loop constraint solving, cone limits or inferred inertia. |
 | URDF + STL / DAE | Relative and package paths, boxes, spheres, cylinders, and fixed, revolute, continuous, and prismatic joints. Unknown joint types become fixed with a warning. No mimic coupling, Xacro expansion, or full material system. |
 | OBJ, GLTF, GLB | Tested with simple static triangles and external GLTF BIN files. Texture, skinning, and compression support has limited testing. OBJ ignores external MTL files. |
 | SDF / Heightfield NPY | Loads SDF scenes/terrains and 2D heightfield `.npy` grids into Scene for visualization, ray probing, and foot support surface detection. |

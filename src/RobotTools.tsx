@@ -120,7 +120,7 @@ export function Display({
 					{robot && (
 						<div className="physics-note">
 							{!com ? (
-								t("No mass data in this URDF.")
+								t("No mass data in this model.")
 							) : (
 								<>
 									<p>

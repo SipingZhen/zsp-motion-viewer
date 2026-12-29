@@ -1,3 +1,4 @@
+import { Euler, Quaternion } from "three";
 import { AmbiguousJoint } from "./fields";
 import {
 	convert,
@@ -105,6 +106,43 @@ export function sourceOptions(
 ) {
 	return defaults(name, data, inspect(data, robot), folders, {}).applied;
 }
+// Native MuJoCo qpos stores each ball rotation as wxyz. The editor uses
+// three adjacent ZYX channels so all rotation tools can operate on it.
+function mjcfPositions(data: Fields, robot: Robot): Fields {
+	if (robot.format !== "mjcf" || !Array.isArray(data.qpos) || !data.qpos.length)
+		return data;
+	const offsets: number[] = [];
+	for (const j of robot.joints)
+		if (j.eulerAxis === "z") offsets.push(j.index - 7 + offsets.length);
+	if (!offsets.length) return data;
+	const width = robot.joints.length + offsets.length;
+	const prefix = data.qpos[0]?.length - width;
+	if (prefix !== 0 && prefix !== 7) return data;
+	const q = new Quaternion(),
+		e = new Euler();
+	const qpos = data.qpos.map((row) => {
+		if (
+			!Array.isArray(row) ||
+			row.length !== width + prefix ||
+			!row.every(Number.isFinite)
+		)
+			throw Error("Invalid MJCF qpos");
+		const out: number[] = [];
+		let start = 0;
+		for (const offset of offsets) {
+			const k = prefix + offset;
+			out.push(...row.slice(start, k));
+			q.set(row[k + 1], row[k + 2], row[k + 3], row[k]);
+			if (!q.lengthSq()) throw Error("Zero MJCF ball quaternion");
+			e.setFromQuaternion(q.normalize(), "ZYX");
+			out.push(e.z, e.y, e.x);
+			start = k + 4;
+		}
+		return out.concat(row.slice(start));
+	});
+	return { ...data, qpos };
+}
+
 export function prepare(
 	name: string,
 	data: Fields,
@@ -112,6 +150,7 @@ export function prepare(
 	folders: Folders,
 	manual?: { options: Options; map: number[] },
 ) {
+	data = mjcfPositions(data, robot);
 	// A leading timestamp/frame index is common in headerless qpos tables.
 	// Require an exact layout and a plausible quaternion before dropping a column.
 	const raw = data.motion;

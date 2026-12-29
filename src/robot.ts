@@ -2,7 +2,7 @@ import { massProperties, type Inertial } from "./inertia";
 import * as T from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 
-import { type Files, resolve } from "./files";
+import { type Files, mjcfPattern, resolve } from "./files";
 export function dispose(o: T.Object3D) {
 	o.traverse((x) => {
 		if (x instanceof T.Mesh || x instanceof T.Line) {
@@ -15,6 +15,15 @@ export function dispose(o: T.Object3D) {
 		}
 	});
 }
+export const collisionMaterial = () =>
+	new T.MeshLambertMaterial({
+		color: 0xb3996b,
+		transparent: true,
+		opacity: 0.42,
+		depthTest: false,
+		depthWrite: false,
+		wireframe: true,
+	});
 const material = (color: T.ColorRepresentation = 0xc3c4c5) =>
 	new T.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.19 });
 export async function mesh(
@@ -94,6 +103,9 @@ export async function mesh(
 	}
 }
 export type Link = {
+	/** MJCF positions are absolute coordinates relative to the reference pose. */
+	reference?: number;
+	pivot?: T.Vector3;
 	/** Channels of a generated intrinsic ZYX rotation, not mechanical stops. */
 	eulerAxis?: "z" | "y" | "x";
 	name: string;
@@ -115,6 +127,7 @@ export type Link = {
 	inertial?: Inertial;
 };
 export type Robot = {
+	format?: "mjcf";
 	name: string;
 	root: T.Group;
 	links: Link[];
@@ -152,13 +165,28 @@ function origin(node: T.Object3D, e: Element) {
 	const r = vector(o?.getAttribute("rpy"));
 	node.rotation.set(r.x, r.y, r.z, "ZYX");
 }
+export function jointOrigin(j: Link, target: T.Vector3) {
+	return j.pivot
+		? target.copy(j.pivot).applyMatrix4(j.node.matrixWorld)
+		: target.setFromMatrixPosition(j.node.matrixWorld);
+}
 export function pose(robot: Robot, row: number[]) {
 	robot.root.position.fromArray(row);
 	robot.root.quaternion.fromArray(row, 3);
 	for (const j of robot.joints) {
+		const value = row[j.index] - (j.reference ?? 0);
 		if (j.type === "prismatic")
-			j.node.position.copy(j.axis).multiplyScalar(row[j.index]);
-		else j.node.quaternion.setFromAxisAngle(j.axis, row[j.index]);
+			j.node.position.copy(j.axis).multiplyScalar(value);
+		else {
+			j.node.quaternion.setFromAxisAngle(j.axis, value);
+			// Keep the joint anchor stationary in the parent frame.
+			if (j.pivot)
+				j.node.position
+					.copy(j.pivot)
+					.applyQuaternion(j.node.quaternion)
+					.negate()
+					.add(j.pivot);
+		}
 	}
 	robot.root.updateMatrixWorld(true);
 }
@@ -176,6 +204,33 @@ export function lowest(group: T.Object3D) {
 	});
 	return low;
 }
+export function linkNodes(base: T.Group, axis: T.Vector3) {
+	const node = new T.Group(),
+		visual = new T.Group(),
+		collision = new T.Group();
+	base.add(node);
+	const frame = new T.AxesHelper(0.09),
+		arrow = new T.ArrowHelper(axis, new T.Vector3(), 0.14, 0xffb052);
+	frame.visible = arrow.visible = collision.visible = false;
+	node.add(visual, collision, frame, arrow);
+	for (const helper of [frame, arrow])
+		helper.traverse((o) => {
+			if (o instanceof T.Mesh || o instanceof T.Line) {
+				o.material.depthTest = false;
+				o.material.transparent = true;
+				o.material.depthWrite = false;
+				o.renderOrder = 92;
+			}
+		});
+	return { node, visual, collision, frame, arrow };
+}
+
+export async function loadRobot(files: Files, path: string) {
+	if (mjcfPattern.test(path))
+		return (await import("./mjcf")).mjcf(files, path);
+	return urdf(files, path);
+}
+
 export async function urdf(
 	files: Files,
 	path: string,
@@ -268,15 +323,7 @@ export async function urdf(
 			.map(Number);
 		shape.traverse((x) => {
 			if (x instanceof T.Mesh) {
-				if (collision)
-					x.material = new T.MeshLambertMaterial({
-						color: 0xb3996b,
-						transparent: true,
-						opacity: 0.42,
-						depthTest: false,
-						depthWrite: false,
-						wireframe: true,
-					});
+				if (collision) x.material = collisionMaterial();
 				else if (rgba)
 					x.material = material(
 						new T.Color().fromArray(rgba).convertSRGBToLinear(),
@@ -293,12 +340,8 @@ export async function urdf(
 	const jobs: Promise<void>[] = [];
 	function visit(name: string, parent: string, target: T.Group, depth: number) {
 		const e = incoming.get(name),
-			base = new T.Group(),
-			node = new T.Group(),
-			visual = new T.Group(),
-			collision = new T.Group();
+			base = new T.Group();
 		target.add(base);
-		base.add(node);
 		if (e) origin(base, e);
 		const type = e?.getAttribute("type") || "root",
 			joint = e?.getAttribute("name") || "";
@@ -313,19 +356,7 @@ export async function urdf(
 		if (e?.querySelector("mimic"))
 			warnings.push(`Mimic constraint ignored: ${joint}`);
 		if (moving && !axis.length()) throw Error(`Zero axis ${joint}`);
-		const frame = new T.AxesHelper(0.09),
-			arrow = new T.ArrowHelper(axis, new T.Vector3(), 0.14, 0xffb052);
-		frame.visible = arrow.visible = collision.visible = false;
-		node.add(visual, collision, frame, arrow);
-		for (const helper of [frame, arrow])
-			helper.traverse((o) => {
-				if (o instanceof T.Mesh || o instanceof T.Line) {
-					o.material.depthTest = false;
-					o.material.transparent = true;
-					o.material.depthWrite = false;
-					o.renderOrder = 92;
-				}
-			});
+		const { node, visual, collision, frame, arrow } = linkNodes(base, axis);
 		const inertialElement = byName
 			.get(name)
 			?.querySelector(":scope > inertial");

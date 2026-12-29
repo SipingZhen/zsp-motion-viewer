@@ -6,6 +6,7 @@ const suite = [
 	"preload-smoke.mjs",
 	"smoke.mjs",
 	"robot-smoke.mjs",
+	"mjcf-smoke.mjs",
 	"analysis-smoke.mjs",
 	"regression-smoke.mjs",
 	"studio-smoke.mjs",

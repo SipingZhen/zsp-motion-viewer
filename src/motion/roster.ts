@@ -34,7 +34,7 @@ export function defaultPair(
 	return users.length ? [users[0].key, users[1]?.key ?? "g1"] : ["g1", "bumi"];
 }
 
-// Match the closest containing directory. Two URDFs in that directory are ambiguous.
+// Match the closest containing directory. Two models in that directory are ambiguous.
 export function robotForMotion<T extends Pick<Robot, "path">>(
 	path: string,
 	models: T[],
@@ -42,9 +42,10 @@ export function robotForMotion<T extends Pick<Robot, "path">>(
 	let longest = -1;
 	let match: T | undefined;
 	for (const model of models) {
-		const dir = model.path
-			.slice(0, model.path.lastIndexOf("/") + 1)
-			.replace(/(^|\/)urdf\/$/i, "$1");
+		const folder = model.path.slice(0, model.path.lastIndexOf("/") + 1);
+		const dir = path.startsWith(folder)
+			? folder
+			: folder.replace(/(^|\/)(?:urdf|mjcf|mujoco|xml)\/$/i, "$1");
 		if (!path.startsWith(dir) || dir.length < longest) continue;
 		match = dir.length === longest ? undefined : model;
 		longest = dir.length;

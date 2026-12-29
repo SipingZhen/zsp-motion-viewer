@@ -38,7 +38,7 @@ const zhDict = {
 	"Limits": "限位",
 	"URDF": "URDF",
 	"Load Isaac Lab .py limit config": "加载 Isaac Lab .py 限位配置",
-	"Clear .py limits and restore URDF": "清除 .py 限位并恢复 URDF",
+	"Clear .py limits and restore model limits": "清除 .py 限位并恢复模型限位",
 	"Toggle geometry · Shift for branch": "切换显示 · 按住 Shift 切换整条分支",
 	"Preview mesh": "预览网格",
 	"Remove object": "移除物体",
@@ -122,7 +122,7 @@ const zhDict = {
 	"World axes": "世界坐标轴",
 	"Shadows": "阴影",
 	"Trajectory": "运动轨迹",
-	"No mass data in this URDF.": "当前 URDF 不包含质量/惯量数据。",
+	"No mass data in this model.": "当前模型不包含质量/惯量数据。",
 	"links with mass": "个含质量 Link",
 	"● Link": "● 单 Link 质心",
 	"● Combined XYZ · m": "● 总质心 XYZ · m",
@@ -218,6 +218,7 @@ const zhDict = {
 	"No data": "无数据",
 	"Estimated from sample times": "根据采样时间估算",
 	"Red dashed": "红色虚线",
+	"MJCF joint limits": "MJCF 关节限位",
 	"URDF joint limits": "URDF 关节限位",
 	"samples": "采样点",
 	"path": "轨迹长",
@@ -319,9 +320,9 @@ const zhDict = {
 	"Add as new clip": "添加为新动作片段",
 
 	// Dialogs
-	"Select robot": "选择机器人 URDF",
-	"This folder contains more than one URDF. Choose which robot to open.":
-		"这个文件夹里有多个 URDF，请选择要打开的那一个。",
+	"Select robot": "选择机器人模型",
+	"This folder contains more than one robot model. Choose which robot to open.":
+		"这个文件夹里有多个机器人模型，请选择要打开的那一个。",
 	"Close": "关闭",
 	"Import report": "导入报告",
 	"Remove all assets and unsaved edits from this tab?": "确定清空当前标签页中的所有资源与未保存编辑吗？",

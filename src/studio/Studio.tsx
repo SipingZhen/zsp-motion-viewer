@@ -1607,8 +1607,8 @@ export function useStudio({
 							<h4>{tr("本地项目", "Local project")}</h4>
 							<p>
 								{tr(
-									"包含各骨架动作、编辑历史、标记、场景、曲线与相机。自定义 URDF 和引用网格将嵌入项目。内置 G1、Bumi 与人体模型在打开时重新加载。",
-									"Includes motion groups, history, tags, scene, curves and camera. Custom URDF and referenced meshes are embedded. G1, Bumi and human models reload locally.",
+									"包含各骨架动作、编辑历史、标记、场景、曲线与相机。自定义 URDF、MJCF 和引用资源将嵌入项目。内置 G1、Bumi 与人体模型在打开时重新加载。",
+									"Includes motion groups, history, tags, scene, curves and camera. Custom URDF, MJCF and referenced assets are embedded. G1, Bumi and human models reload locally.",
 								)}
 							</p>
 							<button className="primary" disabled={busy} onClick={save}>

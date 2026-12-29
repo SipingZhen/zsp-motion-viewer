@@ -1,7 +1,7 @@
 import { jointBounds, type RobotLimitConfig } from "../limits";
 import { editedContacts } from "../motion/editor";
 import { Vector3 } from "three";
-import { pose, type Robot, type Link } from "../robot";
+import { jointOrigin, pose, type Robot, type Link } from "../robot";
 import type { Clip } from "../motion";
 import { preservePose } from "./quality";
 
@@ -55,7 +55,7 @@ export function solve(
 		if (error < 0.0005 || pass === iterations) break;
 		for (const { j, min, max } of chain) {
 			axis.copy(j.axis).transformDirection(j.node.matrixWorld);
-			origin.setFromMatrixPosition(j.node.matrixWorld);
+			jointOrigin(j, origin);
 			const linear = j.type === "prismatic";
 			let a = 0,
 				b = 0;
