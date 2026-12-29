@@ -111,6 +111,7 @@ const messages: Record<string, string> = {
 	"Unsupported NumPy array": "不支持的 NumPy 数组",
 	"Unsupported dtype": "不支持的数据类型",
 	"Empty array": "数组为空",
+	"Invalid COLLADA:": "COLLADA 文件无效：",
 	"Invalid URDF file": "URDF 文件无效",
 	"Expected valid URDF XML": "需要有效的 URDF XML",
 	"Missing or duplicate link name": "连杆名称缺失或重复",
@@ -126,8 +127,8 @@ const messages: Record<string, string> = {
 		"未找到匹配的关节位置或速度限位",
 	"Load a robot URDF first, then open an Isaac Lab .py config file to apply joint limits.":
 		"请先加载机器人 URDF，再打开 Isaac Lab .py 配置应用关节限位。",
-	"Choose a URDF/SDF folder, STL, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.":
-		"请选择 URDF/SDF 文件夹，或 STL、OBJ、GLB、GLTF、CSV、TSV、JSON、JSONL、NPZ、NPY、PKL、PT、BVH、Isaac Lab .py 文件。",
+	"Choose a URDF/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.":
+		"请选择 URDF/SDF 文件夹，或 STL、DAE、OBJ、GLB、GLTF、CSV、TSV、JSON、JSONL、NPZ、NPY、PKL、PT、BVH、Isaac Lab .py 文件。",
 };
 export function diagnostic(value: string, lang: Lang) {
 	if (lang === "en") return value;

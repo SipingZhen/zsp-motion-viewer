@@ -40,9 +40,6 @@ export async function mesh(
 		);
 		return new OBJLoader().parse(await f.text());
 	}
-	const { GLTFLoader } = await import(
-		"three/examples/jsm/loaders/GLTFLoader.js"
-	);
 	const urls: string[] = [];
 	const manager = new T.LoadingManager();
 	manager.setURLModifier((uri) => {
@@ -56,6 +53,36 @@ export async function mesh(
 		return url;
 	});
 	try {
+		if (/\.dae$/i.test(path)) {
+			const { ColladaLoader } = await import(
+				"three/examples/jsm/loaders/ColladaLoader.js"
+			);
+			const source = await f.text();
+			if (!source.trim() || /<!DOCTYPE/i.test(source))
+				throw Error(`Invalid COLLADA: ${path}`);
+			// parse() returns before local textures finish using their blob URLs.
+			const ready = new Promise<void>((done) => {
+				manager.onLoad = done;
+			});
+			manager.itemStart(path);
+			const scene = new ColladaLoader(manager).parse(source, "")?.scene;
+			manager.itemEnd(path);
+			if (!scene) throw Error(`Invalid COLLADA: ${path}`);
+			// Blender exports can include lights and cameras in every robot part.
+			const extras: T.Object3D[] = [];
+			scene.traverse((node) => {
+				if (node instanceof T.Light || node instanceof T.Camera)
+					extras.push(node);
+			});
+			for (const node of extras) node.removeFromParent();
+			await ready;
+			// ColladaLoader normalizes Z_UP to Y-up, as used by glTF.
+			scene.rotateX(Math.PI / 2);
+			return scene;
+		}
+		const { GLTFLoader } = await import(
+			"three/examples/jsm/loaders/GLTFLoader.js"
+		);
 		const gltf = await new GLTFLoader(manager).parseAsync(
 			await f.arrayBuffer(),
 			"",

@@ -34,7 +34,7 @@ async function dragOnModel() {
 	await p.mouse.move(x + 38, y - 25, { steps: 4 });
 	await p.mouse.up();
 }
-async function drop(name) {
+async function drop(name, folder = "references/robots") {
 	// Reading a dropped directory is asynchronous. The old panel can still be
 	// visible before the loading overlay first appears, even for the same URDF.
 	const previous = await p.$(".motor");
@@ -45,7 +45,7 @@ async function drop(name) {
 			y: 360,
 			data: {
 				items: [],
-				files: [process.cwd() + "/references/robots/" + name],
+				files: [`${process.cwd()}/${folder}/${name}`],
 				dragOperationsMask: 1,
 			},
 		});
@@ -166,6 +166,16 @@ try {
 	assert.equal(await p.locator(".motor").count(), 4);
 	await title("Display layers").click();
 	assert(await label("Inertia", { exact: true }).isDisabled());
+	await title("Display layers").click();
+	await drop("collada", "tests/fixtures");
+	await title("test_hinge").waitFor();
+	assert.equal(await p.locator(".warning").count(), 0);
+	await p.locator(".mesh-list button").filter({ hasText: "part.DAE" }).click();
+	// The DAE is Z-up in millimeters. Swapping Y/Z or dropping the unit breaks this.
+	await p
+		.locator(".mesh-preview")
+		.filter({ hasText: "0.1 × 0.2 × 0.3 m" })
+		.waitFor();
 	assert.deepEqual(errors, []);
 	console.log("robot smoke passed");
 } catch (e) {

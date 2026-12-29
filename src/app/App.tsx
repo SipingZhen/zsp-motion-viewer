@@ -1162,7 +1162,7 @@ export function App() {
 				!pyConfigs.length
 			)
 				errors.push(
-					"Choose a URDF/SDF folder, STL, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
+					"Choose a URDF/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, PT, BVH or Isaac Lab .py config file.",
 				);
 		} catch (e) {
 			errors.push(String(e));
@@ -1952,7 +1952,7 @@ export function App() {
 					</span>
 					<span>
 						{empty
-							? "URDF　 SDF　 STL　 OBJ　 GLB　 CSV　 TSV　 JSON　 JSONL　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
+							? "URDF　 SDF　 STL　 DAE　 OBJ　 GLB　 CSV　 TSV　 JSON　 JSONL　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
 							: t("Z-up　 ·　 m")}
 					</span>
 				</div>

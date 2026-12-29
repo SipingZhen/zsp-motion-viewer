@@ -141,7 +141,7 @@ Folder settings use browser-provided relative paths and persist for the session.
 
 | Input | Support and limitations |
 | --- | --- |
-| URDF + STL | Relative and package paths, boxes, spheres, cylinders, and fixed, revolute, continuous, and prismatic joints. Unknown joint types become fixed with a warning. No mimic coupling, Xacro expansion, or full material system. |
+| URDF + STL / DAE | Relative and package paths, boxes, spheres, cylinders, and fixed, revolute, continuous, and prismatic joints. Unknown joint types become fixed with a warning. No mimic coupling, Xacro expansion, or full material system. |
 | OBJ, GLTF, GLB | Tested with simple static triangles and external GLTF BIN files. Texture, skinning, and compression support has limited testing. OBJ ignores external MTL files. |
 | SDF / Heightfield NPY | Loads SDF scenes/terrains and 2D heightfield `.npy` grids into Scene for visualization, ray probing, and foot support surface detection. |
 | Isaac Lab `.py` | Extracts joint position and velocity limits (including soft limit factors and pattern rules) for plot overlays, editing, IK, and quality checks. |

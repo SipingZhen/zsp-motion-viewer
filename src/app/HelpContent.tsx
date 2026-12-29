@@ -41,7 +41,7 @@ const sectionsZh: HelpSection[] = [
 			},
 			{
 				lead: "地形、物体与限位配置",
-				body: "支持导入 OBJ / GLTF / GLB / STL 静态物体、SDF 场景及高度场 .npy 地形。拖入或点击机器人面板的「.py」按钮，可加载 Isaac Lab 机器人配置，自动提取关节位置与速度限位。",
+				body: "支持导入 OBJ / GLTF / GLB / DAE / STL 静态物体、SDF 场景及高度场 .npy 地形。拖入或点击机器人面板的「.py」按钮，可加载 Isaac Lab 机器人配置，自动提取关节位置与速度限位。",
 			},
 			{
 				lead: "动作设置与字段映射",
@@ -109,7 +109,7 @@ const sectionsZh: HelpSection[] = [
 		items: [
 			{
 				lead: "支持格式",
-				body: "模型与场景：URDF、SDF、STL、OBJ、GLTF、GLB、高度场 NPY；动作：CSV、TSV、JSON、JSONL / NDJSON、NPY、NPZ、PKL、PT、BVH；限位配置：Isaac Lab .py。",
+				body: "模型与场景：URDF、SDF、STL、DAE、OBJ、GLTF、GLB、高度场 NPY；动作：CSV、TSV、JSON、JSONL / NDJSON、NPY、NPZ、PKL、PT、BVH；限位配置：Isaac Lab .py。",
 			},
 			{
 				lead: "内部单位与导出",
@@ -129,7 +129,7 @@ const sectionsEn: HelpSection[] = [
 			},
 			{
 				lead: "Terrain, objects & limit configs",
-				body: "Import OBJ / GLTF / GLB / STL meshes, SDF scenes, or heightfield .npy grids. Drop an Isaac Lab .py config (or click .py in the Robot tab) to apply joint position and velocity limits.",
+				body: "Import OBJ / GLTF / GLB / DAE / STL meshes, SDF scenes, or heightfield .npy grids. Drop an Isaac Lab .py config (or click .py in the Robot tab) to apply joint position and velocity limits.",
 			},
 			{
 				lead: "Motion settings & field mapping",
@@ -197,7 +197,7 @@ const sectionsEn: HelpSection[] = [
 		items: [
 			{
 				lead: "Supported formats",
-				body: "Models & scenes: URDF, SDF, STL, OBJ, GLTF, GLB, heightfield NPY. Motions: CSV, TSV, JSON, JSONL / NDJSON, NPY, NPZ, PKL, PT, BVH. Limits: Isaac Lab .py.",
+				body: "Models & scenes: URDF, SDF, STL, DAE, OBJ, GLTF, GLB, heightfield NPY. Motions: CSV, TSV, JSON, JSONL / NDJSON, NPY, NPZ, PKL, PT, BVH. Limits: Isaac Lab .py.",
 			},
 			{
 				lead: "SI units & exports",

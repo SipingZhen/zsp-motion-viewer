@@ -68,7 +68,7 @@ export function resolve(files: Files, base: string, uri: string) {
 	}
 	throw Error(`Missing mesh: ${uri} — include the entire model folder.`);
 }
-export const meshPattern = /\.(stl|glb|gltf|obj)$/i;
+export const meshPattern = /\.(stl|dae|glb|gltf|obj)$/i;
 
 // Robot packages often ship a second copy of the same parts (MuJoCo assets,
 // collision dumps). Those files are not a separate object, and placing them

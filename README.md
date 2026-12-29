@@ -123,7 +123,7 @@ npm run dev
 
 | 输入 | 验证范围 |
 | --- | --- |
-| URDF + STL | Chrome 实测 G1 文件夹、独立 STL、缺失网格。支持相对路径和 package 路径匹配、box、sphere、cylinder、fixed、revolute、continuous、prismatic。未知关节按固定处理并警告。没有 mimic 联动、Xacro 展开或完整材质系统。 |
+| URDF + STL / DAE | Chrome 实测 G1、Go1 文件夹、独立 STL、缺失网格。支持相对路径和 package 路径匹配、box、sphere、cylinder、fixed、revolute、continuous、prismatic。未知关节按固定处理并警告。没有 mimic 联动、Xacro 展开或完整材质系统。 |
 | OBJ、GLTF、GLB | 浏览器验证简单静态三角形及 GLTF 外部 BIN。未完整验证纹理、骨骼、压缩扩展。OBJ 不解析外部 MTL。 |
 | SDF / 高度场 NPY | 支持将 SDF 地形/场景网格及高度场二维 `.npy` 网格导入 Scene，用于可视化、射线测距与足端支撑面检测。 |
 | Isaac Lab `.py` | 提取配置中的关节位置限位与速度限位（含软限位系数与正则/通配匹配），在曲线中叠加限位参考线并参与编辑与质检。 |
