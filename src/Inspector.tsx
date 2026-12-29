@@ -660,7 +660,7 @@ export function Inspector({
 						<section>
 							<h4>
 								<ScanLine />
-								{t("Feet · Z in metres")}
+								{t("Feet · Z (m)")}
 							</h4>
 							<small>{t("Link center / lowest visual vertex")}</small>
 							{feet.map((f) => {

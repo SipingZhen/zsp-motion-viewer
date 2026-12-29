@@ -1953,7 +1953,7 @@ export function App() {
 					<span>
 						{empty
 							? "URDF　 SDF　 STL　 OBJ　 GLB　 CSV　 TSV　 JSON　 JSONL　 NPZ　 NPY　 PKL　 PT　 BVH　 PY"
-							: t("Z-up　 ·　 metres")}
+							: t("Z-up　 ·　 m")}
 					</span>
 				</div>
 			)}

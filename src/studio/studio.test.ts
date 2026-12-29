@@ -5,6 +5,9 @@ import * as T from "three";
 import { expect, it } from "vitest";
 import { type Robot, type Link, pose } from "../robot";
 import { type Clip, still, validateClip } from "../motion";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { take } from "../motion/library";
+import { pack, unpack } from "./project";
 import { trim, join, mirror, errors, referenceRow } from "./clips";
 import { scan, thresholds } from "./quality";
 import { solve, lockFoot } from "./ik";
@@ -682,4 +685,53 @@ it("measures motion across mesh seams in the common support frame", async () => 
 	);
 	expect(result.feet[0].onSurface).toBe(2);
 	expect(result.feet[0].slipSpeed[1]).toBeCloseTo(1);
+});
+
+it("saves proximity in mm and upgrades legacy nearCm project files", async () => {
+	const robot = { ...rig(), builtin: "g1" as const };
+	const group = {
+		robot,
+		takes: [take(still(robot))],
+		index: 0,
+		frame: 0,
+	};
+	const blob = await pack(
+		{
+			proximity: { nearMm: 35, ignoreAssembly: false },
+			selected: -1,
+			probes: [],
+			groups: new Map([["g1", group]]),
+			current: "g1",
+			extras: [],
+			curves: new Map(),
+			flags: ["Visual"],
+			camera: [1, 2, 3, 0, 0, 0],
+			mode: "Orbit",
+			blend: { before: 0, after: 0, mode: "Linear" },
+			folders: new Map(),
+			start: 0,
+			end: 0,
+			speed: 1,
+			loop: false,
+		},
+		signal(),
+	);
+	const restore = (file: File) =>
+		unpack(
+			file,
+			async () => ({ ...rig(), builtin: "g1" as const }),
+			signal(),
+			async () => ({ ...rig(), builtin: "g1" as const }),
+		);
+	const modern = await restore(new File([blob], "modern.zspmotion"));
+	expect(modern.proximity).toEqual({ nearMm: 35, ignoreAssembly: false });
+
+	const raw = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+	const project = JSON.parse(strFromU8(raw["project.json"]));
+	project.proximity = { nearCm: 3.5, ignoreAssembly: true };
+	raw["project.json"] = strToU8(JSON.stringify(project));
+	const legacy = await restore(
+		new File([new Uint8Array(zipSync(raw))], "legacy.zspmotion"),
+	);
+	expect(legacy.proximity).toEqual({ nearMm: 35, ignoreAssembly: true });
 });

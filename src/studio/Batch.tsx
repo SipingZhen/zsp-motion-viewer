@@ -179,7 +179,7 @@ export default function Batch({
 					</select>
 				</label>
 				<label>
-					{tr("右手系 · 米 · 弧度 · XYZW", "Right-handed · m · rad · XYZW")}
+					{tr("右手系 · m · rad · XYZW", "Right-handed · m · rad · XYZW")}
 					<select
 						value={up}
 						disabled={ext === "csv"}

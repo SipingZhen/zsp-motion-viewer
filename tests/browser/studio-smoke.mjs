@@ -126,11 +126,11 @@ try {
 	await btn("Contact").click();
 	const near = p.locator(".near-distance input"),
 		assembly = p.locator(".contact-assembly input");
-	await near.fill("7");
+	await near.fill("70");
 	await assembly.uncheck();
 	await tools();
 	const file = await save();
-	await near.fill("2");
+	await near.fill("20");
 	await assembly.check();
 	assert.match(file.name, /\.zspmotion$/);
 	await tab(7);
@@ -141,7 +141,7 @@ try {
 	assert.match(video.name, /\.(webm|mp4)$/);
 	await title("Pause").click();
 	await restore(file);
-	assert.equal(await near.inputValue(), "7");
+	assert.equal(await near.inputValue(), "70");
 	assert.equal(await assembly.isChecked(), false);
 	await btn("Contact").click();
 	assert.equal(await label("Curve 1 name").inputValue(), "left_knee_joint");
@@ -186,7 +186,7 @@ try {
 		.locator(".finding")
 		.filter({ hasText: "left_ankle_roll_link" });
 	await slip.waitFor();
-	assert.match(await slip.innerText(), /6\.0 cm · 0\.300 s/);
+	assert.match(await slip.innerText(), /60\.0 mm · 0\.300 s/);
 	const marker = p.locator(".quality-markers button");
 	await marker.click();
 	assert.equal(await frame.inputValue(), "4");
@@ -232,7 +232,7 @@ try {
 	await tab(0);
 	await slip.waitFor();
 	assert.match(await slip.innerText(), /快速滑移|Rapid slip/);
-	assert.match(await slip.innerText(), /6\.0 cm · 0\.050 s/);
+	assert.match(await slip.innerText(), /60\.0 mm · 0\.050 s/);
 	await marker.click();
 	assert.equal(await frame.inputValue(), "6");
 	await sheet.locator("summary").click();

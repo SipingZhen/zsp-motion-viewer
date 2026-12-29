@@ -538,13 +538,13 @@ function sampleHeightfieldContact(
 	return null;
 }
 
-export const DEFAULT_NEAR_CM = 2;
+export const DEFAULT_NEAR_MM = 20;
 
 export function detectContacts(
 	robot: Robot | undefined,
 	items: Item[],
 	currentRow: number[],
-	selfMargin = DEFAULT_NEAR_CM / 100,
+	selfMargin = DEFAULT_NEAR_MM / 1000,
 	ignoreAssembly = true,
 ): ContactSummary {
 	const byItem = new Map<Item, ContactKind>();

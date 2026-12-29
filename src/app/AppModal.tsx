@@ -129,7 +129,7 @@ export function AppModal({
 							<>
 								<p>
 									{t(
-										"Export the displayed pose sequence in metres, radians and XYZW, Z up. JSON and NPZ include joint names, times and object tracks. CSV loses object names. NPY stores only root + joints, without timing.",
+										"Export the displayed pose sequence in m, rad, XYZW, Z-up. JSON and NPZ include joint names, times and object tracks. CSV loses object names. NPY stores only root + joints, without timing.",
 									)}
 								</p>
 								<p>

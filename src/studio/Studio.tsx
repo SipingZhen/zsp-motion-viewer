@@ -992,7 +992,7 @@ export function useStudio({
 								<p>
 									<small>
 										{tr(
-											"足底超速且净位移达标时，滑动须持续至少设定时间，并达到本次接触时长的 20%（占比要求最多 0.25 秒）。超速期间相对起点的最大位移达到快速滑移和最小净位移两项门槛时，免除时间要求。",
+											"足底超速且净位移达标时，滑动须持续至少设定时间，并达到本次接触时长的 20%（占比要求最多 0.25 s）。超速期间相对起点的最大位移达到快速滑移和最小净位移两项门槛时，免除时间要求。",
 											"Ordinary slips require net drift and sustained speed for the minimum time and 20% of stance (capped at 0.25 s). Both time checks are waived if peak displacement from the start of the overspeed exceeds or meets both distance thresholds.",
 										)}
 									</small>
@@ -1112,9 +1112,9 @@ export function useStudio({
 																	)
 																: tr("净滑移", "Net drift")}{" "}
 															{(
-																100 * (e.slip.rapidPeak ?? e.slip.drift)
+																1000 * (e.slip.rapidPeak ?? e.slip.drift)
 															).toFixed(1)}{" "}
-															cm · {e.slip.seconds.toFixed(3)} s
+															mm · {e.slip.seconds.toFixed(3)} s
 														</>
 													)}
 												</small>
@@ -1264,7 +1264,7 @@ export function useStudio({
 								</label>
 							)}
 							<label>
-								{tr("参考时间偏移 (秒)", "Reference offset (s)")}
+								{tr("参考时间偏移 (s)", "Reference offset (s)")}
 								<input
 									type="number"
 									step="0.01"

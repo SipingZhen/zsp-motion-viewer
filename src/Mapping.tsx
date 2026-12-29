@@ -106,7 +106,7 @@ export function Mapping({ request }: { request: Request }) {
 			</details>
 			<div className="form">
 				{field("joint", t("Joint positions"))}
-				{field("time", t("Time · seconds"))}
+				{field("time", t("Time (s)"))}
 				{!packed && (
 					<>
 						{field("pos", t("Root position"))}

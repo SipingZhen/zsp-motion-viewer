@@ -17,15 +17,40 @@ import { type Item, object } from "../scene";
 import { axisDirs, type Probe } from "../probe";
 import { validateBounds, type RobotLimitConfig } from "../limits";
 import type { Blend } from "../motion/editor";
+import type { Proximity } from "../modelLayers";
 import { thresholds, type Thresholds } from "./quality";
 import { withoutOwners } from "./ghost";
+
+function parseProximity(raw: unknown): Proximity | undefined {
+	if (raw === undefined) return undefined;
+	if (!raw || typeof raw !== "object") throw Error("Invalid project");
+	const { nearMm, nearCm, ignoreAssembly } = raw as {
+		nearMm?: unknown;
+		nearCm?: unknown;
+		ignoreAssembly?: unknown;
+	};
+	const distance =
+		nearMm !== undefined
+			? nearMm
+			: typeof nearCm === "number"
+				? nearCm * 10
+				: undefined;
+	if (
+		typeof distance !== "number" ||
+		!Number.isFinite(distance) ||
+		distance < 0 ||
+		typeof ignoreAssembly !== "boolean"
+	)
+		throw Error("Invalid project");
+	return { nearMm: distance, ignoreAssembly };
+}
 
 type SavedProbe = Omit<Probe, "origin" | "id"> & {
 	origin: { item: number; local: number[] };
 };
 export type Session = {
 	quality?: Thresholds;
-	proximity?: { nearCm: number; ignoreAssembly: boolean };
+	proximity?: Proximity;
 	selected: number;
 	probes: SavedProbe[];
 	groups: Map<string, Library>;
@@ -313,6 +338,7 @@ export async function unpack(
 	});
 	if (!data["project.json"]) throw Error("Missing project.json");
 	const project = JSON.parse(strFromU8(data["project.json"]));
+	const proximity = parseProximity(project.proximity);
 	if (
 		project.version !== 1 ||
 		(project.quality !== undefined &&
@@ -322,10 +348,6 @@ export async function unpack(
 					: !Number.isFinite(project.quality?.[key]) ||
 						project.quality[key] < 0,
 			)) ||
-		(project.proximity !== undefined &&
-			(!Number.isFinite(project.proximity?.nearCm) ||
-				project.proximity.nearCm < 0 ||
-				typeof project.proximity.ignoreAssembly !== "boolean")) ||
 		!Array.isArray(project.groups) ||
 		!Array.isArray(project.flags) ||
 		project.camera?.length !== 6 ||
@@ -595,7 +617,7 @@ export async function unpack(
 			throw Error("Invalid loop");
 		return {
 			quality: project.quality ?? thresholds,
-			proximity: project.proximity,
+			proximity,
 			selected,
 			probes,
 			flags,

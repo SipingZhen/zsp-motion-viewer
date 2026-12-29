@@ -102,7 +102,7 @@ Scan the current clip for joint position and speed violations, abrupt changes, g
 
 Self-collision checks examine sampled poses only. Collisions between frames can go undetected. For URDFs, the viewer prefers collision geometry and falls back to visual geometry. It skips pairs on the same link and pairs with the nearest ancestor that has geometry. Surface intersections, touching surfaces, and containment can all trigger a result. BVH checks exclude overlaps present in the initial pose. SMPL checks approximate collisions using bone bounds and surface samples.
 
-For foot contact, choose automatic detection, height estimates, or a preference for source labels. Automatic mode uses matching labels when available and falls back to geometry for edited frames. Without labels, the viewer samples beneath the sole to find floors, slopes, steps, and objects. The default contact gap is 1 cm. Sliding estimates account for the motion of the supporting object.
+For foot contact, choose automatic detection, height estimates, or a preference for source labels. Automatic mode uses matching labels when available and falls back to geometry for edited frames. Without labels, the viewer samples beneath the sole to find floors, slopes, steps, and objects. The default contact gap is 10 mm. Sliding estimates account for the motion of the supporting object.
 
 ### Compare motions and robots
 

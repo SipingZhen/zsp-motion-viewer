@@ -17,7 +17,7 @@ import {
 	type AxisDir,
 	type Probe,
 } from "./probe";
-import { DEFAULT_NEAR_CM } from "./contact";
+import { DEFAULT_NEAR_MM } from "./contact";
 export * from "./scene";
 import { point, type Stage, type Item, type Mark } from "./scene";
 export function viewer(
@@ -122,7 +122,7 @@ export function viewer(
 	threshold.type = "number";
 	threshold.min = "0";
 	threshold.step = "any";
-	const single = { nearCm: DEFAULT_NEAR_CM, ignoreAssembly: true };
+	const single = { nearMm: DEFAULT_NEAR_MM, ignoreAssembly: true };
 	let activeOptions = single;
 	let pairOptions = new WeakMap<Robot, Proximity>();
 	function optionsFor(robot?: Robot) {
@@ -134,19 +134,19 @@ export function viewer(
 		}
 		return options;
 	}
-	threshold.value = String(activeOptions.nearCm);
+	threshold.value = String(activeOptions.nearMm);
 	threshold.oninput = () => {
 		const value = threshold.valueAsNumber;
 		if (!Number.isFinite(value) || value < 0) return;
-		activeOptions.nearCm = value;
+		activeOptions.nearMm = value;
 		if (state) update(state);
 	};
 	threshold.onblur = () => {
-		threshold.value = String(activeOptions.nearCm);
+		threshold.value = String(activeOptions.nearMm);
 	};
 	const unit = document.createElement("label");
 	unit.className = "near-distance";
-	unit.append("≤", threshold, "cm");
+	unit.append("≤", threshold, "mm");
 	const assembly = document.createElement("label");
 	assembly.className = "contact-assembly";
 	const ignoreAssembly = document.createElement("input");
@@ -162,7 +162,7 @@ export function viewer(
 	el.append(contactLegend);
 	function showOptions(options: Proximity) {
 		activeOptions = options;
-		threshold.value = String(activeOptions.nearCm);
+		threshold.value = String(activeOptions.nearMm);
 		ignoreAssembly.checked = activeOptions.ignoreAssembly;
 	}
 
@@ -1091,15 +1091,15 @@ export function viewer(
 			contactLegend.hidden = false;
 			caption.data = zh ? "忽略正常装配间隙" : "Ignore assembly gaps";
 			assembly.title = zh
-				? "仅影响紫色预警。同一刚体和直接连接的组件不提示，附近组件上限 1–2 cm。"
-				: "Purple warnings only. Skip rigid attachments and adjacent joints, cap nearby assemblies at 1–2 cm.";
+				? "仅影响紫色预警。同一刚体和直接连接的组件不提示，附近组件上限 10–20 mm。"
+				: "Purple warnings only. Skip rigid attachments and adjacent joints, cap nearby assemblies at 10–20 mm.";
 			threshold.setAttribute(
 				"aria-label",
-				zh ? "过近阈值（厘米）" : "Proximity threshold (cm)",
+				zh ? "过近阈值 (mm)" : "Proximity threshold (mm)",
 			);
 			unit.title = zh
-				? "紫色预警距离（厘米），设为 0 关闭"
-				: "Purple warning distance in cm. Set to 0 to disable.";
+				? "紫色预警距离 (mm)，设为 0 关闭"
+				: "Purple warning distance in mm. Set to 0 to disable.";
 			const side = s.displayRight ? (zh ? "右" : "R") : zh ? "左" : "L";
 			counts.innerHTML =
 				(s.peer ? `<b>${side}</b>` : "") +
@@ -1128,7 +1128,7 @@ export function viewer(
 			return { ...single };
 		},
 		setProximity(options?: Proximity) {
-			single.nearCm = options?.nearCm ?? DEFAULT_NEAR_CM;
+			single.nearMm = options?.nearMm ?? DEFAULT_NEAR_MM;
 			single.ignoreAssembly = options?.ignoreAssembly ?? true;
 			if (activeOptions === single) showOptions(single);
 		},

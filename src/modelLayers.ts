@@ -4,7 +4,7 @@ import { centerOfMass, marker } from "./inertia";
 import { pose } from "./robot";
 import { apply, type ModelView } from "./scene";
 
-export type Proximity = { nearCm: number; ignoreAssembly: boolean };
+export type Proximity = { nearMm: number; ignoreAssembly: boolean };
 
 // Each viewport owns its helpers. Robot meshes belong to the model library
 // and can move between groups without cloning or replacing their materials.
@@ -98,7 +98,7 @@ export function modelLayers() {
 				s.robot,
 				s.items,
 				s.row,
-				options.nearCm / 100,
+				options.nearMm / 1000,
 				options.ignoreAssembly,
 			);
 			applyContactVisuals(

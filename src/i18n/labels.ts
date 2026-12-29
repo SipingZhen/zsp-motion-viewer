@@ -107,7 +107,7 @@ const zhDict = {
 	// Status bar
 	"Drag to orbit　 ·　 Right drag to pan　 ·　 Scroll to zoom":
 		"左键旋转 · 右键平移 · 滚轮缩放 · WASD/QE 移动 · IJKL/Shift+方向键 旋转 · F 聚焦",
-	"Z-up　 ·　 metres": "Z-up　 ·　 单位 m",
+	"Z-up　 ·　 m": "Z-up　 ·　 m",
 	"Release to open locally": "松开以在本地打开",
 
 	// Display layers
@@ -192,7 +192,7 @@ const zhDict = {
 	"Hit": "交点",
 	"Record to curve": "记录到曲线",
 	"Recorded probes": "已记录探针",
-	"Feet · Z in metres": "足端 · Z 高度 (m)",
+	"Feet · Z (m)": "足端 · Z (m)",
 	"Link center / lowest visual vertex": "Link 原点 / 视觉最低点",
 
 	// Analysis
@@ -300,7 +300,7 @@ const zhDict = {
 	"Source fields": "源文件字段",
 	"None": "无",
 	"Joint positions": "关节位置",
-	"Time · seconds": "时间戳 · 秒",
+	"Time (s)": "时间戳 (s)",
 	"Root position": "Root 位置",
 	"Root quaternion": "Root 四元数",
 	"Object positions": "物体位置",
@@ -327,7 +327,7 @@ const zhDict = {
 	"Remove all assets and unsaved edits from this tab?": "确定清空当前标签页中的所有资源与未保存编辑吗？",
 	"Clear session": "清空会话",
 	"Export copy": "导出动作副本",
-	"Export the displayed pose sequence in metres, radians and XYZW, Z up. JSON and NPZ include joint names, times and object tracks. CSV loses object names. NPY stores only root + joints, without timing.":
+	"Export the displayed pose sequence in m, rad, XYZW, Z-up. JSON and NPZ include joint names, times and object tracks. CSV loses object names. NPY stores only root + joints, without timing.":
 		"以 m、rad、XYZW、Z-up 格式导出当前显示的动作序列。JSON 与 NPZ 包含关节名、时间戳与物体轨迹；CSV 不含物体名；NPY 仅含 Root + 关节数据（无时间轴）。",
 	"Extra source fields, meshes, efforts and velocities are omitted.":
 		"其他源字段、网格、力矩与速度字段不会被导出。",
@@ -396,7 +396,7 @@ const enOverrides: Partial<Record<keyof typeof zhDict, string>> = {
 	"help:4":
 		"Space plays or pauses. Arrow keys step. Set transition frames before posing. Changes affect the current frame and those neighbors only. Ctrl / Cmd + Z undoes a motion edit.",
 	"help:5":
-		"Use 2-Point measure or Ray Axis probe (place a rotatable dashed spatial frame, pick a ray direction to intersect objects, and record distance curves). Positions are in metres, Z up.",
+		"Use 2-Point measure or Ray Axis probe (place a rotatable dashed spatial frame, pick a ray direction to intersect objects, and record distance curves). Positions are in m, Z-up.",
 };
 
 export type Key = keyof typeof zhDict;
