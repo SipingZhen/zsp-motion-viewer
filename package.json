@@ -16,7 +16,7 @@
 		"build": "tsc && vite build",
 		"typecheck": "tsc",
 		"test": "vitest run",
-		"test:browser": "node tests/browser/preload-smoke.mjs && node tests/browser/smoke.mjs && node tests/browser/robot-smoke.mjs && node tests/browser/analysis-smoke.mjs && node tests/browser/regression-smoke.mjs && node tests/browser/studio-smoke.mjs && node tests/browser/batch-smoke.mjs && node tests/browser/review-smoke.mjs && node tests/browser/recovery-smoke.mjs",
+		"test:browser": "node tests/browser/run.mjs",
 		"lint": "biome lint src",
 		"check:release": "npm run typecheck && node scripts/check-release.mjs"
 	},

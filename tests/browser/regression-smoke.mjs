@@ -19,7 +19,7 @@ const active = p.locator("footer .name strong");
 const mode = p.locator(".workspace-mode");
 const input = p.locator(".inspector input").first();
 const idle = () => p.locator(".shade").waitFor({ state: "hidden" });
-const sample = (name) => "docs/review-cases/" + name;
+const sample = (name) => "tests/fixtures/review-cases/" + name;
 async function load(files, result) {
 	await open.setInputFiles(files);
 	await active.filter({ hasText: result }).waitFor();

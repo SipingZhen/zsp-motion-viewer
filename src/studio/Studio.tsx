@@ -1,6 +1,6 @@
 import { names, qualityCsv } from "./qualityCsv";
 import { download } from "./video";
-import { diagnostic } from "../diagnostics";
+import { diagnostic } from "../i18n/diagnostics";
 import { lazyTool } from "../LazyTool";
 import { loadBatch } from "../loadModule";
 import { useEffect, useMemo, useRef, useState } from "react";

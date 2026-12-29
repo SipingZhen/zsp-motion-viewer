@@ -1,5 +1,5 @@
 import { loadView } from "./loadView";
-import { diagnostic } from "./diagnostics";
+import { diagnostic } from "./i18n/diagnostics";
 import { jointBounds } from "./limits";
 import { useEffect, useRef, useState } from "react";
 import {

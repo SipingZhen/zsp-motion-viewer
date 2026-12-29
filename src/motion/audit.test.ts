@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
 import { expect, it } from "vitest";
 import { Vector3 } from "three";
-import standard from "../../docs/viewer-audit/cases/standard.json?raw";
-import redundant from "../../docs/viewer-audit/cases/redundant-root.json?raw";
-import short from "../../docs/viewer-audit/cases/short.json?raw";
-import one from "../../docs/review-cases/one.bvh?raw";
+import standard from "../../tests/fixtures/viewer-audit/cases/standard.json?raw";
+import redundant from "../../tests/fixtures/viewer-audit/cases/redundant-root.json?raw";
+import short from "../../tests/fixtures/viewer-audit/cases/short.json?raw";
+import one from "../../tests/fixtures/review-cases/one.bvh?raw";
 import { buildSmplHuman, convertSmplMotion, isSmplHumanData } from "../human";
-import { output, validateClip } from "../motion";
+import { output, validateClip } from "./index";
 import { pose, type Robot } from "../robot";
 import { indexFiles } from "../files";
 import { csvData, decode, normalizeFields } from "./adapters";

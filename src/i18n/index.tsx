@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 
 import { translate, type Key, type Lang } from "./labels";
+export { diagnostic } from "./diagnostics";
 export { translate, type Key, type Lang } from "./labels";
 
 type LangCtx = {

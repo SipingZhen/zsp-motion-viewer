@@ -1,4 +1,4 @@
-import type { Clip } from "../motion";
+import type { Clip } from "./index";
 import type { Robot } from "../robot";
 
 // The ordered channel list is separate from its signature: URDF traversal order may change.

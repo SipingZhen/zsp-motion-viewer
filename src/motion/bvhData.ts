@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { Clip } from "../motion";
+import type { Clip } from "./index";
 export type BvhNode = {
 	name: string;
 	offset: [number, number, number];

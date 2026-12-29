@@ -289,7 +289,7 @@ try {
 		await title("New session").click();
 		await btn("Clear session").click();
 		await p.getByTestId("try-g1").waitFor();
-		await load(files.map((f) => "docs/review-cases/" + f));
+		await load(files.map((f) => "tests/fixtures/review-cases/" + f));
 		await frame.waitFor();
 		await p.locator(".shade").waitFor({ state: "hidden" });
 		await tools();
@@ -312,7 +312,7 @@ try {
 	const limits = p.locator(".limit-bar").filter({ hasText: "check.py" });
 	await limits.waitFor();
 	const parked = p.locator(".parked").filter({ hasText: "Unitree G1" });
-	await load("docs/viewer-audit/cases/standard.json");
+	await load("tests/fixtures/viewer-audit/cases/standard.json");
 	await parked.waitFor();
 	await tools();
 	await restore(await save());

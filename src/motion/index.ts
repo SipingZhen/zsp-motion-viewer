@@ -1,15 +1,15 @@
-import { seriesKeys, isMotionSeries, InvalidSeries } from "./motion/fields";
+import { seriesKeys, isMotionSeries, InvalidSeries } from "./fields";
 import { Quaternion, Vector3, Euler } from "three";
-import type { Robot } from "./robot";
+import type { Robot } from "../robot";
 import {
 	type Fields,
 	csvJointHeader,
 	objectQuatFirst,
 	rootHeader,
-} from "./motion/adapters";
-import { viewerUnits } from "./motion/units";
-import { channels } from "./motion/swap";
-import { archive, encodeNpy } from "./motion/numpy";
+} from "./adapters";
+import { viewerUnits } from "./units";
+import { channels } from "./swap";
+import { archive, encodeNpy } from "./numpy";
 export type Track = { name: string; index: number };
 export type ContactTrack = {
 	edited?: boolean[];

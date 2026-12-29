@@ -118,8 +118,8 @@ try {
 	assert.match(await labels.innerText(), /Raise_30fps/);
 	assert.match(await labels.innerText(), /Arms\/Raise.npz/);
 	await reset();
-	const fixture = "docs/review-cases/contact-120hz.json";
-	await open.setInputFiles([fixture, "docs/review-cases/bHuman.json"]);
+	const fixture = "tests/fixtures/review-cases/contact-120hz.json";
+	await open.setInputFiles([fixture, "tests/fixtures/review-cases/bHuman.json"]);
 	await p.locator(".clip-list .parked").waitFor();
 	if (await title("bHuman.json").count())
 		await p.locator(".clip-list .parked").click();
@@ -292,7 +292,7 @@ try {
 		"Examples/Wave",
 	);
 	await reset();
-	const wheel = await readFile("docs/review-cases/wheel.urdf", "utf8");
+	const wheel = await readFile("tests/fixtures/review-cases/wheel.urdf", "utf8");
 	const model = (name) => ({
 		name: name + ".urdf",
 		mimeType: "text/xml",
@@ -322,7 +322,7 @@ try {
 	await current.selectOption("urdf:2");
 	await p.locator(".workspace-mode").filter({ hasText: "Second" }).waitFor();
 	assert.equal(await current.inputValue(), "urdf:2");
-	await open.setInputFiles("docs/review-cases/turn.json");
+	await open.setInputFiles("tests/fixtures/review-cases/turn.json");
 	await frame.waitFor();
 	const binding = p.getByLabel(/动作绑定机器人|Bind motion to robot/);
 	assert.equal(await binding.inputValue(), "urdf:2");

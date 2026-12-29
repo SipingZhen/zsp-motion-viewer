@@ -1,4 +1,4 @@
-import { diagnostic } from "./diagnostics";
+import { diagnostic } from "./i18n/diagnostics";
 import { useMemo, useState } from "react";
 import { mapping, type Options } from "./motion";
 import type { Fields } from "./motion/adapters";

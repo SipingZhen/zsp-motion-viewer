@@ -1,4 +1,4 @@
-import { output, type Clip, type ExportModel } from "../motion";
+import { output, type Clip, type ExportModel } from "./index";
 self.onmessage = ({
 	data,
 }: MessageEvent<{ clip: Clip; model: ExportModel; ext: string }>) => {

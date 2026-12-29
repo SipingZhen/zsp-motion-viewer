@@ -1,5 +1,5 @@
 import { MotionTree } from "../MotionTree";
-import { diagnostic } from "../diagnostics";
+import { diagnostic } from "../i18n/diagnostics";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { zip, strToU8 } from "fflate";
 import type { Take } from "../motion/library";

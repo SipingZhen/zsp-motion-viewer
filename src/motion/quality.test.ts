@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { zipSync } from "fflate";
-import { output } from "../motion";
+import { output } from "./index";
 import type { Robot } from "../robot";
 import { csvData, normalizeFields } from "./adapters";
 import { derivative, rootSpin } from "./editor";

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { addSegmentMesh, addSphereMesh, SMPL_JOINTS } from "../human";
-import type { Clip } from "../motion";
+import type { Clip } from "./index";
 import { channels } from "./swap";
 import { lowest, pose, type Link, type Robot } from "../robot";
 

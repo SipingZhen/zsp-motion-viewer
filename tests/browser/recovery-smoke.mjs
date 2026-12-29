@@ -103,8 +103,8 @@ async function localBatch(p, { start, frame }) {
 		.locator("input[type=file]")
 		.first()
 		.setInputFiles([
-			"docs/review-cases/wheel.urdf",
-			"docs/review-cases/turn.json",
+			"tests/fixtures/review-cases/wheel.urdf",
+			"tests/fixtures/review-cases/turn.json",
 		]);
 	await frame.waitFor();
 	await batch(p).click();
@@ -167,7 +167,7 @@ async function project(p, { start, btn, title, label, frame }) {
 	const sheet = p.getByTestId("motion-tools");
 	await start();
 	try {
-		const model = await readFile("docs/review-cases/wheel.urdf", "utf8");
+		const model = await readFile("tests/fixtures/review-cases/wheel.urdf", "utf8");
 		for (const name of ["A", "B", "C"]) {
 			const dir = join(root, "robots", name);
 			await mkdir(dir, { recursive: true });
@@ -179,7 +179,7 @@ async function project(p, { start, btn, title, label, frame }) {
 			if (name !== "C")
 				await writeFile(
 					join(dir, name + ".json"),
-					await readFile("docs/review-cases/turn.json"),
+					await readFile("tests/fixtures/review-cases/turn.json"),
 				);
 		}
 		await p

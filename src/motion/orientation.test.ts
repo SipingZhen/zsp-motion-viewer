@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { buildSmplHuman, convertSmplMotion } from "../human";
-import { inspect, validateClip } from "../motion";
+import { inspect, validateClip } from "./index";
 import { pose, type Robot } from "../robot";
 import { csvData } from "./adapters";
 import { parseBvh, readBvhSkeleton, retargetBvhToSmpl } from "./bvh";

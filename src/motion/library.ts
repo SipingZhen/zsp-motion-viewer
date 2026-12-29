@@ -1,6 +1,6 @@
 import { validateBounds, type RobotLimitConfig } from "../limits";
 import { Quaternion } from "three";
-import { type Clip, still, validateClip } from "../motion";
+import { type Clip, still, validateClip } from "./index";
 import type { Robot } from "../robot";
 import { object, primitive, type Item } from "../scene";
 

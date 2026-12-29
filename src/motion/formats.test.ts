@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { zipSync } from "fflate";
-import { convert, inspect, mapping } from "../motion";
+import { convert, inspect, mapping } from "./index";
 import { jsonData, normalizeFields } from "./adapters";
 import { decodeTypedArray, encodeNpy, numpy } from "./numpy";
 import { decodeTorchZip, unpickle } from "./pickle";

@@ -1,5 +1,5 @@
 import { Quaternion } from "three";
-import type { Clip } from "../motion";
+import type { Clip } from "./index";
 import type { Link } from "../robot";
 import { readRotation, writeRotation } from "../studio/rotation";
 import { locate } from "./editor";

@@ -6,7 +6,7 @@ import {
 	recordedRate,
 	type Clip,
 	type Options,
-} from "../motion";
+} from "./index";
 import type { Fields } from "./adapters";
 import type { Robot } from "../robot";
 

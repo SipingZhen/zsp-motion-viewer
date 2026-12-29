@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
-import bvh from "../../docs/review-cases/one.bvh?raw";
-import multi from "../../docs/review-cases/two_in_one.json?raw";
-import time from "../../docs/review-cases/timestamp.json?raw";
-import smpl from "../../docs/review-cases/bHuman.json?raw";
+import bvh from "../../tests/fixtures/review-cases/one.bvh?raw";
+import multi from "../../tests/fixtures/review-cases/two_in_one.json?raw";
+import time from "../../tests/fixtures/review-cases/timestamp.json?raw";
+import smpl from "../../tests/fixtures/review-cases/bHuman.json?raw";
 import { expect, it } from "vitest";
 import { buildSmplHuman, convertSmplMotion } from "../human";
-import { output, still, type Clip } from "../motion";
+import { output, still, type Clip } from "./index";
 import type { Robot } from "../robot";
 import {
 	decode,

@@ -1,5 +1,5 @@
 import { Quaternion } from "three";
-import type { Clip } from "../motion";
+import type { Clip } from "./index";
 export type Change = {
 	index: number;
 	value: number | Quaternion;

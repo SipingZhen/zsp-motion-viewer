@@ -126,7 +126,7 @@ npm run dev
 | URDF + STL | Chrome 实测 G1 文件夹、独立 STL、缺失网格。支持相对路径和 package 路径匹配、box、sphere、cylinder、fixed、revolute、continuous、prismatic。未知关节按固定处理并警告。没有 mimic 联动、Xacro 展开或完整材质系统。 |
 | OBJ、GLTF、GLB | 浏览器验证简单静态三角形及 GLTF 外部 BIN。未完整验证纹理、骨骼、压缩扩展。OBJ 不解析外部 MTL。 |
 | CSV / TSV | 实测有表头数据往返、无表头数值矩阵和 3945 帧 G1 数据。支持逗号、分号、制表符或空白分隔，以及 time、timestamp、time_s、time_ms、timestamp_ms 列和具名关节。支持 base_pos_*、root_quat_* 和 roll/pitch/yaw 等表头。无表头时可识别首列递增时间或连续整数帧号，要求其余列恰好是浮动基座和当前模型关节且四元数长度接近 1。根表头为 root_x,root_y,root_z,root_qx,root_qy,root_qz,root_qw。支持恒定 fps 或 dt 列。BONES-SEED G1 的 36 列具名 CSV 按厘米、角度和 29 个关节解析，默认 120 FPS，可在动作设置里调整。 |
-| JSON / JSONL / NDJSON | 支持逐行帧记录、嵌套 root 位姿、按名称匹配的逐帧 objects 和按时间排列的多维数值数组。测试字段数组、关节名、根位置、物体位置和回读。也接受数值二维数组和 frames 对象数组。逐帧 `joints` 字典可省略关节，首次赋值前使用模型静态值，之后沿用最近一次赋值。显式空值会报错。支持[按名称组织多个片段](docs/review-cases/two_in_one.json)以及 clips、motions 或 sequences 集合，每个片段可单独选择。 |
+| JSON / JSONL / NDJSON | 支持逐行帧记录、嵌套 root 位姿、按名称匹配的逐帧 objects 和按时间排列的多维数值数组。测试字段数组、关节名、根位置、物体位置和回读。也接受数值二维数组和 frames 对象数组。逐帧 `joints` 字典可省略关节，首次赋值前使用模型静态值，之后沿用最近一次赋值。显式空值会报错。支持[按名称组织多个片段](tests/fixtures/review-cases/two_in_one.json)以及 clips、motions 或 sequences 集合，每个片段可单独选择。 |
 | NPY / NPZ | 实测 NumPy 生成的矩阵、压缩归档和导出回读。以 float32/64、常见整数和固定长度名字数组为主。部分 object 数组使用受限的 pickle 解码器。不支持任意嵌套结构。高维数组按第 0 维作为时间轴展平，body_pos_w 和 body_quat_w 取首个刚体。 |
 | BVH | 支持骨架浏览、切换 SMPL 蒙皮、编辑和导出。LAFAN1 和 SOMA Uniform 的局部骨轴按骨架结构识别。SOMA 的 Root 和 Hips 合成为一个浮动基座。 |
 | 其他 | 暂未实现 MJCF、USD、FBX、HDF5 和 ROS Bag。 |

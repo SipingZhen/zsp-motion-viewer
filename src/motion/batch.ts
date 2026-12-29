@@ -1,4 +1,4 @@
-import { output, validateClip, type Clip, type ExportModel } from "../motion";
+import { output, validateClip, type Clip, type ExportModel } from "./index";
 import { channels, remapper } from "./swap";
 import { resample, type Rig } from "./resample";
 

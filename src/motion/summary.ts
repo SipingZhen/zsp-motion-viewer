@@ -1,6 +1,6 @@
-import { translate } from "../labels";
+import { translate } from "../i18n/labels";
 import type { MotionInput } from "./settings";
-import { recordedRate } from "../motion";
+import { recordedRate } from "./index";
 import { seriesKeys } from "./fields";
 
 export function summary(input: MotionInput, zh: boolean) {

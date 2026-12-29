@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { translate } from "../../src/labels.ts";
+import { translate } from "../../src/i18n/labels.ts";
 
 const lang = process.env.VIEWER_LANG ?? "zh";
 assert(["zh", "en"].includes(lang));

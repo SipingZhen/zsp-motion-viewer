@@ -1,16 +1,16 @@
-import { remapper } from "./motion/swap";
+import { remapper } from "./swap";
 import { it, expect } from "vitest";
-import { convert, inspect, mapping, output, still } from "./motion";
-import { csvData, jsonData } from "./motion/adapters";
-import { numpy } from "./motion/numpy";
+import { convert, inspect, mapping, output, still } from "./index";
+import { csvData, jsonData } from "./adapters";
+import { numpy } from "./numpy";
 import {
 	defaultBlend,
 	derivative,
 	edit,
 	locate,
 	transitionRange,
-} from "./motion/editor";
-import type { Robot } from "./robot";
+} from "./editor";
+import type { Robot } from "../robot";
 import { Quaternion } from "three";
 const bot = {
 	rest: [0, 0, 0.8, 0, 0, 0, 1, 0, 0],
