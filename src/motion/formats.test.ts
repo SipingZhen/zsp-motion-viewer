@@ -1,13 +1,13 @@
-import { expect, it } from "vitest";
 import { gzipSync, zipSync, zlibSync } from "fflate";
 import { Vector3 } from "three";
-import { convert, inspect, mapping } from "./index";
-import { decode, jsonData, motionEntries, normalizeFields } from "./adapters";
-import { decodeTypedArray, encodeNpy, numpy } from "./numpy";
-import { decodeTorchZip, unpickle } from "./pickle";
-import { prepare } from "./settings";
+import { expect, it } from "vitest";
 import { buildSmplHuman, convertSmplMotion, isSmplHumanData } from "../human";
 import type { Robot } from "../robot";
+import { decode, jsonData, motionEntries, normalizeFields } from "./adapters";
+import { convert, inspect, mapping } from "./index";
+import { archive, decodeTypedArray, encodeNpy, numpy } from "./numpy";
+import { decodeTorchZip, unpickle } from "./pickle";
+import { prepare } from "./settings";
 
 const bot = {
 	rest: [0, 0, 0.8, 0, 0, 0, 1, 0, 0],
@@ -487,6 +487,22 @@ it("splits LocoMuJoCo trajectories by split_points and reads frequency", () => {
 	expect(c1.rows).toHaveLength(2);
 	expect(c2.rows).toHaveLength(3);
 	expect(c2.rows[0][0]).toBeCloseTo(1);
+});
+
+it("keeps independent NPZ trajectories with restarting clocks and shared joint names", async () => {
+	const bytes = archive({
+		split_points: [[0], [1], [2]],
+		joint_names: ["a", "b"],
+		joint_pos: [
+			[1, 2],
+			[3, 4],
+		],
+		time: [[0], [0]],
+	});
+	const entries = await decode(new File([new Uint8Array(bytes)], "takes.npz"));
+	expect(entries.map((e) => e.label)).toEqual(["1", "2"]);
+	expect(entries[1].fields.__shapes).toMatchObject({ joint_pos: [1, 2] });
+	expect(read(entries[1].fields).rows[0].slice(7)).toEqual([3, 4]);
 });
 
 it("supports PHC pose_aa for both SMPL humans and robot-only pose_aa clips", () => {

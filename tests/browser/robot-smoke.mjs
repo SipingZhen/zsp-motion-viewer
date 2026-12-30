@@ -1,15 +1,16 @@
-import { ui, text, usesG1Archive } from "./smoke-ui.mjs";
-import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
-import { tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { chromium } from "playwright-core";
+import { text, ui, usesG1Archive } from "./smoke-ui.mjs";
+
 const b = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
 	args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
 });
 const p = await b.newPage({ viewport: { width: 1500, height: 900 } });
 const cd = await p.context().newCDPSession(p);
-const dir = await mkdtemp(tmpdir() + "/zsp-views-");
+const dir = await mkdtemp(`${tmpdir()}/zsp-views-`);
 console.log(dir);
 p.setDefaultTimeout(10000);
 const { title, btn, label, frame, start } = ui(p);
@@ -24,7 +25,7 @@ p.on("console", (m) => {
 		errors.push(m.text());
 	}
 });
-const shot = (name) => p.screenshot({ path: dir + "/" + name + ".png" });
+const shot = (name) => p.screenshot({ path: `${dir}/${name}.png` });
 async function dragOnModel() {
 	const box = await p.locator(".canvas canvas").boundingBox();
 	const x = box.x + box.width / 2,

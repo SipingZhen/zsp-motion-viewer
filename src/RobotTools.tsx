@@ -1,7 +1,3 @@
-import { loadView } from "./loadView";
-import { diagnostic } from "./i18n/diagnostics";
-import { jointBounds } from "./limits";
-import { useEffect, useRef, useState } from "react";
 import {
 	Box,
 	ChevronDown,
@@ -11,15 +7,19 @@ import {
 	SlidersHorizontal,
 	X,
 } from "lucide-react";
-import { Box3, Vector3, Mesh } from "three";
-import { type Robot, mesh, dispose } from "./robot";
+import { useEffect, useRef, useState } from "react";
+import { Box3, Mesh, Vector3 } from "three";
 import { meshPattern } from "./files";
-import type { viewer } from "./view";
-import { object, type Item, type ModelView, type Stage } from "./scene";
+import { type Key, useLang } from "./i18n";
+import { diagnostic } from "./i18n/diagnostics";
+import { centerOfMass } from "./inertia";
+import { jointBounds } from "./limits";
+import { loadView } from "./loadView";
 import { still } from "./motion";
 import type { Change } from "./motion/editor";
-import { centerOfMass } from "./inertia";
-import { useLang, type Key } from "./i18n";
+import { dispose, mesh, type Robot } from "./robot";
+import { type Item, type ModelView, object, type Stage } from "./scene";
+import type { viewer } from "./view";
 
 export const defaults = ["Grid", "Axes", "Visual", "Meshes", "Shadows"];
 const toggles: [string, Key][] = [

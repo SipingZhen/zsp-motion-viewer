@@ -1,5 +1,3 @@
-import { useRef, useState } from "react";
-import { Box3, Euler, Quaternion, Vector3 } from "three";
 import {
 	Activity,
 	Crosshair,
@@ -10,26 +8,31 @@ import {
 	ScanLine,
 	X,
 } from "lucide-react";
-import { rpy } from "./motion";
-import { transitionRange, type Blend, type Change } from "./motion/editor";
+import { useRef, useState } from "react";
+import { Box3, Euler, Quaternion, Vector3 } from "three";
 import { lazyTool } from "./LazyTool";
 import { loadAnalysis } from "./loadModule";
+import { rpy } from "./motion";
+import { type Blend, type Change, transitionRange } from "./motion/editor";
+
 const Analysis = lazyTool(loadAnalysis);
+
+import { useLang } from "./i18n";
 import {
-	jointBounds,
 	effectiveJointLimits,
+	jointBounds,
 	type RobotLimitConfig,
 } from "./limits";
 import { axisDirs, castProbe, type Probe } from "./probe";
 import { lowest } from "./robot";
 import {
-	point,
 	type Item,
 	type Mark,
 	type MeasureMode,
+	point,
 	type Stage,
 } from "./scene";
-import { useLang } from "./i18n";
+
 const deg = 180 / Math.PI;
 function vector(v: Vector3) {
 	return v

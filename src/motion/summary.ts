@@ -1,7 +1,7 @@
 import { translate } from "../i18n/labels";
-import type { MotionInput } from "./settings";
-import { recordedRate } from "./index";
 import { seriesKeys } from "./fields";
+import { recordedRate } from "./index";
+import type { MotionInput } from "./settings";
 
 export function summary(input: MotionInput, zh: boolean) {
 	const tr = (a: string, b: string) => (zh ? a : b);

@@ -189,6 +189,7 @@ function splitByPoints(d: Fields): MotionEntry[] | undefined {
 		"dof_names",
 		"jointNames",
 		"object_names",
+		"objects",
 		"contact_names",
 		"contact_bodies",
 		"__derived",
@@ -259,11 +260,10 @@ export function motionEntries(raw: unknown): MotionEntry[] {
 				children.push([key, { frames: v }]);
 		}
 	}
-	if (!children.length) {
-		const normalized = normalizeFields(raw);
-		return splitByPoints(normalized) ?? [{ fields: normalized }];
-	}
-	if (children.length === 1 && children[0][0] === "traj_data") {
+	if (
+		!children.length ||
+		(children.length === 1 && children[0][0] === "traj_data")
+	) {
 		const normalized = normalizeFields(raw);
 		return splitByPoints(normalized) ?? [{ fields: normalized }];
 	}
@@ -611,6 +611,8 @@ export function csvData(text: string): Fields {
 	function extract(key: string, labels: string[]) {
 		const ids = labels.map((x) => first.indexOf(x));
 		if (ids.includes(-1)) return;
+		// Named quaternion columns have already been reordered into XYZW.
+		if (key.endsWith("_quat")) data.quat_order = "xyzw";
 		origins[key] = labels.join(", ");
 		data[key] = rows.map((row) => ids.map((i) => row[i]));
 		for (const i of ids) taken.add(i);
@@ -714,5 +716,5 @@ export async function decode(file: File): Promise<MotionEntry[]> {
 			(Array.isArray(decoded.motion) && decoded.motion.some((v) => record(v))))
 	)
 		return motionEntries(decoded.motion);
-	return [{ fields: normalizeFields(decoded) }];
+	return motionEntries(decoded);
 }

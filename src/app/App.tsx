@@ -12,9 +12,9 @@ import {
 	mjcfPattern,
 } from "../files";
 import { initialGhosts } from "../Ghosts";
+import { Inspector } from "../Inspector";
 import { useLang } from "../i18n";
 import { diagnostic } from "../i18n/diagnostics";
-import { Inspector } from "../Inspector";
 import {
 	jointBounds,
 	parsePythonLimits,
@@ -31,7 +31,7 @@ import {
 } from "../motion/adapters";
 import { type Blend, type Change, defaultBlend, edit } from "../motion/editor";
 import { InvalidSeries } from "../motion/fields";
-import { readMotion, runWorker, WorkerUnavailable } from "../motion/importer";
+import { readMotion, runWorker } from "../motion/importer";
 import {
 	bindRobot,
 	bvhView,
@@ -66,14 +66,14 @@ import { useBatch } from "../motion/useBatch";
 import { createPreload, type Demo, warmTools, whenIdle } from "../preload";
 import type { Probe } from "../probe";
 import { ResizeHandle } from "../ResizeHandle";
+import { defaults, JointPanel, MeshPreview, type Source } from "../RobotTools";
 import {
 	dispose,
+	loadRobot,
 	mesh,
 	mimicDependents,
 	type Robot,
-	loadRobot,
 } from "../robot";
-import { defaults, JointPanel, MeshPreview, type Source } from "../RobotTools";
 import {
 	apply,
 	type Item,
@@ -824,12 +824,8 @@ export function App() {
 	});
 	const open = () => file.current?.click(),
 		openFolder = () => folder.current?.click();
-	async function load(files: Files, demo?: Demo) {
+	async function load(source: Files | DataTransfer, demo?: Demo) {
 		if (busy) return;
-		if (files.size === 1) {
-			const project = [...files.values()][0];
-			if (/\.zspmotion$/i.test(project.name)) return restoreProject(project);
-		}
 		const { token, signal } = beginJob();
 		if (!demo) loading("Reading local files");
 		const errors: string[] = [];
@@ -877,6 +873,23 @@ export function App() {
 			}
 		}
 		try {
+			// Directory traversal is part of the cancellable import. A late drop
+			// must not publish the session captured before a newer import.
+			let files: Files;
+			try {
+				files = source instanceof Map ? source : await dropped(source, signal);
+			} catch {
+				if (!signal.aborted) modal("Cannot read directory. Try Open folder.");
+				return;
+			}
+			signal.throwIfAborted();
+			if (files.size === 1) {
+				const project = [...files.values()][0];
+				if (/\.zspmotion$/i.test(project.name)) {
+					await restoreProject(project, signal);
+					return;
+				}
+			}
 			const paths = [...files.keys()].sort();
 			const robots = paths.filter((n) => /\.urdf$/i.test(n));
 			if (paths.some((p) => mjcfPattern.test(p))) {
@@ -906,6 +919,7 @@ export function App() {
 					staged.add(model);
 					signal.throwIfAborted();
 					await identifyImport(model, groups);
+					signal.throwIfAborted();
 					const key = modelKey(model);
 					const previous = groups.get(key);
 					// Keep the compatible G1/Bumi playback position without sharing editable objects or IDs.
@@ -949,6 +963,7 @@ export function App() {
 				...imported.flatMap((m) => [...(m.usedMeshes ?? [])]),
 			]);
 			for (const path of sdfs) {
+				signal.throwIfAborted();
 				loading(`Opening ${path}`);
 				try {
 					const geo = await (await import("../terrain")).loadSdf(
@@ -969,6 +984,7 @@ export function App() {
 			// sit on the world origin, which is the robot's feet.
 			const assets = looseMeshes(paths, usedMeshes, robots.length);
 			for (const path of assets) {
+				signal.throwIfAborted();
 				loading(`Opening ${path}`);
 				try {
 					const dependencies = new Set<string>();
@@ -1133,6 +1149,7 @@ export function App() {
 			}
 			const configs = new Map<string, string>();
 			for (const name of pyConfigs) {
+				signal.throwIfAborted();
 				const file = files.get(name);
 				if (file) configs.set(name, await file.text());
 				signal.throwIfAborted();
@@ -1299,26 +1316,15 @@ export function App() {
 					bvhHierarchy: robot.bvhHierarchy,
 					joints: robot.joints.map(({ joint, type }) => ({ joint, type })),
 				};
-				try {
-					let worker: Worker;
-					try {
-						worker = new Worker(
-							new URL("../motion/exportWorker.ts", import.meta.url),
-							{ type: "module" },
-						);
-					} catch (error) {
-						throw new WorkerUnavailable(String(error));
-					}
-					data = await runWorker<string | Uint8Array>(
-						worker,
-						{ clip, model, ext },
-						signal,
-					);
-				} catch (error) {
-					if (signal.aborted || !(error instanceof WorkerUnavailable))
-						throw error;
-					data = output(clip, robot, ext);
-				}
+				data = await runWorker(
+					() =>
+						new Worker(new URL("../motion/exportWorker.ts", import.meta.url), {
+							type: "module",
+						}),
+					{ clip, model, ext },
+					signal,
+					() => output(clip, robot, ext),
+				);
 				signal.throwIfAborted();
 			} else data = output(clip, robot, ext);
 		} catch (e) {
@@ -1331,12 +1337,7 @@ export function App() {
 			typeof data === "string" ? data : new Uint8Array(data),
 		]);
 		if (ext === "csv" || ext === "npy") downloads.remember(blob);
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement("a");
-		a.href = url;
-		a.download = `${clip.name.replace(/\.[^.]+$/, "")}-edited.${ext}`;
-		a.click();
-		setTimeout(() => URL.revokeObjectURL(url), 60000);
+		download(blob, `${clip.name.replace(/\.[^./]+$/, "")}-edited.${ext}`);
 		show("");
 	}
 	function visibility(o: Item, branch: boolean) {
@@ -1449,7 +1450,7 @@ export function App() {
 			if (token === job.current) loading("");
 		}
 	}
-	async function restoreProject(project: File) {
+	async function restoreProject(project: File, signal: AbortSignal) {
 		if (
 			!empty &&
 			!window.confirm(
@@ -1459,7 +1460,6 @@ export function App() {
 			)
 		)
 			return;
-		const { token, signal } = beginJob();
 		loading(lang === "zh" ? "打开项目" : "Opening project");
 		try {
 			const saved = await unpack(project, createDefaultHuman, signal, (key) =>
@@ -1498,9 +1498,7 @@ export function App() {
 			};
 			message(lang === "zh" ? "项目已恢复" : "Project restored");
 		} catch (e) {
-			if (token === job.current) show(String(e));
-		} finally {
-			if (token === job.current) loading("");
+			if (!signal.aborted) show(String(e));
 		}
 	}
 	const batchSettings = useBatch(takes[0].id);
@@ -1714,15 +1712,11 @@ export function App() {
 			onDragLeave={(e) => {
 				if (!e.relatedTarget) dragOver(false);
 			}}
-			onDrop={async (e) => {
+			onDrop={(e) => {
 				e.preventDefault();
 				dragOver(false);
 				if (popup || meshFile) return;
-				try {
-					await load(await dropped(e.dataTransfer));
-				} catch {
-					modal("Cannot read directory. Try Open folder.");
-				}
+				void load(e.dataTransfer);
 			}}
 		>
 			<input

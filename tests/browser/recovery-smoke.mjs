@@ -1,6 +1,6 @@
 // Exercise production chunk failures and session round-trips in a real browser.
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync, zipSync } from "fflate";
@@ -35,12 +35,7 @@ async function recoverTools(p, { start, frame, btn }) {
 		++demos === 1 ? route.abort() : route.continue(),
 	);
 	await p.route(/\/(Analysis|Batch)(-[\w-]+\.js|\.tsx)(\?.*)?$/, (route) =>
-		[...blocked].some((name) =>
-			route
-				.request()
-				.url()
-				.includes("/" + name),
-		)
+		[...blocked].some((name) => route.request().url().includes(`/${name}`))
 			? route.abort()
 			: route.continue(),
 	);
@@ -92,6 +87,43 @@ async function missingBumi(p, { start, frame }) {
 	await p.getByTestId("try-bumi").click();
 	await frame.waitFor();
 	assert.equal(attempts, 2);
+}
+
+async function cancelDrop(p, { start, btn, frame }) {
+	await start();
+	// Hold an asynchronous filesystem callback until a new motion is open.
+	await p.evaluate(() => {
+		const file = new File(["invalid"], "late.urdf");
+		const entry = {
+			isFile: true,
+			fullPath: "/late.urdf",
+			file(resolve) {
+				window.finishDrop = () => resolve(file);
+			},
+		};
+		const event = new DragEvent("drop", { bubbles: true });
+		Object.defineProperty(event, "dataTransfer", {
+			value: { items: [{ webkitGetAsEntry: () => entry }] },
+		});
+		document.querySelector("main").dispatchEvent(event);
+	});
+	await btn("Cancel").click();
+	await p
+		.locator("input[type=file]")
+		.first()
+		.setInputFiles([
+			"tests/fixtures/review-cases/wheel.urdf",
+			"tests/fixtures/review-cases/turn.json",
+		]);
+	await frame.fill("2");
+	await p.evaluate(async () => {
+		window.finishDrop();
+		await new Promise((resolve) =>
+			requestAnimationFrame(() => requestAnimationFrame(resolve)),
+		);
+	});
+	assert.equal(await p.locator(".shade").count(), 0);
+	assert.equal(await frame.inputValue(), "2");
 }
 
 async function localBatch(p, { start, frame }) {
@@ -167,18 +199,21 @@ async function project(p, { start, btn, title, label, frame }) {
 	const sheet = p.getByTestId("motion-tools");
 	await start();
 	try {
-		const model = await readFile("tests/fixtures/review-cases/wheel.urdf", "utf8");
+		const model = await readFile(
+			"tests/fixtures/review-cases/wheel.urdf",
+			"utf8",
+		);
 		for (const name of ["A", "B", "C"]) {
 			const dir = join(root, "robots", name);
 			await mkdir(dir, { recursive: true });
 			const xml = model.replace('name="wheel"', `name="${name}"`);
 			await writeFile(
-				join(dir, name + ".urdf"),
+				join(dir, `${name}.urdf`),
 				name === "C" ? xml.replace('name="spin"', 'name="other"') : xml,
 			);
 			if (name !== "C")
 				await writeFile(
-					join(dir, name + ".json"),
+					join(dir, `${name}.json`),
 					await readFile("tests/fixtures/review-cases/turn.json"),
 				);
 		}
@@ -256,6 +291,7 @@ try {
 	await check(recoverTools);
 	await check(missingBumi);
 	await check(localBatch);
+	await check(cancelDrop);
 } finally {
 	await browser.close();
 }

@@ -1,13 +1,14 @@
-import { ui, text, usesG1Archive } from "./smoke-ui.mjs";
-import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
-import { writeFile, mkdtemp, mkdir, cp } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { chromium } from "playwright-core";
+import { text, ui, usesG1Archive } from "./smoke-ui.mjs";
+
 const b = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
 	args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
 });
-const tmp = await mkdtemp(tmpdir() + "/zsp-");
+const tmp = await mkdtemp(`${tmpdir()}/zsp-`);
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 const { title, btn, label, frame, start } = ui(p);
 const errors = [];
@@ -42,7 +43,7 @@ try {
 	await p.waitForSelector(".welcome");
 	await p.waitForFunction(() =>
 		["g1", "bumi", "human"].every(
-			(name) => performance.getEntriesByName(name + "-ready").length,
+			(name) => performance.getEntriesByName(`${name}-ready`).length,
 		),
 	);
 	assert.equal(await p.locator(".shade, footer, .parked").count(), 0);
@@ -137,7 +138,7 @@ try {
 	await title("Export").click();
 	const dl = p.waitForEvent("download");
 	await btn("NPZ").click();
-	const exportPath = tmp + "/edit.npz";
+	const exportPath = `${tmp}/edit.npz`;
 	await (await dl).saveAs(exportPath);
 	await inject(exportPath);
 	await frame.fill("80");
@@ -150,17 +151,17 @@ try {
 	// A whole directory opens in one pass, with independent file and folder clocks.
 	// Keep the default suite runnable without the optional external dataset.
 	const directory = process.env.LAFAN1
-		? process.cwd() + "/references/motions/G1"
-		: tmp + "/G1";
+		? `${process.cwd()}/references/motions/G1`
+		: `${tmp}/G1`;
 	if (!process.env.LAFAN1) {
-		await mkdir(directory + "/LAFAN1", { recursive: true });
+		await mkdir(`${directory}/LAFAN1`, { recursive: true });
 		for (const name of ["wave_60fps.npy", "walk_forward.npz"])
-			await cp("references/motions/G1/" + name, directory + "/" + name);
+			await cp(`references/motions/G1/${name}`, `${directory}/${name}`);
 		const rows = Array.from({ length: 180 }, (_, i) =>
 			[i / 90, 0, 0.8, 0, 0, 0, 1, ...Array(29).fill(0)].join(","),
 		).join("\n");
 		for (const name of ["dance1_subject1.csv", "walk1_subject1.csv"])
-			await writeFile(directory + "/LAFAN1/" + name, rows);
+			await writeFile(`${directory}/LAFAN1/${name}`, rows);
 	}
 	const cd = await p.context().newCDPSession(p);
 	for (const type of ["dragEnter", "dragOver", "drop"])
@@ -202,7 +203,10 @@ try {
 	await title("G1/wave_60fps.npy").click();
 	assert.equal(await source.innerText(), `40 FPS · ${text("Rate folder")}`);
 	await title("G1/walk_forward.npz").click();
-	assert.match(await source.innerText(), new RegExp(`^60 FPS · ${text("Rate file")}`));
+	assert.match(
+		await source.innerText(),
+		new RegExp(`^60 FPS · ${text("Rate file")}`),
+	);
 	await title("G1/LAFAN1/dance1_subject1.csv").click();
 	assert.equal(await source.innerText(), `48 FPS · ${text("File override")}`);
 	await setRate("");
@@ -224,7 +228,7 @@ try {
 	await btn("Cancel").click();
 	await title("New session").click();
 	await btn("Clear session").click();
-	const json = tmp + "/case.json";
+	const json = `${tmp}/case.json`;
 	await writeFile(
 		json,
 		JSON.stringify({
@@ -241,7 +245,7 @@ try {
 			],
 		}),
 	);
-	const unknown = tmp + "/alternate.json";
+	const unknown = `${tmp}/alternate.json`;
 	await writeFile(
 		unknown,
 		JSON.stringify({
@@ -281,7 +285,7 @@ try {
 	await title("left_knee_joint").waitFor();
 	assert.match(await p.locator("body").innerText(), /39 (links|个连杆)/);
 	if (process.env.NUMPY)
-		for (const ext of ["npz", "npy", "csv"]) await inject("/tmp/g1." + ext);
+		for (const ext of ["npz", "npy", "csv"]) await inject(`/tmp/g1.${ext}`);
 	await title("New session").click();
 	await btn("Clear session").click();
 	await file.setInputFiles("public/g1/head_link.STL");
@@ -331,9 +335,9 @@ try {
 		"tri.gltf": JSON.stringify(gltf),
 		"tri.glb": glb,
 	}))
-		await writeFile(tmp + "/" + name, data);
+		await writeFile(`${tmp}/${name}`, data);
 	await file.setInputFiles(
-		["mesh.obj", "file.bin", "tri.gltf", "tri.glb"].map((n) => tmp + "/" + n),
+		["mesh.obj", "file.bin", "tri.gltf", "tri.glb"].map((n) => `${tmp}/${n}`),
 	);
 	for (const name of ["mesh.obj", "tri.gltf", "tri.glb"])
 		await btn(name).waitFor();

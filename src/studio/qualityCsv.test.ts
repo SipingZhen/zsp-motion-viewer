@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { still } from "../motion";
-import { qualityCsv } from "./qualityCsv";
 import type { Report } from "./quality";
+import { qualityCsv } from "./qualityCsv";
 
 it("exports inclusive frame ranges, clean files, failures and spreadsheet-safe relative paths", async () => {
 	const csv = qualityCsv(false);

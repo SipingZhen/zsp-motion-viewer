@@ -1,6 +1,7 @@
-import { ui, text } from "./smoke-ui.mjs";
-import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { text, ui } from "./smoke-ui.mjs";
+
 const b = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
 	args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
@@ -11,7 +12,7 @@ try {
 	const errors = [];
 	p.on("pageerror", (e) => errors.push(e));
 	const { title, btn, label, frame, start } = ui(p);
-	const pick = (n, k, v) => label("Curve " + n + " " + k).selectOption(v);
+	const pick = (n, k, v) => label(`Curve ${n} ${k}`).selectOption(v);
 	await start();
 	await p.getByTestId("try-g1").click();
 	await pick(1, "source", "Joint");

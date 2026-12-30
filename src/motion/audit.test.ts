@@ -1,20 +1,21 @@
 /// <reference types="vite/client" />
-import { expect, it } from "vitest";
+
 import { Vector3 } from "three";
-import standard from "../../tests/fixtures/viewer-audit/cases/standard.json?raw";
+import { expect, it } from "vitest";
+import one from "../../tests/fixtures/review-cases/one.bvh?raw";
 import redundant from "../../tests/fixtures/viewer-audit/cases/redundant-root.json?raw";
 import short from "../../tests/fixtures/viewer-audit/cases/short.json?raw";
-import one from "../../tests/fixtures/review-cases/one.bvh?raw";
-import { buildSmplHuman, convertSmplMotion, isSmplHumanData } from "../human";
-import { output, validateClip } from "./index";
-import { pose, type Robot } from "../robot";
+import standard from "../../tests/fixtures/viewer-audit/cases/standard.json?raw";
 import { indexFiles } from "../files";
-import { csvData, decode, normalizeFields } from "./adapters";
-import { prepare } from "./settings";
-import { parseBvh } from "./bvh";
-import { edit } from "./editor";
+import { buildSmplHuman, convertSmplMotion, isSmplHumanData } from "../human";
+import { pose, type Robot } from "../robot";
 import { errors, join, mirror, trim } from "../studio/clips";
 import { scan, thresholds } from "../studio/quality";
+import { csvData, decode, normalizeFields } from "./adapters";
+import { parseBvh } from "./bvh";
+import { edit } from "./editor";
+import { output, validateClip } from "./index";
+import { prepare } from "./settings";
 
 const signal = () => new AbortController().signal;
 const human = buildSmplHuman();
@@ -166,6 +167,24 @@ it("does not drop malformed BVH frames or invent values", () => {
 	expect(() =>
 		parseBvh("one.bvh", one.replace("Frames: 3", "Frames: 4")),
 	).toThrow(/expected 4/);
+});
+
+it("rejects invalid BVH end offsets and a mismatched zero frame count", () => {
+	expect(() => parseBvh("one.bvh", one.replace("0 20 0", "0 NaN 0"))).toThrow(
+		/offset.*Head/,
+	);
+	expect(() =>
+		parseBvh("one.bvh", one.replace("Frames: 3", "Frames: 0")),
+	).toThrow(/expected 0/);
+});
+
+it("respects named CSV quaternion components even when the root is upside down", () => {
+	const table = csvData(
+		"root_qw,root_qx,root_qy,root_qz,object0_x,object0_y,object0_z,object0_qx,object0_qy,object0_qz,object0_qw\n0,1,0,0,2,3,4,0,0,0,1",
+	);
+	const row = load(table).rows[0];
+	expect(row.slice(3, 7)).toEqual([1, 0, 0, 0]);
+	expect(row.slice(-7)).toEqual([2, 3, 4, 0, 0, 0, 1]);
 });
 
 it("keeps duplicate names, including files without a directory", () => {

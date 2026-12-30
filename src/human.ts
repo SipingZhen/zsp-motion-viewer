@@ -7,18 +7,18 @@ import {
 	smplMaterial,
 } from "./humanMesh";
 import type { Clip } from "./motion";
-import { isMotionSeries, seriesKeys } from "./motion/fields";
 import {
-	matrix,
-	recordedRate,
-	inspect,
 	convert,
 	extractContacts,
+	inspect,
+	matrix,
+	recordedRate,
 } from "./motion";
-import { normalizeFields, type Fields } from "./motion/adapters";
+import { type Fields, normalizeFields } from "./motion/adapters";
+import { isMotionSeries, seriesKeys } from "./motion/fields";
 import { numpy } from "./motion/numpy";
 import { unpickle } from "./motion/pickle";
-import { lowest, pose, type Link, type Robot } from "./robot";
+import { type Link, lowest, pose, type Robot } from "./robot";
 
 export type SmplJointDef = {
 	name: string;

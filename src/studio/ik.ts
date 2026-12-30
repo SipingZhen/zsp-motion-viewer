@@ -1,14 +1,14 @@
-import { jointBounds, type RobotLimitConfig } from "../limits";
-import { editedContacts } from "../motion/editor";
 import { Vector3 } from "three";
+import { jointBounds, type RobotLimitConfig } from "../limits";
+import type { Clip } from "../motion";
+import { editedContacts } from "../motion/editor";
 import {
 	applyMimicRow,
 	jointOrigin,
+	type Link,
 	pose,
 	type Robot,
-	type Link,
 } from "../robot";
-import type { Clip } from "../motion";
 import { preservePose } from "./quality";
 
 function mimicChain(robot: Robot, joint: Link) {

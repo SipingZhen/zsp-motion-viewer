@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import type { Robot } from "../robot";
-import { prepare } from "./settings";
 import { csvData } from "./adapters";
+import { archiveName, convertBatch } from "./batch";
 import { numpy } from "./numpy";
 import { resample } from "./resample";
-import { archiveName, convertBatch } from "./batch";
+import { prepare } from "./settings";
 import { summary } from "./summary";
 
 const model = {

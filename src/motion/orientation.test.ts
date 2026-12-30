@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import { buildSmplHuman, convertSmplMotion } from "../human";
-import { inspect, validateClip } from "./index";
 import { pose, type Robot } from "../robot";
 import { csvData } from "./adapters";
 import { parseBvh, readBvhSkeleton, retargetBvhToSmpl } from "./bvh";
+import { inspect, validateClip } from "./index";
 import { prepare } from "./settings";
 
 it("reads BONES-SEED G1 as a named, degree-based trajectory with a frame index", () => {

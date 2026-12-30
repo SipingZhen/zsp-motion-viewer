@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { unzipSync, strFromU8 } from "fflate";
+import { strFromU8, unzipSync } from "fflate";
 import { chromium } from "playwright-core";
 import { text, ui } from "./smoke-ui.mjs";
 
@@ -119,7 +119,10 @@ try {
 	assert.match(await labels.innerText(), /Arms\/Raise.npz/);
 	await reset();
 	const fixture = "tests/fixtures/review-cases/contact-120hz.json";
-	await open.setInputFiles([fixture, "tests/fixtures/review-cases/bHuman.json"]);
+	await open.setInputFiles([
+		fixture,
+		"tests/fixtures/review-cases/bHuman.json",
+	]);
 	await p.locator(".clip-list .parked").waitFor();
 	if (await title("bHuman.json").count())
 		await p.locator(".clip-list .parked").click();
@@ -187,20 +190,23 @@ try {
 				height: height * 0.6,
 			},
 		});
-		return p.evaluate(async (src) => {
-			const image = new Image();
-			image.src = src;
-			await image.decode();
-			const ctx = new OffscreenCanvas(image.width, image.height).getContext(
-				"2d",
-			);
-			ctx.drawImage(image, 0, 0);
-			const { data } = ctx.getImageData(0, 0, image.width, image.height);
-			let blue = 0;
-			for (let i = 0; i < data.length; i += 4)
-				if (data[i + 2] > data[i] + 65 && data[i + 2] > 130) blue++;
-			return blue > 500;
-		}, "data:image/png;base64," + png.toString("base64"));
+		return p.evaluate(
+			async (src) => {
+				const image = new Image();
+				image.src = src;
+				await image.decode();
+				const ctx = new OffscreenCanvas(image.width, image.height).getContext(
+					"2d",
+				);
+				ctx.drawImage(image, 0, 0);
+				const { data } = ctx.getImageData(0, 0, image.width, image.height);
+				let blue = 0;
+				for (let i = 0; i < data.length; i += 4)
+					if (data[i + 2] > data[i] + 65 && data[i + 2] > 130) blue++;
+				return blue > 500;
+			},
+			`data:image/png;base64,${png.toString("base64")}`,
+		);
 	};
 	assert.ok(!(await blueReferenceVisible()));
 	const pickSide = async (right) => {
@@ -292,9 +298,12 @@ try {
 		"Examples/Wave",
 	);
 	await reset();
-	const wheel = await readFile("tests/fixtures/review-cases/wheel.urdf", "utf8");
+	const wheel = await readFile(
+		"tests/fixtures/review-cases/wheel.urdf",
+		"utf8",
+	);
 	const model = (name) => ({
-		name: name + ".urdf",
+		name: `${name}.urdf`,
 		mimeType: "text/xml",
 		buffer: Buffer.from(wheel.replace('name="wheel"', `name="${name}"`)),
 	});

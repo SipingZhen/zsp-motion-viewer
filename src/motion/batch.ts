@@ -1,6 +1,6 @@
-import { output, validateClip, type Clip, type ExportModel } from "./index";
+import { type Clip, type ExportModel, output, validateClip } from "./index";
+import { type Rig, resample } from "./resample";
 import { channels, remapper } from "./swap";
-import { resample, type Rig } from "./resample";
 
 export type BatchOptions = {
 	fps: number;

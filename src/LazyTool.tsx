@@ -1,4 +1,4 @@
-import { Component, lazy, type ComponentType, Suspense } from "react";
+import { Component, type ComponentType, lazy, Suspense } from "react";
 import { useLang } from "./i18n";
 
 function Retry({ retry }: { retry: () => void }) {

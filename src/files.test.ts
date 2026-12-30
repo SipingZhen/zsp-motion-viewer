@@ -2,6 +2,7 @@ import { BoxGeometry, BufferGeometry, Mesh } from "three";
 import { expect, it } from "vitest";
 import { isJsonMotionText, linkTableCsv, looseMeshes, resolve } from "./files";
 import { lowest } from "./robot";
+
 it("keeps package mesh references local to each robot when folders repeat", () => {
 	const paths = ["a/arm/meshes/base.stl", "b/arm/meshes/base.stl"];
 	const files = new Map(paths.map((k) => [k, {} as File]));

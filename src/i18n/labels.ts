@@ -336,8 +336,8 @@ const zhDict = {
 	"Export copy": "导出动作副本",
 	"Export the displayed pose sequence in m, rad, XYZW, Z-up. JSON and NPZ include joint names, times and object tracks. CSV loses object names. NPY stores only root + joints, without timing.":
 		"以 m、rad、XYZW、Z-up 格式导出当前显示的动作序列。JSON 与 NPZ 包含关节名、时间戳与物体轨迹；CSV 不含物体名；NPY 仅含 Root + 关节数据（无时间轴）。",
-	"Extra source fields, meshes, efforts and velocities are omitted.":
-		"其他源字段、网格、力矩与速度字段不会被导出。",
+	"JSON and NPZ keep valid contact data and complete joint velocities and efforts. Meshes and extra source fields are omitted.":
+		"JSON 与 NPZ 会保留有效的接触标注及完整的关节速度和力矩数据。网格和其他源字段不会导出。",
 
 	// Help text
 	"For personal use only. Commercial use and direct or indirect financial gain are prohibited.":

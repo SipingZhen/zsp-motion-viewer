@@ -1,8 +1,8 @@
 import * as T from "three";
 import { expect, it } from "vitest";
-import { castProbe, probeFrame, sampleProbe, type Probe } from "./probe";
-import { object, primitive } from "./view";
 import type { Clip } from "./motion";
+import { castProbe, type Probe, probeFrame, sampleProbe } from "./probe";
+import { object, primitive } from "./view";
 
 it("computes rotated ray intersections against objects and ground", () => {
 	const box = object("TargetBox", primitive(false), -1);

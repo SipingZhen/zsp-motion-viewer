@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Columns2,
 	ExternalLink,
 	FileCode2,
-	LayoutGrid,
 	Layers,
+	LayoutGrid,
 	Maximize2,
 	Minimize2,
 	PanelLeft,
@@ -12,14 +11,15 @@ import {
 	Rows3,
 	X,
 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Vector3 } from "three";
+import { type Key, useLang } from "./i18n";
 import { effectiveJointLimits, type RobotLimitConfig } from "./limits";
 import type { Clip } from "./motion";
 import { derivative, locate, rootSpin } from "./motion/editor";
-import { sampleProbe, type Probe } from "./probe";
+import { type Probe, sampleProbe } from "./probe";
 import { lowest, pose, type Robot } from "./robot";
 import type { Item, Stage } from "./view";
-import { useLang, type Key } from "./i18n";
 
 const colors = [
 	"#a6cef5",

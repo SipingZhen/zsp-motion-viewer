@@ -1,4 +1,5 @@
 import { convertBatch } from "./batch";
+
 self.onmessage = ({ data }) => {
 	try {
 		const fields = convertBatch(data.clip, data.model, data.options);

@@ -1,5 +1,5 @@
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { isMotionSeries } from "./fields";
-import { unzipSync, zipSync, strToU8 } from "fflate";
 import { unpickle } from "./pickle";
 
 export const maxMotionBytes = 128_000_000;

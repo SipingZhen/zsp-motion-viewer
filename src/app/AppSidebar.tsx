@@ -11,21 +11,21 @@ import {
 	X,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { Ghosts, type GhostSettings } from "../Ghosts";
+import { type GhostSettings, Ghosts } from "../Ghosts";
 import { useLang } from "../i18n";
 import { diagnostic } from "../i18n/diagnostics";
 import type { RobotLimitConfig } from "../limits";
+import { MotionSettings } from "../MotionSettings";
+import { MotionTree } from "../MotionTree";
 import type { Clip } from "../motion";
 import type { Fields } from "../motion/adapters";
 import { type Library, libraryKey, type Take } from "../motion/library";
 import type { ModelOption } from "../motion/roster";
 import type { Folders, MotionInput, Preferences } from "../motion/settings";
 import type { BatchSettings } from "../motion/useBatch";
-import { MotionSettings } from "../MotionSettings";
-import { MotionTree } from "../MotionTree";
-import type { Robot } from "../robot";
 import { RobotSelect } from "../RobotSelect";
 import { MeshList, type Source } from "../RobotTools";
+import type { Robot } from "../robot";
 import type { Item } from "../scene";
 
 export type MotionIssue = {

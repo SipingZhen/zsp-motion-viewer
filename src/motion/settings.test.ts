@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import type { Robot } from "../robot";
 import { csvData } from "./adapters";
-import { prepare, reconfigure, type Folders } from "./settings";
 import { edit } from "./editor";
+import { type Folders, prepare, reconfigure } from "./settings";
 
 const robot = {
 	rest: [0, 0, 1, 0, 0, 0, 1, 0, 0],

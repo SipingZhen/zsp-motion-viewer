@@ -1,5 +1,5 @@
-import { prepare, type Folders } from "./motion/settings";
 import { numpy } from "./motion/numpy";
+import { type Folders, prepare } from "./motion/settings";
 import type { Robot } from "./robot";
 
 // The in-app demos and local reference files must use exactly the same poses.

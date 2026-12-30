@@ -1,14 +1,13 @@
-import { summary, rateLabel } from "./motion/summary";
-import { useMemo } from "react";
-import { useState } from "react";
 import { File, Folder, RotateCcw } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useLang } from "./i18n";
 import {
-	foldersOf,
 	type Folders,
+	foldersOf,
 	type MotionInput,
 	type Preferences,
 } from "./motion/settings";
-import { useLang } from "./i18n";
+import { rateLabel, summary } from "./motion/summary";
 
 type Props = {
 	input: MotionInput;

@@ -1,5 +1,5 @@
-import { useLang } from "./i18n";
 import { useRef } from "react";
+import { useLang } from "./i18n";
 
 export function ResizeHandle({
 	left = false,

@@ -3,8 +3,8 @@ import type { Robot } from "../robot";
 import {
 	bindRobot,
 	forkMotions,
-	libraryKey,
 	type Library,
+	libraryKey,
 	take,
 } from "./library";
 import {

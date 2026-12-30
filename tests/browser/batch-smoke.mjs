@@ -1,9 +1,9 @@
-import { chromium } from "playwright-core";
-import { unzipSync, strFromU8 } from "fflate";
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFile, mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
-import assert from "node:assert/strict";
+import { strFromU8, unzipSync } from "fflate";
+import { chromium } from "playwright-core";
 import { ui } from "./smoke-ui.mjs";
 
 const browser = await chromium.launch({

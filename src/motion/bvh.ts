@@ -1,11 +1,10 @@
 import * as T from "three";
 import { addSegmentMesh, addSphereMesh, SMPL_JOINTS } from "../human";
+import { type Link, lowest, pose, type Robot } from "../robot";
+import { axesOf, type BvhNode, decodeBvh, parseHierarchy } from "./bvhData";
+import { runWorker } from "./importer";
 import type { Clip } from "./index";
 import { channels } from "./swap";
-import { lowest, pose, type Link, type Robot } from "../robot";
-
-import { axesOf, type BvhNode, parseHierarchy, decodeBvh } from "./bvhData";
-import { runWorker } from "./importer";
 
 function makeHelpers(axis: T.Vector3) {
 	const frame = new T.AxesHelper(0.08);
@@ -261,16 +260,23 @@ export function parseBvh(name: string, text: string) {
 }
 export async function readBvh(name: string, file: File, signal: AbortSignal) {
 	signal.throwIfAborted();
-	if (typeof Worker === "undefined" || file.size < 256000) {
+	async function local() {
 		const text = await file.text();
 		signal.throwIfAborted();
-		return parseBvh(name, text);
+		return decodeBvh(name, text);
 	}
-	const data = await runWorker<ReturnType<typeof decodeBvh>>(
-		new Worker(new URL("./bvhWorker.ts", import.meta.url), { type: "module" }),
-		{ file, name },
-		signal,
-	);
+	const data =
+		file.size < 256000
+			? await local()
+			: await runWorker(
+					() =>
+						new Worker(new URL("./bvhWorker.ts", import.meta.url), {
+							type: "module",
+						}),
+					{ file, name },
+					signal,
+					local,
+				);
 	signal.throwIfAborted();
 	return assemble(name, data);
 }

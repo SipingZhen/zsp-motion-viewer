@@ -1,25 +1,25 @@
+import * as T from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { DEFAULT_NEAR_MM } from "./contact";
 import { jointBounds } from "./limits";
+import { modelLayers, type Proximity } from "./modelLayers";
+import type { Change } from "./motion/editor";
+import {
+	type AxisDir,
+	axisDirs,
+	axisVector,
+	castProbe,
+	type Probe,
+} from "./probe";
+import { dispose, jointOrigin, type Robot } from "./robot";
 import { ghost } from "./studio/ghost";
 import { chainFor, solve } from "./studio/ik";
 import { preservePose } from "./studio/quality";
 import { startVideo } from "./studio/video";
 
-import { modelLayers, type Proximity } from "./modelLayers";
-import * as T from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { dispose, jointOrigin, type Robot } from "./robot";
-import type { Change } from "./motion/editor";
-
-import {
-	axisDirs,
-	axisVector,
-	castProbe,
-	type AxisDir,
-	type Probe,
-} from "./probe";
-import { DEFAULT_NEAR_MM } from "./contact";
 export * from "./scene";
-import { point, type Stage, type Item, type Mark } from "./scene";
+
+import { type Item, type Mark, point, type Stage } from "./scene";
 export function viewer(
 	el: HTMLElement,
 	actions: {

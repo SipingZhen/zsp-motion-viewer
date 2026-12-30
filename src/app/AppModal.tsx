@@ -77,7 +77,7 @@ export function AppModal({
 								</p>
 								<p>
 									{t(
-										"Extra source fields, meshes, efforts and velocities are omitted.",
+										"JSON and NPZ keep valid contact data and complete joint velocities and efforts. Meshes and extra source fields are omitted.",
 									)}
 								</p>
 								<div className="row">

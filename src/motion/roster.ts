@@ -1,5 +1,5 @@
-import { libraryKey, type Library, rigKey } from "./library";
 import type { Robot } from "../robot";
+import { type Library, libraryKey, rigKey } from "./library";
 
 export type ModelOption = { key: string; name: string; user: boolean };
 

@@ -1,11 +1,10 @@
-import { validateBounds, type RobotLimitConfig } from "../limits";
 import { Quaternion } from "three";
-import { type Clip, still, validateClip } from "./index";
+import { type RobotLimitConfig, validateBounds } from "../limits";
 import type { Robot } from "../robot";
-import { object, primitive, type Item } from "../scene";
-
-import { channels, signature, remapper } from "./swap";
-import { reconfigure, type Folders, type MotionInput } from "./settings";
+import { type Item, object, primitive } from "../scene";
+import { type Clip, still, validateClip } from "./index";
+import { type Folders, type MotionInput, reconfigure } from "./settings";
+import { channels, remapper, signature } from "./swap";
 
 type History = {
 	clip: Clip;

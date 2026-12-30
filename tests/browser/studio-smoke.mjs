@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { ui } from "./smoke-ui.mjs";
+
 const browser = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
 	args: ["--no-sandbox", "--enable-unsafe-swiftshader"],
@@ -15,7 +16,7 @@ p.on("dialog", (m) => m.accept());
 const { start, frame, title, label, btn } = ui(p);
 const sheet = p.getByTestId("motion-tools");
 const tools = () => p.locator(".studio-trigger").click();
-const tab = (n) => sheet.locator('[data-tool="' + n + '"]').click();
+const tab = (n) => sheet.locator(`[data-tool="${n}"]`).click();
 const act = (name) => sheet.getByRole("button", { name }).click();
 const loop = async (s, e) => {
 	for (const [key, value] of [
@@ -289,7 +290,7 @@ try {
 		await title("New session").click();
 		await btn("Clear session").click();
 		await p.getByTestId("try-g1").waitFor();
-		await load(files.map((f) => "tests/fixtures/review-cases/" + f));
+		await load(files.map((f) => `tests/fixtures/review-cases/${f}`));
 		await frame.waitFor();
 		await p.locator(".shade").waitFor({ state: "hidden" });
 		await tools();

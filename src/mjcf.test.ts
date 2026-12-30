@@ -10,15 +10,15 @@ import {
 import { expect, it } from "vitest";
 import { convert, inspect } from "./motion";
 import { prepare } from "./motion/settings";
-import { mirror } from "./studio/clips";
 import {
 	applyMimicRow,
 	hasEmbeddedMaterial,
+	type Link,
 	mimicDependents,
 	pose,
-	type Link,
 	type Robot,
 } from "./robot";
+import { mirror } from "./studio/clips";
 import { chainFor, solve } from "./studio/ik";
 
 it("rotates around the MJCF joint anchor relative to its reference coordinate", () => {

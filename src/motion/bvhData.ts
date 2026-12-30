@@ -8,6 +8,13 @@ export type BvhNode = {
 	endOffset?: [number, number, number];
 };
 
+function parseOffset(line: string, name: string): BvhNode["offset"] {
+	const nums = line.split(/\s+/).slice(1).map(Number);
+	if (nums.length !== 3 || !nums.every(Number.isFinite))
+		throw Error(`Invalid BVH offset · ${name}`);
+	return [nums[0], nums[1], nums[2]];
+}
+
 export function parseHierarchy(lines: string[]) {
 	let i = 0;
 	function parseNode(): BvhNode {
@@ -31,10 +38,7 @@ export function parseHierarchy(lines: string[]) {
 				break;
 			}
 			if (/^OFFSET\b/i.test(line)) {
-				const nums = line.split(/\s+/).slice(1).map(Number);
-				if (nums.length !== 3 || !nums.every(Number.isFinite))
-					throw Error(`Invalid BVH offset · ${name}`);
-				node.offset = [nums[0] || 0, nums[1] || 0, nums[2] || 0];
+				node.offset = parseOffset(line, name);
 				i++;
 			} else if (/^CHANNELS\b/i.test(line)) {
 				const parts = line.split(/\s+/);
@@ -55,10 +59,7 @@ export function parseHierarchy(lines: string[]) {
 				if (lines[i]?.trim() === "{") i++;
 				while (i < lines.length && lines[i].trim() !== "}") {
 					const sub = lines[i].trim();
-					if (/^OFFSET\b/i.test(sub)) {
-						const nums = sub.split(/\s+/).slice(1).map(Number);
-						node.endOffset = [nums[0] || 0, nums[1] || 0, nums[2] || 0];
-					}
+					if (/^OFFSET\b/i.test(sub)) node.endOffset = parseOffset(sub, name);
 					i++;
 				}
 				if (lines[i]?.trim() === "}") i++;
@@ -157,7 +158,7 @@ export function decodeBvh(name: string, text: string) {
 	while (i < lines.length && !/^MOTION\b/i.test(lines[i].trim())) i++;
 	if (i >= lines.length) throw Error("Invalid BVH: missing MOTION section");
 	i++;
-	let frameCount = 0;
+	let frameCount: number | undefined;
 	let frameTime = 1 / 30;
 	while (i < lines.length) {
 		const line = lines[i].trim();
@@ -185,7 +186,7 @@ export function decodeBvh(name: string, text: string) {
 
 	const count = lines.length - i;
 	if (!count) throw Error("BVH contains no motion frames");
-	if (frameCount && count !== frameCount)
+	if (frameCount !== undefined && count !== frameCount)
 		throw Error(`BVH expected ${frameCount} frames, got ${count}`);
 	// SOMA has a scene Root above a translated Hips joint. The viewer
 	// has one floating base, so compose these transforms and retain the

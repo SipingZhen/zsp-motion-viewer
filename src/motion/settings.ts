@@ -1,16 +1,16 @@
 import { Euler, Quaternion } from "three";
+import type { Robot } from "../robot";
+import type { Fields } from "./adapters";
 import { AmbiguousJoint, seriesKeys } from "./fields";
 import {
+	type Clip,
 	convert,
 	inspect,
 	mapping,
 	matrix,
-	recordedRate,
-	type Clip,
 	type Options,
+	recordedRate,
 } from "./index";
-import type { Fields } from "./adapters";
-import type { Robot } from "../robot";
 
 const properties = [
 	"fps",

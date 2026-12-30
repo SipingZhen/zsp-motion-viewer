@@ -1,15 +1,15 @@
-import { MotionTree } from "../MotionTree";
-import { diagnostic } from "../i18n/diagnostics";
-import { useState, useEffect, useRef, useMemo } from "react";
-import { zip, strToU8 } from "fflate";
-import type { Take } from "../motion/library";
-import type { Robot } from "../robot";
-import type { Clip } from "../motion";
+import { strToU8, zip } from "fflate";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLang } from "../i18n";
+import { diagnostic } from "../i18n/diagnostics";
+import { MotionTree } from "../MotionTree";
+import type { Clip } from "../motion";
 import { archiveName, convertBatch } from "../motion/batch";
+import { runWorker } from "../motion/importer";
+import type { Take } from "../motion/library";
 import { frameCount, resample } from "../motion/resample";
 import { summary } from "../motion/summary";
-import { runWorker, WorkerUnavailable } from "../motion/importer";
+import type { Robot } from "../robot";
 import { download } from "./video";
 
 type Props = {
@@ -70,27 +70,23 @@ export default function Batch({
 		const options = { fps, ext, alphabetic, up };
 		let useWorkers = typeof Worker === "function";
 		async function convert(clip: Clip) {
-			if (useWorkers) {
-				let worker: Worker | undefined;
-				try {
-					worker = new Worker(
-						new URL("../motion/batchWorker.ts", import.meta.url),
-						{ type: "module" },
-					);
-					return await runWorker<string | Uint8Array>(
-						worker,
-						{ clip, model, options },
-						job.signal,
-					);
-				} catch (error) {
-					if (worker && !(error instanceof WorkerUnavailable)) throw error;
-					useWorkers = false;
-				}
+			async function local() {
+				useWorkers = false;
+				// Let cancellation and progress updates run between local conversions.
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				job.signal.throwIfAborted();
+				return convertBatch(clip, model, options);
 			}
-			// Let cancellation and progress updates run between local conversions.
-			await new Promise((resolve) => setTimeout(resolve, 0));
-			job.signal.throwIfAborted();
-			return convertBatch(clip, model, options);
+			if (!useWorkers) return local();
+			return runWorker(
+				() =>
+					new Worker(new URL("../motion/batchWorker.ts", import.meta.url), {
+						type: "module",
+					}),
+				{ clip, model, options },
+				job.signal,
+				local,
+			);
 		}
 		setBusy(true);
 		setResults(new Map());

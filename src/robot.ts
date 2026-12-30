@@ -1,8 +1,7 @@
-import { massProperties, type Inertial } from "./inertia";
 import * as T from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-
 import { type Files, mjcfPattern, resolve } from "./files";
+import { type Inertial, massProperties } from "./inertia";
 export function dispose(o: T.Object3D) {
 	o.traverse((x) => {
 		if (x instanceof T.SkinnedMesh) x.skeleton?.dispose();

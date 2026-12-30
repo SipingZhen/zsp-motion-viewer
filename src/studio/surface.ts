@@ -1,4 +1,5 @@
 import {
+	type BufferGeometry,
 	DoubleSide,
 	Matrix3,
 	Matrix4,
@@ -6,7 +7,6 @@ import {
 	Quaternion,
 	Ray,
 	Vector3,
-	type BufferGeometry,
 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import type { Item } from "../view";

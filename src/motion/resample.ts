@@ -1,8 +1,8 @@
 import { Quaternion } from "three";
-import type { Clip } from "./index";
 import type { Link } from "../robot";
 import { readRotation, writeRotation } from "../studio/rotation";
 import { locate } from "./editor";
+import type { Clip } from "./index";
 export type Rig = {
 	joints: Pick<Link, "index" | "eulerAxis" | "type" | "joint">[];
 };

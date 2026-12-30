@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
-import bvh from "../../tests/fixtures/review-cases/one.bvh?raw";
-import multi from "../../tests/fixtures/review-cases/two_in_one.json?raw";
-import time from "../../tests/fixtures/review-cases/timestamp.json?raw";
-import smpl from "../../tests/fixtures/review-cases/bHuman.json?raw";
+
 import { expect, it } from "vitest";
+import smpl from "../../tests/fixtures/review-cases/bHuman.json?raw";
+import bvh from "../../tests/fixtures/review-cases/one.bvh?raw";
+import time from "../../tests/fixtures/review-cases/timestamp.json?raw";
+import multi from "../../tests/fixtures/review-cases/two_in_one.json?raw";
 import { buildSmplHuman, convertSmplMotion } from "../human";
-import { output, still, type Clip } from "./index";
 import type { Robot } from "../robot";
 import {
 	decode,
@@ -15,9 +15,10 @@ import {
 } from "./adapters";
 import { parseBvh, readBvhSkeleton } from "./bvh";
 import { defaultBlend, edit, locate, playbackWindow } from "./editor";
+import { type Clip, output, still } from "./index";
 import { bindRobot, bvhView, rigKey, take } from "./library";
 import { encodeNpy, numpy } from "./numpy";
-import { prepare, type Folders } from "./settings";
+import { type Folders, prepare } from "./settings";
 import { PlainExports } from "./units";
 
 const robot = {

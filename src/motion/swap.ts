@@ -1,5 +1,5 @@
-import type { Clip } from "./index";
 import type { Robot } from "../robot";
+import type { Clip } from "./index";
 
 // The ordered channel list is separate from its signature: URDF traversal order may change.
 export function channels(robot: {

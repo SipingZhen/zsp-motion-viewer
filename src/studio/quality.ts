@@ -1,13 +1,12 @@
-import { delta } from "../motion/resample";
-import type { Patch } from "./surface";
-import type { Item } from "../view";
-
-import { readRotation } from "./rotation";
-import { Vector3, Matrix4, Mesh, Box3, Euler, Quaternion } from "three";
+import { Box3, Euler, Matrix4, Mesh, Quaternion, Vector3 } from "three";
 import { ConvexHull } from "three/examples/jsm/math/ConvexHull.js";
 import { effectiveJointLimits, type RobotLimitConfig } from "../limits";
 import type { Clip } from "../motion";
-import { pose, type Robot, type Link } from "../robot";
+import { delta } from "../motion/resample";
+import { type Link, pose, type Robot } from "../robot";
+import type { Item } from "../view";
+import { readRotation } from "./rotation";
+import type { Patch } from "./surface";
 
 export const thresholds = {
 	contactSource: "auto" as "auto" | "geometry" | "recorded",

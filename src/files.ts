@@ -12,9 +12,14 @@ export function indexFiles(files: File[]) {
 		insert(entries, file.webkitRelativePath || file.name, file);
 	return entries;
 }
-export async function dropped(data: DataTransfer): Promise<Files> {
+export async function dropped(
+	data: DataTransfer,
+	signal?: AbortSignal,
+): Promise<Files> {
+	signal?.throwIfAborted();
 	const files: Files = new Map();
 	async function read(e: FileSystemEntry) {
+		signal?.throwIfAborted();
 		if (e.isFile) {
 			const file = await new Promise<File>((resolve, reject) =>
 				(e as FileSystemFileEntry).file(resolve, reject),
@@ -23,6 +28,7 @@ export async function dropped(data: DataTransfer): Promise<Files> {
 		} else {
 			const reader = (e as FileSystemDirectoryEntry).createReader();
 			while (true) {
+				signal?.throwIfAborted();
 				const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
 					reader.readEntries(resolve, reject),
 				);
@@ -35,6 +41,7 @@ export async function dropped(data: DataTransfer): Promise<Files> {
 	if (!entries.length || entries.some((e) => !e))
 		return indexFiles(Array.from(data.files));
 	await Promise.all(entries.map((e) => e && read(e)));
+	signal?.throwIfAborted();
 	return new Map([...files].sort(([a], [b]) => a.localeCompare(b)));
 }
 function safeDecode(uri: string) {

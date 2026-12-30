@@ -1,7 +1,7 @@
 import * as T from "three";
 import { type Files, resolve } from "./files";
-import { collisionMaterial, hasEmbeddedMaterial, mesh } from "./robot";
 import { type Mjcf, numbers, transform, vec } from "./mjcfXml";
+import { collisionMaterial, hasEmbeddedMaterial, mesh } from "./robot";
 
 export type FramePose = { position: T.Vector3; quaternion: T.Quaternion };
 

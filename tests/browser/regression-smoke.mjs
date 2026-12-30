@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { unzipSync } from "fflate";
 import { chromium } from "playwright-core";
-import { ui, text } from "./smoke-ui.mjs";
+import { text, ui } from "./smoke-ui.mjs";
 
 const browser = await chromium.launch({
 	executablePath: process.env.CHROME || "/usr/bin/google-chrome",
@@ -19,7 +19,7 @@ const active = p.locator("footer .name strong");
 const mode = p.locator(".workspace-mode");
 const input = p.locator(".inspector input").first();
 const idle = () => p.locator(".shade").waitFor({ state: "hidden" });
-const sample = (name) => "tests/fixtures/review-cases/" + name;
+const sample = (name) => `tests/fixtures/review-cases/${name}`;
 async function load(files, result) {
 	await open.setInputFiles(files);
 	await active.filter({ hasText: result }).waitFor();
@@ -64,14 +64,28 @@ const content = (name, buffer) => ({
 try {
 	await start();
 	// A damaged field must not become a second, apparently valid rest clip.
-	const broken = content("broken.json", Buffer.from(JSON.stringify({
-		joint_names: ["left_knee_joint"],
-		joint_pos: [[1], [2]],
-		root_pos: [[0, 0, 0.8], [1, 0, null]],
-	})));
-	await load([broken, content("valid.json", await readFile(sample("aRobot.json")))], "valid.json");
+	const broken = content(
+		"broken.json",
+		Buffer.from(
+			JSON.stringify({
+				joint_names: ["left_knee_joint"],
+				joint_pos: [[1], [2]],
+				root_pos: [
+					[0, 0, 0.8],
+					[1, 0, null],
+				],
+			}),
+		),
+	);
+	await load(
+		[broken, content("valid.json", await readFile(sample("aRobot.json")))],
+		"valid.json",
+	);
 	assert.equal(await p.locator(".clip-list .asset span").count(), 2);
-	assert.match(await p.locator(".warning").first().innerText(), /root_pos.*1.*3/);
+	assert.match(
+		await p.locator(".warning").first().innerText(),
+		/root_pos.*1.*3/,
+	);
 	assert.equal((await exported()).joint_pos.length, 4);
 	await reset();
 
@@ -139,7 +153,7 @@ try {
 				? "batch.csv"
 				: ext === "NPY"
 					? "jump_height.npy"
-					: "renamed." + ext.toLowerCase();
+					: `renamed.${ext.toLowerCase()}`;
 		const bytes =
 			ext === "ZIP" ? Buffer.from(zip["units.csv"]) : await download(ext);
 		await load(content(name, bytes), name);

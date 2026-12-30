@@ -1,9 +1,9 @@
 import * as T from "three";
 import type { Files } from "./files";
 import { buildInertial } from "./inertia";
-import { linkNodes, pose, type Link, type Robot } from "./robot";
 import { type FramePose, geometryLoader } from "./mjcfGeometry";
 import { numbers, readMjcf, transform, vec } from "./mjcfXml";
+import { type Link, linkNodes, pose, type Robot } from "./robot";
 
 const visualOnly = (el: Element) =>
 	el.getAttribute("contype") === "0" && el.getAttribute("conaffinity") === "0";

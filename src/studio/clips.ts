@@ -1,12 +1,10 @@
 import { Quaternion, Vector3 } from "three";
 import type { Clip } from "../motion";
-
+import { interpolate, sample } from "../motion/resample";
 import type { Robot } from "../robot";
+import { pose } from "../robot";
 import { delta, duration, preservePose } from "./quality";
 import { bvhReflection } from "./rotation";
-import { pose } from "../robot";
-
-import { interpolate, sample } from "../motion/resample";
 export { interpolate, sample };
 export function referenceRow(
 	a: Clip,

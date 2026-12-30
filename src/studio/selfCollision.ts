@@ -4,14 +4,14 @@ import {
 	BufferGeometry,
 	DoubleSide,
 	Matrix4,
+	Mesh,
 	Ray,
 	SkinnedMesh,
 	Vector3,
-	Mesh,
 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 
-import { pose, type Link, type Robot } from "../robot";
+import { type Link, pose, type Robot } from "../robot";
 
 export function contactMeshes(link: Link) {
 	const collMeshes: Mesh[] = [];

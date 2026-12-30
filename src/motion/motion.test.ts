@@ -1,8 +1,7 @@
-import { remapper } from "./swap";
-import { it, expect } from "vitest";
-import { convert, inspect, mapping, output, still } from "./index";
+import { Quaternion } from "three";
+import { expect, it } from "vitest";
+import type { Robot } from "../robot";
 import { csvData, jsonData } from "./adapters";
-import { numpy } from "./numpy";
 import {
 	defaultBlend,
 	derivative,
@@ -10,8 +9,10 @@ import {
 	locate,
 	transitionRange,
 } from "./editor";
-import type { Robot } from "../robot";
-import { Quaternion } from "three";
+import { convert, inspect, mapping, output, still } from "./index";
+import { numpy } from "./numpy";
+import { remapper } from "./swap";
+
 const bot = {
 	rest: [0, 0, 0.8, 0, 0, 0, 1, 0, 0],
 	joints: [

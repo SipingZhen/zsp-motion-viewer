@@ -1,18 +1,18 @@
-import { useEffect, useState, useRef } from "react";
 import {
+	ArrowLeftRight,
 	ChevronFirst,
 	ChevronLast,
-	Play,
 	Pause,
+	Play,
+	Repeat2,
+	Square,
 	StepBack,
 	StepForward,
-	Square,
-	Repeat2,
-	ArrowLeftRight,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useLang } from "./i18n";
 import type { Clip } from "./motion";
 import { locate, playbackWindow } from "./motion/editor";
-import { useLang } from "./i18n";
 export function usePlayer(c: Clip) {
 	const [requestedFrame, setFrame] = useState(0),
 		[playing, play] = useState(false),

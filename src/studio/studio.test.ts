@@ -1,16 +1,18 @@
-import { edit } from "../motion/editor";
-import { detectContacts } from "../contact";
-import { links, object, primitive } from "../view";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as T from "three";
 import { expect, it } from "vitest";
-import { type Robot, type Link, pose } from "../robot";
+import { detectContacts } from "../contact";
 import { type Clip, still, validateClip } from "../motion";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { edit } from "../motion/editor";
 import { take } from "../motion/library";
+import { prepare } from "../motion/settings";
+import { type Link, pose, type Robot } from "../robot";
+import { heightfieldFromGrid } from "../terrain";
+import { links, object, primitive } from "../view";
+import { errors, join, mirror, referenceRow, trim } from "./clips";
+import { lockFoot, solve } from "./ik";
 import { pack, unpack } from "./project";
-import { trim, join, mirror, errors, referenceRow } from "./clips";
 import { scan, thresholds } from "./quality";
-import { solve, lockFoot } from "./ik";
 
 function rig(type = "revolute", pair = false): Robot {
 	const root = new T.Group();
@@ -687,7 +689,7 @@ it("measures motion across mesh seams in the common support frame", async () => 
 	expect(result.feet[0].slipSpeed[1]).toBeCloseTo(1);
 });
 
-it("saves proximity in mm and upgrades legacy nearCm project files", async () => {
+async function projectFixture(extras: ReturnType<typeof object>[] = []) {
 	const robot = { ...rig(), builtin: "g1" as const };
 	const group = {
 		robot,
@@ -695,6 +697,13 @@ it("saves proximity in mm and upgrades legacy nearCm project files", async () =>
 		index: 0,
 		frame: 0,
 	};
+	const motion = prepare(
+		"test.json",
+		{ joint_pos: [[0], [1]] },
+		robot,
+		new Map(),
+	);
+	group.takes.push(take(motion.clip, motion.input));
 	const blob = await pack(
 		{
 			proximity: { nearMm: 35, ignoreAssembly: false },
@@ -702,7 +711,7 @@ it("saves proximity in mm and upgrades legacy nearCm project files", async () =>
 			probes: [],
 			groups: new Map([["g1", group]]),
 			current: "g1",
-			extras: [],
+			extras,
 			curves: new Map(),
 			flags: ["Visual"],
 			camera: [1, 2, 3, 0, 0, 0],
@@ -723,15 +732,56 @@ it("saves proximity in mm and upgrades legacy nearCm project files", async () =>
 			signal(),
 			async () => ({ ...rig(), builtin: "g1" as const }),
 		);
-	const modern = await restore(new File([blob], "modern.zspmotion"));
-	expect(modern.proximity).toEqual({ nearMm: 35, ignoreAssembly: false });
-
 	const raw = unzipSync(new Uint8Array(await blob.arrayBuffer()));
 	const project = JSON.parse(strFromU8(raw["project.json"]));
+	const reload = () => {
+		raw["project.json"] = strToU8(JSON.stringify(project));
+		return restore(new File([new Uint8Array(zipSync(raw))], "test.zspmotion"));
+	};
+	return {
+		project,
+		reload,
+		restore: () => restore(new File([blob], "modern.zspmotion")),
+	};
+}
+
+it("saves proximity in mm and upgrades legacy nearCm project files", async () => {
+	const { project, restore, reload } = await projectFixture();
+	const modern = await restore();
+	expect(modern.proximity).toEqual({ nearMm: 35, ignoreAssembly: false });
+
 	project.proximity = { nearCm: 3.5, ignoreAssembly: true };
-	raw["project.json"] = strToU8(JSON.stringify(project));
-	const legacy = await restore(
-		new File([new Uint8Array(zipSync(raw))], "legacy.zspmotion"),
-	);
+	const legacy = await reload();
 	expect(legacy.proximity).toEqual({ nearMm: 35, ignoreAssembly: true });
+});
+
+it("rejects broken project settings and auxiliary channels before replacing the session", async () => {
+	const { project, reload } = await projectFixture();
+	const saved = project.groups[0].takes[1];
+	delete saved.input.applied.keys;
+	await expect(reload()).rejects.toThrow(/motion settings/);
+	saved.input.applied.keys = ["joint_pos"];
+	saved.clips[0].velocity = [];
+	await expect(reload()).rejects.toThrow(/clip history/);
+	saved.clips[0].velocity = [[null], [null]];
+	const restored = await reload();
+	expect(restored.groups.get("g1")?.takes[1].clip.velocity?.[0][0]).toBeNaN();
+	project.blend.hold = -1;
+	await expect(reload()).rejects.toThrow(/Invalid project/);
+});
+
+it("uses the displayed height for missing terrain samples in contacts and saved projects", async () => {
+	const grid = [
+		[1, NaN],
+		[Infinity, 2],
+	];
+	const ground = heightfieldFromGrid(grid);
+	const { restore } = await projectFixture([object("ground", ground)]);
+	const saved = await restore();
+	const mesh = saved.extras[0].geometry.children[0];
+	expect(mesh.userData.heightfield.grid).toEqual([
+		[1, 0],
+		[0, 2],
+	]);
+	expect(grid[0][1]).toBeNaN();
 });

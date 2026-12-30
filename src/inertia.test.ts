@@ -1,6 +1,7 @@
+import { Vector3 } from "three";
 import { expect, it } from "vitest";
 import { ellipsoid, principalAxes } from "./inertia";
-import { Vector3 } from "three";
+
 it("recovers the three radii of a uniform ellipsoid", () => {
 	const e = ellipsoid(5, [
 		[13, 0, 0],

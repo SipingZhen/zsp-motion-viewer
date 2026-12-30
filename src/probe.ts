@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { Clip } from "./motion";
 import { pose, type Robot } from "./robot";
-import { point, type Item, type Mark } from "./scene";
+import { type Item, type Mark, point } from "./scene";
 
 export type AxisDir = "+X" | "-X" | "+Y" | "-Y" | "+Z" | "-Z";
 export const axisDirs: AxisDir[] = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"];

@@ -1,46 +1,46 @@
-import { names, qualityCsv } from "./qualityCsv";
-import { download } from "./video";
-import { diagnostic } from "../i18n/diagnostics";
-import { lazyTool } from "../LazyTool";
-import { loadBatch } from "../loadModule";
-import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Activity,
-	Layers,
-	Footprints,
-	Scissors,
-	Move3d,
-	ListFilter,
-	FolderOpen,
-	Video,
-	Star,
-	X,
-	PanelsTopLeft,
 	ChevronLeft,
 	ChevronRight,
+	FolderOpen,
+	Footprints,
+	Layers,
+	ListFilter,
+	Move3d,
+	PanelsTopLeft,
+	Scissors,
 	Square,
+	Star,
+	Video,
+	X,
 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLang } from "../i18n";
+import { diagnostic } from "../i18n/diagnostics";
+import { lazyTool } from "../LazyTool";
+import type { RobotLimitConfig } from "../limits";
+import { loadBatch } from "../loadModule";
 import type { Clip } from "../motion";
+import { type Library, libraryKey, type Take } from "../motion/library";
+import type { ModelOption } from "../motion/roster";
 import { RobotSelect } from "../RobotSelect";
 import { defaults } from "../RobotTools";
 import { links } from "../scene";
-import type { ModelOption } from "../motion/roster";
-import { libraryKey, type Library, type Take } from "../motion/library";
-import type { RobotLimitConfig } from "../limits";
-import type { Item, Stage, viewer } from "../view";
 import { LoopBound, usePlayer } from "../Timeline";
-import { useLang } from "../i18n";
-import {
-	scan,
-	displayLimit,
-	thresholds,
-	feetOf,
-	duration,
-	type Report,
-	type Kind,
-} from "./quality";
-import { trim, join, mirror, referenceRow, errors } from "./clips";
+import type { Item, Stage, viewer } from "../view";
+import { errors, join, mirror, referenceRow, trim } from "./clips";
 import { lockFoot } from "./ik";
+import {
+	displayLimit,
+	duration,
+	feetOf,
+	type Kind,
+	type Report,
+	scan,
+	thresholds,
+} from "./quality";
+import { names, qualityCsv } from "./qualityCsv";
+import { download } from "./video";
 import "./studio.css";
 
 const Batch = lazyTool(loadBatch);

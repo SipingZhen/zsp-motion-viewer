@@ -1,9 +1,9 @@
-import { expect, it } from "vitest";
 import { zipSync } from "fflate";
-import { output } from "./index";
+import { expect, it } from "vitest";
 import type { Robot } from "../robot";
 import { csvData, normalizeFields } from "./adapters";
 import { derivative, rootSpin } from "./editor";
+import { output } from "./index";
 import { encodeNpy, numpy } from "./numpy";
 import { prepare } from "./settings";
 import { remapper } from "./swap";

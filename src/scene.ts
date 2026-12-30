@@ -1,9 +1,9 @@
 import * as T from "three";
-import { pose, type Link, type Robot } from "./robot";
+import type { CurvePreset } from "./Analysis";
 import type { RobotLimitConfig } from "./limits";
 import type { Clip } from "./motion";
 import type { Probe } from "./probe";
-import type { CurvePreset } from "./Analysis";
+import { type Link, pose, type Robot } from "./robot";
 export type MeasureMode = "off" | "points" | "ray";
 export type Item = {
 	name: string;

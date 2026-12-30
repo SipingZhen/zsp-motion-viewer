@@ -1,9 +1,9 @@
-import { diagnostic } from "./i18n/diagnostics";
 import { useMemo, useState } from "react";
+import { useLang } from "./i18n";
+import { diagnostic } from "./i18n/diagnostics";
 import { mapping, type Options } from "./motion";
 import type { Fields } from "./motion/adapters";
 import type { Robot } from "./robot";
-import { useLang } from "./i18n";
 export type Request = {
 	name: string;
 	d: Fields;

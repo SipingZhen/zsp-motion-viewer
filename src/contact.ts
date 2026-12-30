@@ -1,6 +1,6 @@
-import { contactMeshes, rigidChecker } from "./studio/selfCollision";
 import * as T from "three";
-import { pose, type Link, type Robot } from "./robot";
+import { type Link, pose, type Robot } from "./robot";
+import { contactMeshes, rigidChecker } from "./studio/selfCollision";
 import type { Item } from "./view";
 
 export type ContactKind = "ground" | "object" | "near" | "self";

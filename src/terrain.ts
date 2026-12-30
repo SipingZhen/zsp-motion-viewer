@@ -130,11 +130,16 @@ export function heightfieldFromGrid(raw: unknown, spacing = 0.1): T.Mesh {
 		!raw.every((row) => Array.isArray(row) && row.length === raw[0].length)
 	)
 		throw Error("Expected a 2D numeric heightfield array");
-	const grid = raw as number[][];
-	const rows = grid.length,
-		cols = grid[0].length;
+	const rows = raw.length,
+		cols = raw[0].length;
 	if (rows * cols > 8_000_000)
 		throw Error("Heightfield exceeds 8 million samples");
+	// Contacts and saved projects must use the same heights as the mesh.
+	const grid = (raw as number[][]).map((row) =>
+		row.every(Number.isFinite)
+			? row
+			: row.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0)),
+	);
 	const geo = new T.PlaneGeometry(
 		(cols - 1) * spacing,
 		(rows - 1) * spacing,
@@ -145,8 +150,7 @@ export function heightfieldFromGrid(raw: unknown, spacing = 0.1): T.Mesh {
 	for (let r = 0; r < rows; r++) {
 		for (let c = 0; c < cols; c++) {
 			const idx = r * cols + c;
-			const z = Number(grid[r][c]);
-			pos.setZ(idx, Number.isFinite(z) ? z : 0);
+			pos.setZ(idx, grid[r][c]);
 		}
 	}
 	geo.computeVertexNormals();

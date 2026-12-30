@@ -1,4 +1,5 @@
 import type { Lang } from "./labels";
+
 // Keep raw parser errors in state so changing languages preserves diagnostic detail.
 const messages: Record<string, string> = {
 	Joined: "拼接动作",

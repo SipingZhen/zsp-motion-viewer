@@ -1,8 +1,8 @@
-import { loadAnalysis, loadBatch, loadDemo } from "./loadModule";
-import { dispose, urdf, type Robot } from "./robot";
 import { BuiltinAssets } from "./builtinMeshes";
+import { loadAnalysis, loadBatch, loadDemo } from "./loadModule";
 import type { Clip } from "./motion";
 import type { MotionInput } from "./motion/settings";
+import { dispose, type Robot, urdf } from "./robot";
 
 export type Demo = "g1" | "bumi" | "human";
 type Clips = { clip: Clip; input?: MotionInput }[];

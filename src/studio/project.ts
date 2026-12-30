@@ -1,25 +1,24 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as T from "three";
-import { zipSync, unzipSync, strToU8, strFromU8 } from "fflate";
-import type { Files } from "../files";
 import type { CurvePreset } from "../Analysis";
+import type { Files } from "../files";
+import { type RobotLimitConfig, validateBounds } from "../limits";
+import type { Proximity } from "../modelLayers";
 import { type Clip, validateClip } from "../motion";
+import type { Blend } from "../motion/editor";
 import {
 	type Library,
-	type Take,
-	take,
 	libraryKey,
 	sourceReference,
+	type Take,
+	take,
 } from "../motion/library";
-
 import type { Folders } from "../motion/settings";
-import { type Robot, loadRobot, mesh, dispose } from "../robot";
-import { type Item, object } from "../scene";
 import { axisDirs, type Probe } from "../probe";
-import { validateBounds, type RobotLimitConfig } from "../limits";
-import type { Blend } from "../motion/editor";
-import type { Proximity } from "../modelLayers";
-import { thresholds, type Thresholds } from "./quality";
+import { dispose, loadRobot, mesh, type Robot } from "../robot";
+import { type Item, object } from "../scene";
 import { withoutOwners } from "./ghost";
+import { type Thresholds, thresholds } from "./quality";
 
 function parseProximity(raw: unknown): Proximity | undefined {
 	if (raw === undefined) return undefined;
@@ -334,6 +333,54 @@ type PackedTake = PackedHistory & {
 	clips: (Omit<Clip, "rows"> & { rows: number[] })[];
 	rows: number[][];
 };
+
+function validInput(input: NonNullable<PackedHistory["input"]>) {
+	return (
+		typeof input.name === "string" &&
+		typeof input.rateSource === "string" &&
+		input.data &&
+		typeof input.data === "object" &&
+		input.overrides &&
+		typeof input.overrides === "object" &&
+		Array.isArray(input.unused) &&
+		input.unused.every((name) => typeof name === "string") &&
+		Array.isArray(input.columns) &&
+		input.columns.every(
+			(entry) =>
+				Array.isArray(entry) &&
+				typeof entry[0] === "string" &&
+				Number.isInteger(entry[1]) &&
+				entry[1] >= -1,
+		) &&
+		[input.base, input.applied].every(
+			(options) =>
+				Array.isArray(options?.keys) &&
+				options.keys.every(
+					(key) => typeof key === "string" && Array.isArray(input.data[key]),
+				) &&
+				Number.isFinite(options.fps) &&
+				options.fps > 0,
+		)
+	);
+}
+
+// Unmapped joints are NaN in memory and null in the project JSON.
+function validSamples(
+	samples: number[][] | undefined,
+	frames: number,
+	joints: number,
+) {
+	return (
+		samples === undefined ||
+		(samples.length === frames &&
+			samples.every(
+				(row) =>
+					row.length === joints &&
+					row.every((v) => Number.isFinite(v) || Number.isNaN(v)),
+			))
+	);
+}
+
 export async function unpack(
 	file: File,
 	createHuman: (signal: AbortSignal) => Promise<Robot>,
@@ -367,12 +414,14 @@ export async function unpack(
 		!project.flags.every((flag: unknown) => typeof flag === "string") ||
 		!["Follow", "Orbit", "Locked"].includes(project.mode) ||
 		typeof project.loop !== "boolean" ||
-		!Number.isInteger(project.blend?.before) ||
-		!Number.isInteger(project.blend?.after) ||
-		typeof project.blend?.mode !== "string" ||
+		![
+			project.blend?.before,
+			project.blend?.after,
+			project.blend?.hold ?? 0,
+		].every((n) => Number.isInteger(n) && n >= 0) ||
+		!["Linear", "Cubic"].includes(project.blend?.mode) ||
 		!Number.isFinite(project.speed) ||
-		!project.speed ||
-		!project.blend
+		!project.speed
 	)
 		throw Error("Invalid project");
 	const owned: T.Object3D[] = [];
@@ -528,16 +577,7 @@ export async function unpack(
 					effort: c.effort?.map((row) => row.map((v) => v ?? NaN)),
 				}));
 				function history(h: PackedHistory, model: Robot) {
-					if (
-						h.input &&
-						(typeof h.input.name !== "string" ||
-							!h.input.data ||
-							!h.input.base ||
-							!h.input.applied ||
-							!h.input.overrides ||
-							!Array.isArray(h.input.unused) ||
-							!Array.isArray(h.input.columns))
-					)
+					if (h.input && !validInput(h.input))
 						throw Error("Invalid motion settings");
 					for (const id of [h.clip, h.original, ...h.past, ...h.future]) {
 						const c = clips[id];
@@ -545,6 +585,9 @@ export async function unpack(
 						if (
 							typeof c.name !== "string" ||
 							typeof c.source !== "string" ||
+							!validSamples(c.velocity, c.rows.length, model.joints.length) ||
+							!validSamples(c.effort, c.rows.length, model.joints.length) ||
+							c.tracks.length !== t.objects.length ||
 							c.tracks.some((track) => typeof track.name !== "string") ||
 							(c.contacts &&
 								(c.contacts.names.some((n) => typeof n !== "string") ||
@@ -644,7 +687,10 @@ export async function unpack(
 		}
 		if (!Array.isArray(project.extras)) throw Error("Invalid project object");
 		const extras: Item[] = [];
-		for (const o of project.extras) extras.push(await restoreItem(o));
+		for (const o of project.extras) {
+			if (o.index !== -1) throw Error("Invalid object binding");
+			extras.push(await restoreItem(o));
+		}
 		signal.throwIfAborted();
 		const group = groups.get(current);
 		if (!group) throw Error("Missing active group");
