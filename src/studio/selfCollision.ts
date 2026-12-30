@@ -13,22 +13,21 @@ import { MeshBVH } from "three-mesh-bvh";
 
 import { type Link, pose, type Robot } from "../robot";
 
-export function contactMeshes(link: Link) {
-	const collMeshes: Mesh[] = [];
-	const visMeshes: Mesh[] = [];
-	link.collision.traverse((o) => {
-		if (o instanceof Mesh && o.geometry?.attributes.position)
-			collMeshes.push(o);
-	});
-	link.visual.traverse((o) => {
+export function contactMeshes(robot: Robot, link: Link) {
+	// Skeletons use generated proxies. Robot visuals never imply a collider.
+	const group = robot.bvhHierarchy || robot.path === "builtin://smpl-human"
+		? link.visual
+		: link.collision;
+	const meshes: Mesh[] = [];
+	group.traverse((o) => {
 		if (
 			o instanceof Mesh &&
 			!(o instanceof SkinnedMesh) &&
 			o.geometry?.attributes.position
 		)
-			visMeshes.push(o);
+			meshes.push(o);
 	});
-	return collMeshes.length ? collMeshes : visMeshes;
+	return meshes;
 }
 
 type Detail = (
@@ -229,7 +228,7 @@ function build(robot: Robot, row: number[]): Checker {
 	const links = new Map(robot.links.map((l) => [l.name, l]));
 	const parts: Part[] = [];
 	for (const l of robot.links) {
-		const shapes = contactMeshes(l)
+		const shapes = contactMeshes(robot, l)
 			.filter((m) => m.geometry.attributes.position.count >= 3)
 			.map((mesh) => ({ mesh, frame: l.node.matrixWorld, box: new Box3() }));
 		if (shapes.length)

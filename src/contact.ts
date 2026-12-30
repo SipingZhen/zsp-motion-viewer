@@ -146,11 +146,11 @@ function getMeshCache(m: T.Mesh): MeshObbCache {
 	return entry;
 }
 
-function collectLinkLocalPoints(link: Link): {
+function collectLinkLocalPoints(robot: Robot, link: Link): {
 	localBox: T.Box3;
 	samples: T.Vector3[];
 } | null {
-	const meshes = contactMeshes(link);
+	const meshes = contactMeshes(robot, link);
 	if (!meshes.length) return null;
 
 	link.node.updateMatrixWorld(true);
@@ -447,7 +447,7 @@ function buildRobotContactCache(
 
 		for (let i = 0; i < robot.links.length; i++) {
 			const link = robot.links[i];
-			const info = collectLinkLocalPoints(link);
+			const info = collectLinkLocalPoints(robot, link);
 			if (!info) continue;
 			const id = parts.length;
 			meshPartIdByLink.set(link.name, id);

@@ -22,8 +22,10 @@ function rig(type = "revolute", pair = false): Robot {
 			axis =
 				type === "prismatic" ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 0, 1);
 		root.add(node);
-		node.add(visual);
 		visual.add(new T.Mesh(new T.BoxGeometry(0.1, 0.1, 0.1)));
+		const collision = visual.clone();
+		collision.visible = false;
+		node.add(visual, collision);
 		return {
 			name: `${side}_foot`,
 			joint: `${side}_joint`,
@@ -37,7 +39,7 @@ function rig(type = "revolute", pair = false): Robot {
 			velocityLimit: 1,
 			parent: "",
 			depth: 0,
-			collision: new T.Group(),
+			collision,
 			frame: new T.AxesHelper(),
 			arrow: new T.ArrowHelper(),
 		};
@@ -319,10 +321,27 @@ it("reflects X-lateral skeletons without swapping the rotation signs twice", () 
 	for (const [i, v] of mirror(flipped, r).rows[0].entries())
 		expect(v).toBeCloseTo(clip.rows[0][i]);
 });
+it("ignores visual-only links in contact, proximity and self-collision checks", async () => {
+	const r = rig("prismatic", true);
+	const items = links(r);
+	r.links[0].collision.clear();
+	pose(r, r.rest);
+	const contacts = detectContacts(r, items, r.rest);
+	expect(contacts.self).toBe(0);
+	expect(contacts.byItem.has(items[0])).toBe(false);
+	expect(contacts.byItem.get(items[1])).toBe("ground");
+	const row = r.rest.slice();
+	row[8] = 0.11;
+	pose(r, row);
+	expect(detectContacts(r, items, row).near).toBe(0);
+	const report = await scan(motion(r), r, undefined, thresholds, signal());
+	expect(report.self).toEqual({ mode: "none", frames: 0, pairs: 0 });
+});
+
 it("merges consecutive mesh collisions, separates re-entry and preserves the displayed pose and index", async () => {
 	const r = rig("prismatic", true),
 		c = motion(r, [0, 0.1, 0.2, 0.3, 0.4]);
-	const mesh = r.links[0].visual.children[0] as T.Mesh;
+	const mesh = r.links[0].collision.children[0] as T.Mesh;
 	const before = mesh.geometry.index?.array.slice();
 	[0.102, 0.09, 0.07, 0.12, 0.08].forEach((v, i) => {
 		c.rows[i][8] = v;
@@ -358,8 +377,7 @@ it("uses collision geometry even when hidden and rejects overlapping bounds for 
 	const r = rig("prismatic", true),
 		c = motion(r, [0, 0.1]);
 	for (const l of r.links) {
-		l.node.add(l.collision);
-		l.collision.visible = false;
+		l.collision.clear();
 		l.collision.add(new T.Mesh(new T.SphereGeometry(0.02)));
 	}
 	r.links[1].collision.position.y = 0.035;
@@ -371,7 +389,7 @@ it("uses collision geometry even when hidden and rejects overlapping bounds for 
 });
 it("detects full containment and skips directly connected links", async () => {
 	const r = rig("prismatic", true);
-	r.links[1].visual.scale.setScalar(0.3);
+	r.links[1].collision.scale.setScalar(0.3);
 	const report = await scan(motion(r, [0]), r, undefined, thresholds, signal());
 	expect(report.self.frames).toBe(1);
 	const parent = rig("prismatic", true);
@@ -443,6 +461,7 @@ it("filters fixed covers and caps hip proximity without suppressing collisions",
 		type: "root",
 		node: r.root,
 		visual: new T.Group(),
+		collision: new T.Group(),
 	};
 	cover.name = "pelvis_contour_link";
 	cover.type = "fixed";
@@ -472,6 +491,7 @@ it("uses the smaller of the assembly cap and selected distance", () => {
 		type: "root",
 		node: r.root,
 		visual: new T.Group(),
+		collision: new T.Group(),
 	};
 	const pitch = {
 		...base,
