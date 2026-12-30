@@ -156,7 +156,7 @@ it("prefers a configured order to heuristics but keeps named and manually mapped
 	expect(manual.clip.rows[0].slice(7)).toEqual([1, 2, 0]);
 });
 
-it("compares Python and model orders before trying other permutations", () => {
+it("uses Python order unless only the model order fits", () => {
 	const robot = rig("hip", "knee", "shoulder");
 	robot.joints[1].depth = 2;
 	robot.joints[1].min = 0;
@@ -171,9 +171,7 @@ it("compares Python and model orders before trying other permutations", () => {
 	expect(order([0.1, 0.2, 0.3])).toEqual([1, 0, 2]); // both fit
 	expect(order([1, -1, 0])).toEqual([1, 0, 2]); // only Python fits
 	expect(order([-1, 1, 0])).toEqual([0, 1, 2]); // only model fits
-	expect(order([0, -1, 1])).toEqual([0, 2, 1]); // only breadth first fits
-	expect(order([-1, -1, -1])).toEqual([0, 1, 2]); // no clear winner
-	robot.joints[1].depth = 1;
-	expect(order([1, -1, 0.55])).toEqual([1, 0, 2]); // small outlier vs large violations
-	expect(order([-0.8, -1, 0])).toEqual([0, 1, 2]); // similarly poor fits
+	expect(order([0, -1, 1])).toEqual([1, 0, 2]); // neither fits, even though breadth first would
+	expect(order([-1, -1, -1])).toEqual([1, 0, 2]); // both fail equally
+	expect(order([-1, -0.05, 0])).toEqual([1, 0, 2]); // model still exceeds limits
 });

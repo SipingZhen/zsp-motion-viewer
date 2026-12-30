@@ -280,7 +280,7 @@ export function jointOrder(
 		const values = samples.map((r) => r[offset + i]);
 		return [Math.min(...values), Math.max(...values)];
 	});
-	function excess(i: number, col: number) {
+	function withinLimits(i: number, col: number) {
 		const j = joints[i];
 		const scale =
 			j.type === "prismatic"
@@ -290,25 +290,20 @@ export function jointOrder(
 					: 1;
 		const eps = j.type === "prismatic" ? 0.001 : 0.01;
 		const [lo, hi] = ranges[col];
-		// Express excess in tolerance units so metres and radians can be compared.
 		return (
-			Math.max(
-				0,
-				(j.min ?? -Infinity) - eps - lo * scale,
-				hi * scale - ((j.max ?? Infinity) + eps),
-			) / eps
+			lo * scale >= (j.min ?? -Infinity) - eps &&
+			hi * scale <= (j.max ?? Infinity) + eps
 		);
 	}
 	const fits = (order: JointOrder) =>
-		order.map.every((col, i) => excess(i, col) === 0);
-	// Check the two declared orders before searching. Python wins ties.
+		order.map.every((col, i) => withinLimits(i, col));
+	// Prefer the configured order unless only the model order fits.
 	if (python) {
-		if (fits(python)) return { choices, selected: python };
-		if (fits(fallback.selected)) return fallback;
+		if (!fits(python) && fits(fallback.selected)) return fallback;
+		return { choices, selected: python };
 	}
-	if (!canSearch) return fallback;
 	const allowed = joints.map((_, i) =>
-		ranges.map((_, col) => excess(i, col) === 0),
+		ranges.map((_, col) => withinLimits(i, col)),
 	);
 	// A unique assignment can also be found without a known robot convention.
 	const available = allowed.map(
@@ -329,18 +324,6 @@ export function jointOrder(
 	)
 		choices.push({ name: "Joint limits", map: unique });
 	const valid = choices.filter(fits);
-	if (!valid.length && python) {
-		// Even the right layout can contain outliers. Require a clear gap
-		// before choosing a layout that still exceeds mechanical limits.
-		const ranked = choices
-			.map((choice) => ({
-				choice,
-				error: choice.map.reduce((sum, col, i) => sum + excess(i, col), 0),
-			}))
-			.sort((a, b) => a.error - b.error);
-		if (ranked.length > 1 && ranked[0].error * 2 < ranked[1].error)
-			return { choices, selected: ranked[0].choice };
-	}
 	if (valid.length === 1) return { choices, selected: valid[0] };
 	if (
 		valid.length > 1 &&
