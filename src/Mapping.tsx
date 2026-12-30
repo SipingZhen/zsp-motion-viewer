@@ -211,7 +211,7 @@ export function Mapping({ request }: { request: Request }) {
 			)}
 			<small>
 				{t(
-					"For unnamed joints, check the .py and model orders first. Prefer .py if both or neither fit. Unmapped joints stay at rest.",
+					"Check units and order. If several orders fit, the model order is used. Unmapped joints stay at rest.",
 				)}
 			</small>
 			{error && <p className="warning">{diagnostic(error, lang)}</p>}

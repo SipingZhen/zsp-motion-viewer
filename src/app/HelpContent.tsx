@@ -41,7 +41,7 @@ const sectionsZh: HelpSection[] = [
 			},
 			{
 				lead: "地形、物体与机器人配置",
-				body: "支持导入 OBJ / GLTF / GLB / DAE / STL 静态物体、SDF 场景及高度场 .npy 地形。拖入或点击机器人面板的「.py」按钮，可加载 Isaac Lab 机器人配置，自动提取关节位置与速度限位。动作没有关节名时，先检查 .py 配置顺序和模型原始顺序。两者都符合或都不符合限位时，使用 .py 顺序。",
+				body: "支持导入 OBJ / GLTF / GLB / DAE / STL 静态物体、SDF 场景及高度场 .npy 地形。拖入或点击机器人面板的「.py」按钮，可加载 Isaac Lab 机器人配置，自动提取关节位置与速度限位。如果配置中有完整匹配的关节名称列表，新导入的无关节名动作会按该顺序排列。",
 			},
 			{
 				lead: "动作设置与字段映射",
@@ -129,7 +129,7 @@ const sectionsEn: HelpSection[] = [
 			},
 			{
 				lead: "Terrain, objects & robot configs",
-				body: "Import OBJ / GLTF / GLB / DAE / STL meshes, SDF scenes, or heightfield .npy grids. Drop an Isaac Lab .py config (or click .py in the Robot tab) to apply joint position and velocity limits. For unnamed motions, the viewer checks the .py and model orders against joint limits. It uses the .py order when both fit or neither fits.",
+				body: "Import OBJ / GLTF / GLB / DAE / STL meshes, SDF scenes, or heightfield .npy grids. Drop an Isaac Lab .py config (or click .py in the Robot tab) to apply joint position and velocity limits. A complete matching joint list sets the order for new motions without joint names.",
 			},
 			{
 				lead: "Motion settings & field mapping",

@@ -249,7 +249,6 @@ export function jointOrder(
 			d.pose_aa !== undefined)
 	)
 		return fallback;
-	let python: JointOrder | undefined;
 	if (configuredOrder?.length === columns && columns === joints.length) {
 		const selected: JointOrder = {
 			name: "Python config",
@@ -262,14 +261,15 @@ export function jointOrder(
 				)
 			)
 				choices.unshift(selected);
-			python = selected;
+			return { choices, selected };
 		}
 	}
-	const canSearch =
-		joints.length >= 2 &&
-		joints.length <= 96 &&
-		!joints.some((j) => j.mimic || j.eulerAxis);
-	if (!canSearch && !python) return fallback;
+	if (
+		joints.length < 2 ||
+		joints.length > 96 ||
+		joints.some((j) => j.mimic || j.eulerAxis)
+	)
+		return fallback;
 	const count = Math.min(48, rows.length);
 	const samples = Array.from(
 		{ length: count },
@@ -280,8 +280,7 @@ export function jointOrder(
 		const values = samples.map((r) => r[offset + i]);
 		return [Math.min(...values), Math.max(...values)];
 	});
-	function withinLimits(i: number, col: number) {
-		const j = joints[i];
+	const allowed = joints.map((j) => {
 		const scale =
 			j.type === "prismatic"
 				? opt.scale
@@ -289,22 +288,10 @@ export function jointOrder(
 					? Math.PI / 180
 					: 1;
 		const eps = j.type === "prismatic" ? 0.001 : 0.01;
-		const [lo, hi] = ranges[col];
-		return (
-			lo * scale >= (j.min ?? -Infinity) - eps &&
-			hi * scale <= (j.max ?? Infinity) + eps
+		return ranges.map(
+			([lo, hi]) => !(lo * scale < j.min - eps || hi * scale > j.max + eps),
 		);
-	}
-	const fits = (order: JointOrder) =>
-		order.map.every((col, i) => withinLimits(i, col));
-	// Prefer the configured order unless only the model order fits.
-	if (python) {
-		if (!fits(python) && fits(fallback.selected)) return fallback;
-		return { choices, selected: python };
-	}
-	const allowed = joints.map((_, i) =>
-		ranges.map((_, col) => withinLimits(i, col)),
-	);
+	});
 	// A unique assignment can also be found without a known robot convention.
 	const available = allowed.map(
 		(row) => new Set(row.flatMap((ok, i) => (ok ? [i] : []))),
@@ -323,7 +310,7 @@ export function jointOrder(
 		!choices.some((c) => c.map.every((v, i) => v === unique[i]))
 	)
 		choices.push({ name: "Joint limits", map: unique });
-	const valid = choices.filter(fits);
+	const valid = choices.filter((c) => c.map.every((col, i) => allowed[i][col]));
 	if (valid.length === 1) return { choices, selected: valid[0] };
 	if (
 		valid.length > 1 &&

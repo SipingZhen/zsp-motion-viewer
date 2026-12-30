@@ -335,8 +335,8 @@ const zhDict = {
 	Unused: "未使用",
 	"Columns stay fixed. Drag a joint or use ↑ / ↓ to move it.":
 		"左侧为关节数据列号。拖动关节名，或用 ↑ / ↓ 调整顺序。",
-	"For unnamed joints, check the .py and model orders first. Prefer .py if both or neither fit. Unmapped joints stay at rest.":
-		"无关节名时先检查 .py 和模型顺序，两者都符合或都不符合时使用 .py。未映射关节保持初始姿态。",
+	"Check units and order. If several orders fit, the model order is used. Unmapped joints stay at rest.":
+		"请确认单位和顺序。无关节名且多种排列都符合时，沿用模型原始顺序。未映射关节保持初始姿态。",
 	Cancel: "取消",
 	"Add as new clip": "添加为新动作片段",
 

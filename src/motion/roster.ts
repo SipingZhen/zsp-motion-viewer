@@ -45,7 +45,7 @@ export function robotForMotion<T extends Pick<Robot, "path">>(
 		const folder = model.path.slice(0, model.path.lastIndexOf("/") + 1);
 		const dir = path.startsWith(folder)
 			? folder
-			: folder.replace(/(^|\/)(?:urdf|mjcf|mujoco|xml)\/$/i, "$1");
+			: folder.replace(/(^|\/)(?:urdf|mjcf|mujoco|xml|meshes)\/$/i, "$1");
 		if (!path.startsWith(dir) || dir.length < longest) continue;
 		match = dir.length === longest ? undefined : model;
 		longest = dir.length;

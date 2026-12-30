@@ -156,7 +156,7 @@ it("prefers a configured order to heuristics but keeps named and manually mapped
 	expect(manual.clip.rows[0].slice(7)).toEqual([1, 2, 0]);
 });
 
-it("uses Python order unless only the model order fits", () => {
+it("always uses Python order when configured without running heuristics", () => {
 	const robot = rig("hip", "knee", "shoulder");
 	robot.joints[1].depth = 2;
 	robot.joints[1].min = 0;
@@ -168,10 +168,9 @@ it("uses Python order unless only the model order fits", () => {
 				.input,
 			robot,
 		);
-	expect(order([0.1, 0.2, 0.3])).toEqual([1, 0, 2]); // both fit
-	expect(order([1, -1, 0])).toEqual([1, 0, 2]); // only Python fits
-	expect(order([-1, 1, 0])).toEqual([0, 1, 2]); // only model fits
-	expect(order([0, -1, 1])).toEqual([1, 0, 2]); // neither fits, even though breadth first would
-	expect(order([-1, -1, -1])).toEqual([1, 0, 2]); // both fail equally
-	expect(order([-1, -0.05, 0])).toEqual([1, 0, 2]); // model still exceeds limits
+	expect(order([0.1, 0.2, 0.3])).toEqual([1, 0, 2]);
+	expect(order([1, -1, 0])).toEqual([1, 0, 2]);
+	expect(order([-1, 1, 0])).toEqual([1, 0, 2]);
+	expect(order([0, -1, 1])).toEqual([1, 0, 2]);
+	expect(order([-1, -1, -1])).toEqual([1, 0, 2]);
 });

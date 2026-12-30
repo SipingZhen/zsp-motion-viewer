@@ -50,6 +50,9 @@ it("prefers motions beside a scene over another model in the same package", () =
 	expect(robotForMotion("arm/mjcf/run.json", models)).toBe(scene);
 	expect(robotForMotion("arm/urdf/run.json", models)).toBe(urdf);
 	expect(robotForMotion("arm/run.json", models)).toBeUndefined();
+
+	const meshUrdf = model("bumi_v2_2/meshes/bumi_v2.urdf");
+	expect(robotForMotion("bumi_v2_2/bumi.py", [meshUrdf])).toBe(meshUrdf);
 });
 
 it("remaps derived clips when copying a library and remembers missing sources", () => {
