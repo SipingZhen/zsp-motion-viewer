@@ -37,13 +37,10 @@ export function startVideo(
 			videoBitsPerSecond: 8000000,
 		});
 		let error = "";
-		recorder.ondataavailable = (e) => {
-			if (e.data.size) chunks.push(e.data);
-		};
-		recorder.onerror = () => {
-			error = "Video encoding failed";
-		};
-		recorder.onstop = () => {
+		let finished = false;
+		const finish = () => {
+			if (finished) return;
+			finished = true;
 			cleanup();
 			if (!error && chunks.length)
 				download(
@@ -53,9 +50,19 @@ export function startVideo(
 				);
 			done(error || (!chunks.length ? "Empty recording" : undefined));
 		};
+		recorder.ondataavailable = (e) => {
+			if (e.data.size) chunks.push(e.data);
+		};
+		recorder.onerror = () => {
+			error = "Video encoding failed";
+			if (recorder.state !== "inactive") recorder.stop();
+			else finish();
+		};
+		recorder.onstop = finish;
 		recorder.start(1000);
 		return {
 			frame() {
+				if (!source.width || !source.height) return;
 				const ratio = Math.min(
 					canvas.width / source.width,
 					canvas.height / source.height,

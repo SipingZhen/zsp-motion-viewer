@@ -72,3 +72,26 @@ it("samples ray distance continuously across motion frames with NaN on misses", 
 	expect(res.values[1]).toBeCloseTo(1.88, 3);
 	expect(Number.isNaN(res.values[2])).toBe(true);
 });
+
+it("ignores meshes inside hidden visual groups during ray probing", () => {
+	const visual = new T.Group();
+	const part = new T.Group();
+	part.visible = false;
+	part.add(primitive(false));
+	visual.add(part);
+	const hidden = object("HiddenPart", visual, -1);
+	hidden.body.position.set(2, 0, 1);
+	hidden.body.updateMatrixWorld(true);
+
+	const probe: Probe = {
+		id: 3,
+		name: "Probe 3",
+		origin: { local: new T.Vector3(0, 0, 1) },
+		rotation: [0, 0, 0],
+		frame: "world",
+		dir: "+X",
+		includeGround: false,
+		skipOrigin: true,
+	};
+	expect(castProbe(probe, [hidden]).hit).toBeUndefined();
+});

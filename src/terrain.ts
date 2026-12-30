@@ -99,7 +99,7 @@ export async function loadSdf(
 							geom.querySelector("scale")?.textContent,
 							[1, 1, 1],
 						);
-						obj.scale.set(sx, sy, sz);
+						obj.scale.multiply(new T.Vector3(sx, sy, sz));
 					}
 				}
 				if (obj) {
@@ -126,7 +126,8 @@ export function heightfieldFromGrid(raw: unknown, spacing = 0.1): T.Mesh {
 		!Array.isArray(raw) ||
 		raw.length < 2 ||
 		!Array.isArray(raw[0]) ||
-		raw[0].length < 2
+		raw[0].length < 2 ||
+		!raw.every((row) => Array.isArray(row) && row.length === raw[0].length)
 	)
 		throw Error("Expected a 2D numeric heightfield array");
 	const grid = raw as number[][];

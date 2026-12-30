@@ -5,6 +5,7 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { type Files, mjcfPattern, resolve } from "./files";
 export function dispose(o: T.Object3D) {
 	o.traverse((x) => {
+		if (x instanceof T.SkinnedMesh) x.skeleton?.dispose();
 		if (x instanceof T.Mesh || x instanceof T.Line) {
 			x.geometry.dispose();
 			for (const m of [x.material].flat()) {
@@ -332,6 +333,7 @@ export function pose(robot: Robot, row: number[]) {
 	}
 	robot.root.updateMatrixWorld(true);
 }
+const _lowestVertex = new T.Vector3();
 export function lowest(group: T.Object3D) {
 	let low = Infinity;
 	group.traverse((x) => {
@@ -339,11 +341,23 @@ export function lowest(group: T.Object3D) {
 		const p = x.geometry.getAttribute("position");
 		if (!p) return;
 		const m = x.matrixWorld.elements;
-		for (let i = 0; i < p.count; i++)
-			low = Math.min(
-				low,
-				p.getX(i) * m[2] + p.getY(i) * m[6] + p.getZ(i) * m[10] + m[14],
-			);
+		if (x instanceof T.SkinnedMesh && x.skeleton) {
+			x.skeleton.update();
+			for (let i = 0; i < p.count; i++) {
+				x.getVertexPosition(i, _lowestVertex);
+				const z =
+					_lowestVertex.x * m[2] +
+					_lowestVertex.y * m[6] +
+					_lowestVertex.z * m[10] +
+					m[14];
+				if (Number.isFinite(z) && z < low) low = z;
+			}
+			return;
+		}
+		for (let i = 0; i < p.count; i++) {
+			const z = p.getX(i) * m[2] + p.getY(i) * m[6] + p.getZ(i) * m[10] + m[14];
+			if (Number.isFinite(z) && z < low) low = z;
+		}
 	});
 	return low;
 }
@@ -369,8 +383,7 @@ export function linkNodes(base: T.Group, axis: T.Vector3) {
 }
 
 export async function loadRobot(files: Files, path: string) {
-	if (mjcfPattern.test(path))
-		return (await import("./mjcf")).mjcf(files, path);
+	if (mjcfPattern.test(path)) return (await import("./mjcf")).mjcf(files, path);
 	return urdf(files, path);
 }
 
@@ -586,6 +599,7 @@ export async function urdf(
 		throw Error("Disconnected links or cycle in URDF");
 	await Promise.all(jobs);
 	const byJoint = new Map(joints.map((j) => [j.joint, j]));
+	const invalidMimic: Link[] = [];
 	for (const j of joints) {
 		if (!j.mimic) continue;
 		const seen = new Set<string>([j.joint]);
@@ -594,10 +608,11 @@ export async function urdf(
 			seen.add(cur.joint);
 			cur = byJoint.get(cur.mimic.joint);
 		}
-		if (!cur || seen.has(cur.joint)) {
-			j.mimic = undefined;
-			warnings.push(`Mimic constraint ignored: ${j.joint}`);
-		}
+		if (!cur || seen.has(cur.joint)) invalidMimic.push(j);
+	}
+	for (const j of invalidMimic) {
+		j.mimic = undefined;
+		warnings.push(`Mimic constraint ignored: ${j.joint}`);
 	}
 	const rest = [
 		0,

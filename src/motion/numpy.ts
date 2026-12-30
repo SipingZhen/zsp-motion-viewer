@@ -149,8 +149,7 @@ export function decodeStridedTypedArray(
 		throw Error(`Unsupported NumPy array ${dtype}`);
 	if (count === 0) return [];
 	let maxIndex = storageOffset;
-	for (let d = 0; d < shape.length; d++)
-		maxIndex += (shape[d] - 1) * stride[d];
+	for (let d = 0; d < shape.length; d++) maxIndex += (shape[d] - 1) * stride[d];
 	if ((maxIndex + 1) * width > bytes.byteLength)
 		throw Error(`Unsupported NumPy array ${dtype}`);
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -183,14 +182,18 @@ export function npyWithShape(bytes: Uint8Array): {
 } {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	if (
+		bytes.byteLength < 10 ||
 		bytes[0] !== 147 ||
 		new TextDecoder().decode(bytes.subarray(1, 6)) !== "NUMPY"
 	)
 		throw Error("Invalid NPY header");
-	const v = bytes[6],
-		start = v === 1 ? 10 : 12;
+	const v = bytes[6];
+	if (v < 1 || v > 3) throw Error("Invalid NPY header");
+	const start = v === 1 ? 10 : 12;
+	if (bytes.byteLength < start) throw Error("Invalid NPY header");
 	const offset =
 		start + (v === 1 ? view.getUint16(8, true) : view.getUint32(8, true));
+	if (offset > bytes.byteLength) throw Error("Invalid NPY header");
 	const header = new TextDecoder().decode(bytes.subarray(start, offset));
 	const shape =
 		header

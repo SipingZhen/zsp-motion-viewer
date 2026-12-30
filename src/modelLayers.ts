@@ -27,6 +27,14 @@ export function modelLayers() {
 		const has = (n: string) => s.flags.includes(n);
 		const changed = prev?.items !== s.items;
 		if (changed) {
+			if (prev?.flags.includes("Contacts"))
+				applyContactVisuals(
+					prev.robot,
+					prev.items,
+					undefined,
+					undefined,
+					contactMarkers,
+				);
 			group.clear();
 			if (s.robot) group.add(s.robot.root);
 			for (const item of s.items) if (!item.link) group.add(item.body);
@@ -119,5 +127,17 @@ export function modelLayers() {
 			);
 		}
 	}
-	return { root, group, update };
+	function clear(prev?: ModelView) {
+		if (prev?.flags.includes("Contacts"))
+			applyContactVisuals(
+				prev.robot,
+				prev.items,
+				undefined,
+				undefined,
+				contactMarkers,
+			);
+		group.clear();
+		contactMarkers.clear();
+	}
+	return { root, group, update, clear };
 }

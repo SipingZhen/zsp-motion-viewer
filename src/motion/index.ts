@@ -230,6 +230,7 @@ export function inspect(d: Fields, robot: Robot) {
 	const packed7 =
 		!!joint &&
 		!pos &&
+		(!Array.isArray(names) || names.length !== jointCols) &&
 		extraCols >= 0 &&
 		extraCols % 7 === 0 &&
 		extraCols <= 7 * 16;
@@ -259,8 +260,10 @@ export function inspect(d: Fields, robot: Robot) {
 		String(d.packed_order) === "quat-pos" || (!d.packed_order && quatFirst)
 			? "quat-pos"
 			: "pos-quat";
+	const rotCols = matrix(d[rot])[0]?.length ?? 0;
 	const isRotvec =
-		matrix(d[rot])[0]?.length === 3 &&
+		rotCols >= 3 &&
+		rotCols % 3 === 0 &&
 		[
 			"root_rot_aa",
 			"root_aa",
@@ -405,7 +408,8 @@ export function convert(
 	const used = map.filter((i) => i >= 0);
 	if (
 		joint.length &&
-		(!used.length ||
+		((!used.length &&
+			!(o.packed && robot.joints.length === 0 && packedJointCols === 0)) ||
 			new Set(used).size !== used.length ||
 			used.some((i) => i >= packedJointCols))
 	)
@@ -540,14 +544,14 @@ export function convert(
 			v.toArray(out);
 		}
 		if (q) {
-			if (order === "rpy" && q.length === 3) {
+			if (order === "rpy" && q.length >= 3) {
 				const scale = o.unit === "deg" ? Math.PI / 180 : 1;
 				q = new Quaternion()
 					.setFromEuler(
 						new Euler(q[0] * scale, q[1] * scale, q[2] * scale, "ZYX"),
 					)
 					.toArray();
-			} else if (order === "rotvec" && q.length === 3) {
+			} else if (order === "rotvec" && q.length >= 3) {
 				const scale = o.unit === "deg" ? Math.PI / 180 : 1;
 				const ax = new Vector3(q[0] * scale, q[1] * scale, q[2] * scale);
 				const angle = ax.length();

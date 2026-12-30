@@ -31,7 +31,7 @@ import {
 } from "../motion/adapters";
 import { type Blend, type Change, defaultBlend, edit } from "../motion/editor";
 import { InvalidSeries } from "../motion/fields";
-import { readMotion, runWorker } from "../motion/importer";
+import { readMotion, runWorker, WorkerUnavailable } from "../motion/importer";
 import {
 	bindRobot,
 	bvhView,
@@ -125,6 +125,7 @@ export function App() {
 			name: string;
 		}>(),
 		[mode, setMode] = useState("Orbit");
+	const probeCounter = useRef(0);
 	const [meshFile, previewMesh] = useState<Source>();
 	const [sliders, setSliders] = useState(true);
 	const [notice, message] = useState("");
@@ -296,7 +297,8 @@ export function App() {
 		if (!probe) return;
 		const id = ++sequence;
 		const base = probe.origin.item?.name ?? "World";
-		const name = `Ray ${savedProbes.length + 1} · ${base} ${probe.dir}`;
+		const num = ++probeCounter.current;
+		const name = `Ray ${num} · ${base} ${probe.dir}`;
 		const snapshot: Probe = {
 			...probe,
 			id,
@@ -404,6 +406,7 @@ export function App() {
 	}
 	function activate(i: number, at = 0) {
 		lastEdit.current = undefined;
+		setRecordRequest(undefined);
 		setSliders(i === 0);
 		setPoseDrag("locked");
 		setBlend((b) => ({ ...b, hold: 0 }));
@@ -465,18 +468,46 @@ export function App() {
 					if (skeleton) {
 						// A manually mapped SMPL clip has no inverse BVH retargeting.
 						const groups = sessionGroups();
-						const group =
-							groups.get(rigKey(robot)) ?? bindRobot(robot, undefined, folders);
-						openGroup(
-							groups,
-							{
-								...group,
-								takes: [...group.takes, added],
-								index: group.takes.length,
-								frame: 0,
-							},
-							true,
-						);
+						const existing = groups.get(rigKey(robot));
+						if (existing) {
+							openGroup(
+								groups,
+								{
+									...existing,
+									takes: [...existing.takes, added],
+									index: existing.takes.length,
+									frame: 0,
+								},
+								true,
+							);
+						} else {
+							const { token, signal } = beginJob();
+							loading("Loading Human Model");
+							void createDefaultHuman(signal)
+								.then((fresh) => {
+									if (token !== job.current) {
+										dispose(fresh.root);
+										return;
+									}
+									const group = bindRobot(fresh, undefined, folders);
+									openGroup(
+										groups,
+										{
+											...group,
+											takes: [...group.takes, added],
+											index: group.takes.length,
+											frame: 0,
+										},
+										true,
+									);
+								})
+								.catch((e) => {
+									if (token === job.current) show(String(e));
+								})
+								.finally(() => {
+									if (token === job.current) loading("");
+								});
+						}
 					} else {
 						setTakes((list) => [...list, added]);
 						activate(takes.length);
@@ -513,16 +544,25 @@ export function App() {
 		shelf.delete(libraryKey(group));
 
 		const index = Math.min(group.index, group.takes.length - 1);
-		const list = group.takes.map((t) =>
-			t.input && !restoring ? reconfigure(t, group.robot, folders) : t,
-		);
+		let noticeMsg = "";
+		const list = group.takes.map((t) => {
+			if (!t.input || restoring) return t;
+			try {
+				return reconfigure(t, group.robot, folders);
+			} catch (e) {
+				noticeMsg ||= `Settings unchanged · ${String(e)}`;
+				return t;
+			}
+		});
 		setLibraries(shelf);
 		setSkeleton(group.skeleton);
 		setLimitConfig(group.limits);
 		setAlternateLimits(group.alternateLimits);
+		setRecordRequest(undefined);
 		if (robot !== group.robot) {
 			setRobot(group.robot);
 			setGhosts(initialGhosts);
+			probeCounter.current = 0;
 			setSavedProbes([]);
 			expand(false);
 			setMode("Orbit");
@@ -531,7 +571,7 @@ export function App() {
 		setTakes(list);
 		activate(index, Math.min(group.frame, list[index].clip.rows.length - 1));
 		setTab(motionTab ? "Motion" : "Robot");
-		message("");
+		message(noticeMsg);
 	}
 	function openMesh(src: Source) {
 		p.play(false);
@@ -617,7 +657,9 @@ export function App() {
 		setRobot(undefined);
 		setLimitConfig(undefined);
 		setAlternateLimits(undefined);
+		probeCounter.current = 0;
 		setSavedProbes([]);
+		setRecordRequest(undefined);
 		warn([]);
 		message("");
 		setTab("Robot");
@@ -793,6 +835,8 @@ export function App() {
 		const errors: string[] = [];
 		const groups = sessionGroups();
 		const staged = new Set<Robot>();
+		const objects: Item[] = [];
+		let committedObjects = false;
 		const added = new Set<string>();
 		let primary: string | undefined;
 		let fallback: string | undefined;
@@ -904,7 +948,6 @@ export function App() {
 			const usedMeshes = new Set<string>([
 				...imported.flatMap((m) => [...(m.usedMeshes ?? [])]),
 			]);
-			const objects: Item[] = [];
 			for (const path of sdfs) {
 				loading(`Opening ${path}`);
 				try {
@@ -913,7 +956,10 @@ export function App() {
 						path,
 						usedMeshes,
 					);
-					if (token !== job.current) return;
+					if (token !== job.current) {
+						dispose(geo);
+						return;
+					}
 					objects.push(object(path.split("/").pop() || path, geo, -1));
 				} catch (e) {
 					errors.push(`${path} · ${String(e)}`);
@@ -927,7 +973,10 @@ export function App() {
 				try {
 					const dependencies = new Set<string>();
 					const geo = await mesh(files, path, dependencies);
-					if (token !== job.current) return;
+					if (token !== job.current) {
+						dispose(geo);
+						return;
+					}
 					objects.push(object(path, geo, -1, { files, path, dependencies }));
 				} catch (e) {
 					errors.push(`${path} · ${String(e)}`);
@@ -1134,6 +1183,7 @@ export function App() {
 				);
 			}
 			if (objects.length) {
+				committedObjects = true;
 				setExtras((list) => [...list, ...objects]);
 				if (!motionCount && !bvhs.length && !robots.length) {
 					choose(objects[0]);
@@ -1222,6 +1272,7 @@ export function App() {
 		} catch (e) {
 			errors.push(String(e));
 		} finally {
+			if (!committedObjects) for (const o of objects) dispose(o.body);
 			for (const model of staged)
 				if (!retained.current.has(model)) dispose(model.root);
 			if (token === job.current) {
@@ -1248,13 +1299,26 @@ export function App() {
 					bvhHierarchy: robot.bvhHierarchy,
 					joints: robot.joints.map(({ joint, type }) => ({ joint, type })),
 				};
-				data = await runWorker<string | Uint8Array>(
-					new Worker(new URL("../motion/exportWorker.ts", import.meta.url), {
-						type: "module",
-					}),
-					{ clip, model, ext },
-					signal,
-				);
+				try {
+					let worker: Worker;
+					try {
+						worker = new Worker(
+							new URL("../motion/exportWorker.ts", import.meta.url),
+							{ type: "module" },
+						);
+					} catch (error) {
+						throw new WorkerUnavailable(String(error));
+					}
+					data = await runWorker<string | Uint8Array>(
+						worker,
+						{ clip, model, ext },
+						signal,
+					);
+				} catch (error) {
+					if (signal.aborted || !(error instanceof WorkerUnavailable))
+						throw error;
+					data = output(clip, robot, ext);
+				}
 				signal.throwIfAborted();
 			} else data = output(clip, robot, ext);
 		} catch (e) {
@@ -1697,6 +1761,7 @@ export function App() {
 				empty={empty}
 				canUndo={active.past.length > 0}
 				canRedo={active.future.length > 0}
+				canCompare={active.past.length > 0 || active.clip !== active.original}
 				compare={compare}
 				robotName={robot?.name}
 				motionWorkspace={current > 0}
@@ -1807,9 +1872,7 @@ export function App() {
 								selected.source,
 							);
 							patch({
-								objects: active.objects.map((t) =>
-									t === o ? replacement : t,
-								),
+								objects: active.objects.map((t) => (t === o ? replacement : t)),
 							});
 							setExtras(extras.filter((i) => i !== selected));
 							choose(replacement);
@@ -1988,6 +2051,11 @@ export function App() {
 									setSavedProbes((list) => list.filter((x) => x.id !== id))
 								}
 								recordRequest={recordRequest}
+								onRecordHandled={(key) =>
+									setRecordRequest((cur) =>
+										cur?.key === key ? undefined : cur,
+									)
+								}
 								focus={() => view.current?.focus(selected)}
 								select={select}
 							/>

@@ -22,11 +22,7 @@ export type EffectiveJointLimits = {
 	effortLimit?: number;
 };
 
-type PyValue =
-	| number
-	| string
-	| PyValue[]
-	| { [key: string]: PyValue };
+type PyValue = number | string | PyValue[] | { [key: string]: PyValue };
 
 function stripComments(source: string) {
 	let out = "";
@@ -63,7 +59,12 @@ function stripComments(source: string) {
 	return out;
 }
 
-function findMatching(src: string, openIndex: number, open: string, close: string) {
+function findMatching(
+	src: string,
+	openIndex: number,
+	open: string,
+	close: string,
+) {
 	let depth = 0;
 	let i = openIndex;
 	while (i < src.length) {
@@ -129,7 +130,9 @@ function splitTopLevel(src: string, sep = ",") {
 
 function parseStringLiteral(raw: string): string | undefined {
 	const s = raw.trim();
-	const m = s.match(/^[rRuUbB]*("""[\s\S]*"""|'''[\s\S]*'''|"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*')$/);
+	const m = s.match(
+		/^[rRuUbB]*("""[\s\S]*"""|'''[\s\S]*'''|"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*')$/,
+	);
 	if (!m) return undefined;
 	const rawPrefix = /^[rR]/.test(s);
 	const body = m[1];
@@ -144,7 +147,10 @@ function parseStringLiteral(raw: string): string | undefined {
 	});
 }
 
-function evalNumber(expr: string, env: Map<string, PyValue>): number | undefined {
+function evalNumber(
+	expr: string,
+	env: Map<string, PyValue>,
+): number | undefined {
 	const tokens = expr
 		.trim()
 		.match(
@@ -170,22 +176,22 @@ function evalNumber(expr: string, env: Map<string, PyValue>): number | undefined
 		return left;
 	}
 	function parseMul(): number | undefined {
-		let left = parsePow();
+		let left = parseUnary();
 		if (left === undefined) return undefined;
 		while (peek() === "*" || peek() === "/") {
 			const op = next();
-			const right = parsePow();
+			const right = parseUnary();
 			if (right === undefined) return undefined;
 			left = op === "*" ? left * right : left / right;
 		}
 		return left;
 	}
 	function parsePow(): number | undefined {
-		const left = parseUnary();
+		const left = parseAtom();
 		if (left === undefined) return undefined;
 		if (peek() === "**") {
 			next();
-			const right = parsePow();
+			const right = parseUnary();
 			if (right === undefined) return undefined;
 			return left ** right;
 		}
@@ -201,7 +207,7 @@ function evalNumber(expr: string, env: Map<string, PyValue>): number | undefined
 			const v = parseUnary();
 			return v === undefined ? undefined : -v;
 		}
-		return parseAtom();
+		return parsePow();
 	}
 	function parseAtom(): number | undefined {
 		const t = peek();
@@ -218,7 +224,13 @@ function evalNumber(expr: string, env: Map<string, PyValue>): number | undefined
 			return Number.isFinite(n) ? n : undefined;
 		}
 		next();
-		if (t === "math.pi" || t === "np.pi" || t === "numpy.pi" || t === "PI" || t === "pi")
+		if (
+			t === "math.pi" ||
+			t === "np.pi" ||
+			t === "numpy.pi" ||
+			t === "PI" ||
+			t === "pi"
+		)
 			return Math.PI;
 		if (t === "math.inf" || t === "np.inf" || t === "numpy.inf")
 			return Infinity;
@@ -226,9 +238,19 @@ function evalNumber(expr: string, env: Map<string, PyValue>): number | undefined
 			next();
 			const arg = parseAdd();
 			if (next() !== ")" || arg === undefined) return undefined;
-			if (t === "math.radians" || t === "np.deg2rad" || t === "numpy.deg2rad" || t === "deg2rad")
+			if (
+				t === "math.radians" ||
+				t === "np.deg2rad" ||
+				t === "numpy.deg2rad" ||
+				t === "deg2rad"
+			)
 				return (arg * Math.PI) / 180;
-			if (t === "math.degrees" || t === "np.rad2deg" || t === "numpy.rad2deg" || t === "rad2deg")
+			if (
+				t === "math.degrees" ||
+				t === "np.rad2deg" ||
+				t === "numpy.rad2deg" ||
+				t === "rad2deg"
+			)
 				return (arg * 180) / Math.PI;
 			if (t === "abs") return Math.abs(arg);
 			if (t === "float" || t === "int") return arg;
@@ -244,7 +266,10 @@ function evalNumber(expr: string, env: Map<string, PyValue>): number | undefined
 	return val;
 }
 
-function parsePyValue(raw: string, env: Map<string, PyValue>): PyValue | undefined {
+function parsePyValue(
+	raw: string,
+	env: Map<string, PyValue>,
+): PyValue | undefined {
 	const s = raw.trim();
 	if (!s || s === "None") return undefined;
 	const str = parseStringLiteral(s);
@@ -260,7 +285,11 @@ function parsePyValue(raw: string, env: Map<string, PyValue>): PyValue | undefin
 			if (!inner) return [];
 			const parts = splitTopLevel(inner).filter((p) => p.trim());
 			// Single parenthesized arithmetic expression like (2.0 * math.pi)
-			if (s.startsWith("(") && parts.length === 1 && !inner.trimEnd().endsWith(",")) {
+			if (
+				s.startsWith("(") &&
+				parts.length === 1 &&
+				!inner.trimEnd().endsWith(",")
+			) {
 				return evalNumber(s, env);
 			}
 			const arr: PyValue[] = [];
@@ -366,10 +395,11 @@ function applySymmetricOrPair(
 	apply: (entry: JointLimitOverride, lo: number, hi: number) => void,
 ) {
 	if (value === undefined) return;
+	const targets = patterns.length
+		? patterns.flatMap((pat) => matchJoints(pat, jointNames))
+		: jointNames;
 	if (typeof value === "number" && value > 0) {
-		for (const pat of patterns)
-			for (const j of matchJoints(pat, jointNames))
-				apply(ensure(out, j), -value, value);
+		for (const j of targets) apply(ensure(out, j), -value, value);
 	} else if (
 		Array.isArray(value) &&
 		value.length === 2 &&
@@ -377,15 +407,15 @@ function applySymmetricOrPair(
 		typeof value[1] === "number"
 	) {
 		const [lo, hi] = value;
-		if (lo <= hi)
-			for (const pat of patterns)
-				for (const j of matchJoints(pat, jointNames)) apply(ensure(out, j), lo, hi);
+		if (lo <= hi) for (const j of targets) apply(ensure(out, j), lo, hi);
 	} else if (isRecord(value)) {
 		const allowed = patterns.length
 			? new Set(patterns.flatMap((p) => matchJoints(p, jointNames)))
 			: new Set(jointNames);
 		for (const [pat, sub] of Object.entries(value)) {
-			const targets = matchJoints(pat, jointNames).filter((j) => allowed.has(j));
+			const targets = matchJoints(pat, jointNames).filter((j) =>
+				allowed.has(j),
+			);
 			if (typeof sub === "number" && sub > 0) {
 				for (const j of targets) apply(ensure(out, j), -sub, sub);
 			} else if (
@@ -461,13 +491,18 @@ export function parsePythonLimits(
 	let softJointPosLimitFactor: number | undefined;
 
 	// 1. soft_joint_pos_limit_factor = ...
-	const softMatch = clean.match(
-		/\bsoft_joint_pos_limit_factor\s*=\s*([^\s,\n)#]+)/,
-	);
-	if (softMatch) {
-		const factor = evalNumber(softMatch[1], env);
-		if (factor !== undefined && factor > 0 && factor <= 1.5)
-			softJointPosLimitFactor = factor;
+	const envSoft = env.get("soft_joint_pos_limit_factor");
+	if (typeof envSoft === "number" && envSoft > 0 && envSoft <= 1.5)
+		softJointPosLimitFactor = envSoft;
+	else {
+		const softMatch = clean.match(
+			/\bsoft_joint_pos_limit_factor\s*=\s*([^\n,)#]+)/,
+		);
+		if (softMatch) {
+			const factor = evalNumber(softMatch[1], env);
+			if (factor !== undefined && factor > 0 && factor <= 1.5)
+				softJointPosLimitFactor = factor;
+		}
 	}
 
 	// 2. Actuator blocks: ImplicitActuatorCfg(...), DCMotorCfg(...), IdealPDActuatorCfg(...), etc.
@@ -499,7 +534,13 @@ export function parsePythonLimits(
 			const raw = kwargs.get(key);
 			if (raw) applyPositionDict(parsePyValue(raw, env), jointNames, joints);
 		}
-		for (const key of ["joint_vel_limits", "soft_joint_vel_limits", "dof_vel_limits", "velocity_limits", "vel_limits"]) {
+		for (const key of [
+			"joint_vel_limits",
+			"soft_joint_vel_limits",
+			"dof_vel_limits",
+			"velocity_limits",
+			"vel_limits",
+		]) {
 			const raw = kwargs.get(key);
 			if (raw)
 				applySymmetricOrPair(
@@ -548,8 +589,8 @@ export function parsePythonLimits(
 				patterns,
 				jointNames,
 				joints,
-				(entry, _lo, hi) => {
-					entry.effortLimit = Math.abs(hi);
+				(entry, lo, hi) => {
+					entry.effortLimit = Math.max(Math.abs(lo), Math.abs(hi));
 				},
 			);
 		}
@@ -616,8 +657,8 @@ export function parsePythonLimits(
 			[],
 			jointNames,
 			joints,
-			(entry, _lo, hi) => {
-				entry.effortLimit = Math.abs(hi);
+			(entry, lo, hi) => {
+				entry.effortLimit = Math.max(Math.abs(lo), Math.abs(hi));
 			},
 		);
 	}

@@ -114,7 +114,8 @@ export async function readMjcf(
 		const root = await read(files, file);
 		const localCompiler = fileCompilers.get(file) ?? new Map<string, string>();
 		for (const c of root.querySelectorAll(":scope > compiler"))
-			for (const { name, value } of c.attributes) localCompiler.set(name, value);
+			for (const { name, value } of c.attributes)
+				localCompiler.set(name, value);
 		if (localCompiler.size) fileCompilers.set(file, localCompiler);
 		for (const el of root.querySelectorAll("mesh, texture"))
 			if (!sources.has(el)) sources.set(el, file);

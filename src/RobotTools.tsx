@@ -60,7 +60,10 @@ export function Display({
 				set(false);
 		}
 		function key(e: KeyboardEvent) {
-			if (e.key === "Escape") set(false);
+			if (e.key === "Escape") {
+				e.stopPropagation();
+				set(false);
+			}
 		}
 		document.addEventListener("pointerdown", outside);
 		document.addEventListener("keydown", key);
@@ -226,24 +229,30 @@ export function MeshPreview({
 				dispose(geo);
 				throw Error("No triangles in this mesh");
 			}
-			const w = viewer(el.current, {
-				orbitOnly: true,
-				select: () => {},
-				mark: () => {},
-				drag: () => {},
-			});
-			world.current = w;
-			const clip = still();
-			stage.current = {
-				items: [item],
-				marks: [],
-				flags: [],
-				mode: "Orbit",
-				clip,
-				row: clip.rows[0],
-				measure: "off",
-			};
-			w.update(stage.current);
+			let w: ReturnType<typeof viewer>;
+			try {
+				w = viewer(el.current, {
+					orbitOnly: true,
+					select: () => {},
+					mark: () => {},
+					drag: () => {},
+				});
+				world.current = w;
+				const clip = still();
+				stage.current = {
+					items: [item],
+					marks: [],
+					flags: [],
+					mode: "Orbit",
+					clip,
+					row: clip.rows[0],
+					measure: "off",
+				};
+				w.update(stage.current);
+			} catch (e) {
+				if (!world.current) dispose(geo);
+				throw e;
+			}
 			setStats({
 				triangles,
 				size: size
@@ -417,6 +426,7 @@ export function JointPanel({
 									step="any"
 									value={value}
 									onPointerDown={(e) => {
+										if (e.button !== 0) return;
 										dragging.current = true;
 										e.currentTarget.setPointerCapture(e.pointerId);
 										select(o);

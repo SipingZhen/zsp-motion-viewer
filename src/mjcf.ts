@@ -61,7 +61,8 @@ export async function mjcf(files: Files, path: string): Promise<Robot> {
 		const bodies: { el: Element; pose?: FramePose }[] = [];
 		const geoms: { el: Element; pose?: FramePose }[] = [];
 		for (const child of container.children) {
-			if (child.tagName === "body") bodies.push({ el: child, pose: parentPose });
+			if (child.tagName === "body")
+				bodies.push({ el: child, pose: parentPose });
 			else if (child.tagName === "geom")
 				geoms.push({ el: child, pose: parentPose });
 			else if (child.tagName === "frame") {
@@ -91,11 +92,7 @@ export async function mjcf(files: Files, path: string): Promise<Robot> {
 	)
 		throw Error("Unsupported MJCF worldbody extension");
 
-	function visitStatic(
-		body: Element,
-		target: T.Group,
-		framePose?: FramePose,
-	) {
+	function visitStatic(body: Element, target: T.Group, framePose?: FramePose) {
 		const group = new T.Group();
 		transform(body, group, model);
 		if (framePose) {
@@ -233,13 +230,18 @@ export async function mjcf(files: Files, path: string): Promise<Robot> {
 					link.pivot = pivot;
 					link.arrow.position.copy(pivot);
 				}
+				const effortLimited = el.getAttribute("actuatorfrclimited");
 				if (
 					el.hasAttribute("actuatorfrcrange") &&
-					el.getAttribute("actuatorfrclimited") !== "false"
-				)
-					link.effortLimit = Math.max(
+					(effortLimited === "true" ||
+						(effortLimited !== "false" &&
+							model.compiler.get("autolimits") !== "false"))
+				) {
+					const maxEffort = Math.max(
 						...numbers(el, "actuatorfrcrange", 2).map(Math.abs),
 					);
+					if (maxEffort > 0) link.effortLimit = maxEffort;
+				}
 				joints.push(link);
 				rest.push(T.MathUtils.clamp(reference, min, max));
 			}

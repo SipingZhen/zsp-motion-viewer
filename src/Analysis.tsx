@@ -550,6 +550,7 @@ function Plot({
 	const cursorTime = times[cursor];
 	const read = (el: HTMLElement, x: number) => {
 		const rect = el.getBoundingClientRect();
+		if (!rect.width) return 0;
 		return Math.max(
 			0,
 			Math.min(last, Math.round(((x - rect.left) * last) / rect.width)),
@@ -764,6 +765,7 @@ export function Analysis({
 	clearLimits,
 	savedProbes = [],
 	recordRequest,
+	onRecordHandled,
 }: {
 	stage: Stage;
 	target: Item;
@@ -774,6 +776,7 @@ export function Analysis({
 	clearLimits?: () => void;
 	savedProbes?: Probe[];
 	recordRequest?: { key: number; name: string };
+	onRecordHandled?: (key: number) => void;
 }) {
 	const { t } = useLang();
 	const { robot, items, clip: c, probe } = stage;
@@ -815,9 +818,11 @@ export function Analysis({
 	);
 
 	const handledRecord = useRef(0);
+	const activePointerCleanup = useRef<(() => void) | undefined>(undefined);
 	useEffect(() => {
 		if (!recordRequest || recordRequest.key === handledRecord.current) return;
 		handledRecord.current = recordRequest.key;
+		onRecordHandled?.(recordRequest.key);
 		set((old) => {
 			const base = old ?? [fromItem(target, c)];
 			if (base.length >= colors.length) return base;
@@ -840,7 +845,7 @@ export function Analysis({
 				},
 			];
 		});
-	}, [recordRequest, target, robot, c]);
+	}, [recordRequest, onRecordHandled, target, robot, c]);
 
 	const axesList = useMemo(
 		() => [...new Set(specs.map((s) => s.axis))].sort((a, b) => a - b),
@@ -877,7 +882,10 @@ export function Analysis({
 	}, [specs, c, robot, items, limitConfig, probe, savedProbes]);
 
 	useEffect(() => {
-		if (!large) return;
+		if (!large) {
+			activePointerCleanup.current?.();
+			return;
+		}
 		const close = (e: KeyboardEvent) => {
 			if (e.key === "Escape" && !document.querySelector(".shade")) {
 				e.stopImmediatePropagation();
@@ -889,6 +897,7 @@ export function Analysis({
 		window.addEventListener("keydown", close, true);
 		window.addEventListener("resize", onResize);
 		return () => {
+			activePointerCleanup.current?.();
 			window.removeEventListener("keydown", close, true);
 			window.removeEventListener("resize", onResize);
 		};
@@ -933,6 +942,7 @@ export function Analysis({
 		const startX = e.clientX;
 		const startY = e.clientY;
 		const origin = { ...rect };
+		activePointerCleanup.current?.();
 		el.setPointerCapture(e.pointerId);
 		const move = (ev: PointerEvent) => {
 			setMaximized(false);
@@ -948,10 +958,15 @@ export function Analysis({
 			el.removeEventListener("pointermove", move);
 			el.removeEventListener("pointerup", stop);
 			el.removeEventListener("pointercancel", stop);
+			el.removeEventListener("lostpointercapture", stop);
+			if (activePointerCleanup.current === stop)
+				activePointerCleanup.current = undefined;
 		};
+		activePointerCleanup.current = stop;
 		el.addEventListener("pointermove", move);
 		el.addEventListener("pointerup", stop);
 		el.addEventListener("pointercancel", stop);
+		el.addEventListener("lostpointercapture", stop);
 	}
 
 	function startResize(edge: Edge, e: React.PointerEvent<HTMLDivElement>) {
@@ -964,6 +979,7 @@ export function Analysis({
 		const o = { ...rect };
 		const minW = 360,
 			minH = 240;
+		activePointerCleanup.current?.();
 		el.setPointerCapture(e.pointerId);
 		const move = (ev: PointerEvent) => {
 			setMaximized(false);
@@ -988,10 +1004,15 @@ export function Analysis({
 			el.removeEventListener("pointermove", move);
 			el.removeEventListener("pointerup", stop);
 			el.removeEventListener("pointercancel", stop);
+			el.removeEventListener("lostpointercapture", stop);
+			if (activePointerCleanup.current === stop)
+				activePointerCleanup.current = undefined;
 		};
+		activePointerCleanup.current = stop;
 		el.addEventListener("pointermove", move);
 		el.addEventListener("pointerup", stop);
 		el.addEventListener("pointercancel", stop);
+		el.addEventListener("lostpointercapture", stop);
 	}
 
 	function addCurve(targetAxis?: number) {
@@ -1290,7 +1311,7 @@ export function Analysis({
 									}}
 								>
 									{(Object.keys(names) as Source[])
-										.filter((s) => names[s].length)
+										.filter((s) => names[s].length || s === source)
 										.map((s) => (
 											<option key={s} value={s}>
 												{t(`src:${s}` as Key)}
@@ -1339,6 +1360,11 @@ export function Analysis({
 											})
 										}
 									>
+										{name && !names[source].includes(name) && (
+											<option value={name} disabled>
+												{name === "Live probe" ? t("Live probe") : name}
+											</option>
+										)}
 										{names[source].map((n) => (
 											<option key={n} value={n}>
 												{n === "Live probe" ? t("Live probe") : n}

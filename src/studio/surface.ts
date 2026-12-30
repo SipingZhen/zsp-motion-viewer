@@ -21,6 +21,7 @@ export type Patch = {
 };
 export function surfaces(items: Item[]) {
 	const meshes = items.flatMap((body) => {
+		if (!body.body.visible) return [];
 		body.body.updateWorldMatrix(true, true);
 		const inverse = body.body.matrixWorld.clone().invert();
 		const list: {
@@ -31,7 +32,7 @@ export function surfaces(items: Item[]) {
 			inverse: Matrix4;
 			body: Item;
 		}[] = [];
-		body.geometry.traverse((obj) => {
+		body.geometry.traverseVisible((obj) => {
 			if (!(obj instanceof Mesh) || !obj.geometry.attributes.position) return;
 			let tree = trees.get(obj.geometry);
 			if (!tree) {

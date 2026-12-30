@@ -26,7 +26,11 @@ function makeHelpers(axis: T.Vector3) {
 // JSON/NPZ exports store just the hierarchy. Their frames are already in
 // viewer coordinates and must not pass through BVH conversion a second time.
 export function readBvhSkeleton(name: string, hierarchy: string) {
-	const lines = hierarchy.split(/\r?\n/);
+	const lines = hierarchy
+		.replace(/[{}]/g, "\n$&\n")
+		.split(/\r?\n/)
+		.map((l) => l.trim())
+		.filter(Boolean);
 	const { root, nextIndex } = parseHierarchy(lines);
 	return buildSkeleton(name, lines, root, nextIndex);
 }

@@ -160,9 +160,9 @@ it("decodes float16/bool typed arrays and tolerates unsupported auxiliary npz en
 	// float16: 0x3c00 = 1.0, 0xc000 = -2.0
 	const f16 = new Uint8Array([0x00, 0x3c, 0x00, 0xc0]);
 	expect(decodeTypedArray(f16, "<f2", [2], false)).toEqual([1, -2]);
-	expect(decodeTypedArray(new Uint8Array([1, 0, 1]), "|b1", [3], false)).toEqual([
-		1, 0, 1,
-	]);
+	expect(
+		decodeTypedArray(new Uint8Array([1, 0, 1]), "|b1", [3], false),
+	).toEqual([1, 0, 1]);
 
 	const badNpy = new Uint8Array([1, 2, 3, 4]);
 	const npzBytes = zipSync({
@@ -417,13 +417,27 @@ it("decodes PyTorch .motion files with BFloat16Storage, non-contiguous stride, a
 		new Uint16Array([1.5, 0.5, -2.0, 4.0].map(f32ToBf16)).buffer,
 	);
 	const bodyPos = new Uint8Array(
-		new Float32Array([
-			0, 0, 0.9, 0.1, 0.2, 0.3, 0.5, 0, 0.92, 0.6, 0.2, 0.3,
-		]).buffer,
+		new Float32Array([0, 0, 0.9, 0.1, 0.2, 0.3, 0.5, 0, 0.92, 0.6, 0.2, 0.3])
+			.buffer,
 	);
 	const bodyRot = new Uint8Array(
 		new Float32Array([
-			0, 0, 0, 1, 0, 0, 0, 1, 0, 0, Math.SQRT1_2, Math.SQRT1_2, 0, 0, 0, 1,
+			0,
+			0,
+			0,
+			1,
+			0,
+			0,
+			0,
+			1,
+			0,
+			0,
+			Math.SQRT1_2,
+			Math.SQRT1_2,
+			0,
+			0,
+			0,
+			1,
 		]).buffer,
 	);
 	const contacts = new Uint8Array(new Float32Array([1, 0, 0, 1]).buffer);
@@ -522,4 +536,126 @@ it("supports PHC pose_aa for both SMPL humans and robot-only pose_aa clips", () 
 	expect(robotClip.rows[0].slice(7, 9)).toEqual([0.5, -0.25]);
 	expect(robotClip.rows[1].slice(7, 9)).toEqual([0.8, 0.4]);
 	expect(robotClip.rows[1][5]).toBeCloseTo(Math.SQRT1_2, 5);
+});
+
+it("updates pickle memo across BUILD, unescapes protocol-0 strings, and rejects corrupt/truncated streams", () => {
+	const enc = new TextEncoder();
+	const bytes: number[] = [];
+	const push = (...a: number[]) => bytes.push(...a);
+	const pushStr = (s: string) => {
+		const b = enc.encode(s);
+		push(0x8c, b.length, ...b);
+	};
+	const be = new Uint8Array(8);
+	const dv = new DataView(be.buffer);
+	dv.setFloat32(0, 1.5, false);
+	dv.setFloat32(4, -2.5, false);
+
+	// Shared big-endian dtype memoized before BUILD and reused by a second array + aliased array
+	push(0x80, 0x04, 0x7d, 0x28);
+	pushStr("a");
+	pushStr("numpy.core.multiarray");
+	pushStr("_reconstruct");
+	push(0x93, 0x29, 0x52, 0x71, 1); // BINPUT 1 -> ndarray shell
+	push(0x28, 0x4b, 1, 0x4b, 2, 0x85); // version=1, shape=(2,)
+	pushStr("numpy");
+	pushStr("dtype");
+	push(0x93);
+	pushStr("f4");
+	push(0x85, 0x52, 0x71, 2); // BINPUT 2 -> dtype before BUILD
+	push(0x28, 0x4b, 3);
+	pushStr(">");
+	push(0x74, 0x62); // BUILD dtype -> mutates byteorder to '>'
+	push(0x89, 0x43, be.length, ...be, 0x74, 0x62); // BUILD array 'a'
+	pushStr("b");
+	push(0x68, 1); // BINGET 1 -> aliased array 'a'
+	pushStr("c");
+	pushStr("numpy.core.multiarray");
+	pushStr("_reconstruct");
+	push(0x93, 0x29, 0x52);
+	push(
+		0x28,
+		0x4b,
+		1,
+		0x4b,
+		2,
+		0x85,
+		0x68,
+		2,
+		0x89,
+		0x43,
+		be.length,
+		...be,
+		0x74,
+		0x62,
+	);
+	push(0x75, 0x2e);
+
+	const out = unpickle(new Uint8Array(bytes)) as Record<string, unknown>;
+	expect(out.a).toEqual([1.5, -2.5]);
+	expect(out.b).toEqual([1.5, -2.5]);
+	expect(out.c).toEqual([1.5, -2.5]);
+
+	// Protocol-0 STRING escape sequences
+	expect(unpickle(enc.encode("S'a\\x00b\\nc'\n."))).toBe("a\0b\nc");
+
+	// Negative BINSTRING length must throw instead of looping forever
+	expect(() =>
+		unpickle(new Uint8Array([0x54, 0xff, 0xff, 0xff, 0xff, 0x2e])),
+	).toThrow(/Truncated or corrupt pickle/);
+	// Missing STOP opcode must throw instead of returning silently
+	expect(() => unpickle(new Uint8Array([0x80, 0x04, 0x4b, 1]))).toThrow(
+		/missing STOP/,
+	);
+});
+
+it("unwraps 0-d object npy dicts cleanly, keeps named +7 clips unpacked, and handles 0-joint packed npy", () => {
+	// Nested wrapper key 'motion' must be removed before inspect()
+	const unwrapped = normalizeFields({
+		motion: {
+			fps: 30,
+			root_pos: [[0, 0, 0.8]],
+			dof_pos: [[0.2, -0.4]],
+		},
+		__shapes: { motion: [] },
+	});
+	expect(unwrapped.motion).toBeUndefined();
+	const c = convert(
+		"obj.npy",
+		unwrapped,
+		bot,
+		inspect(unwrapped, bot),
+		mapping(unwrapped, bot, inspect(unwrapped, bot)).map,
+	);
+	expect(c.rows[0].slice(7, 9)).toEqual([0.2, -0.4]);
+
+	// Named joint-only clip with robot.joints.length + 7 columns must NOT trigger packed7
+	const named9 = {
+		joint_names: ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+		joint_pos: [[0.3, -0.5, 0, 0, 0, 0, 0, 0, 0]],
+	};
+	const optNamed = inspect(named9, bot);
+	expect(optNamed.packed).toBe(false);
+	expect(mapping(named9, bot, optNamed).map).toEqual([0, 1]);
+
+	// 0-joint floating-base robot round-trips its own 7-column packed matrix
+	const rigid = {
+		rest: [0, 0, 0.5, 0, 0, 0, 1],
+		joints: [],
+	} as unknown as Robot;
+	const rigidData = { motion: [[1, 2, 3, 0, 0, 0, 1]] };
+	const optRigid = inspect(rigidData, rigid);
+	expect(optRigid.packed).toBe(true);
+	const rigidClip = convert("rigid.npy", rigidData, rigid, optRigid, []);
+	expect(rigidClip.rows[0]).toEqual([1, 2, 3, 0, 0, 0, 1]);
+
+	// Multi-body rotvec (width 6) uses first 3 components as axis-angle
+	const multiRot = read({
+		fps: 30,
+		root_pos: [[0, 0, 0.8]],
+		root_rot_aa: [[0, 0, Math.PI / 2, 0.1, 0.2, 0.3]],
+		dof_pos: [[0, 0]],
+	});
+	expect(multiRot.rows[0][5]).toBeCloseTo(Math.SQRT1_2, 5);
+	expect(multiRot.rows[0][6]).toBeCloseTo(Math.SQRT1_2, 5);
 });

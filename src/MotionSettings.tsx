@@ -149,6 +149,7 @@ export function MotionSettings({ input, fps, folders, update, map }: Props) {
 					onKeyDown={(e) => {
 						if (e.key === "Enter") e.currentTarget.blur();
 						if (e.key === "Escape") {
+							e.stopPropagation();
 							e.currentTarget.value = String(values.fps ?? "");
 							e.currentTarget.blur();
 						}

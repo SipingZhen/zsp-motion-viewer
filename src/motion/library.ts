@@ -101,20 +101,30 @@ export function bindRobot(
 	saved: Library | undefined,
 	folders: Folders,
 ): Library {
-	if (saved && rigKey(saved.skeleton ?? saved.robot) !== rigKey(robot))
+	const sourceRobot = saved?.skeleton ?? saved?.robot;
+	const sourceLimits = saved?.skeleton ? saved.alternateLimits : saved?.limits;
+	if (sourceRobot && rigKey(sourceRobot) !== rigKey(robot))
 		throw Error("Incompatible motion library");
-	validateBounds(robot, saved?.limits);
+	validateBounds(robot, sourceLimits);
 	const order = channels(robot);
-	const restore = remapper(saved ? channels(saved.robot) : order, order);
+	const restore = remapper(sourceRobot ? channels(sourceRobot) : order, order);
 	const motions =
-		saved?.takes
-			.slice(1)
-			.map((t) =>
-				reconfigure({ ...t, ...mapHistory(t, restore) }, robot, folders),
-			) ?? [];
+		saved?.takes.slice(1).map((t) => {
+			const base = saved.skeleton && t.alternate ? t.alternate : t;
+			return reconfigure(
+				{
+					...t,
+					...mapHistory(base, restore),
+					alternate: undefined,
+					projectedFrom: undefined,
+				},
+				robot,
+				folders,
+			);
+		}) ?? [];
 	return {
 		robot,
-		limits: saved?.limits,
+		limits: sourceLimits,
 		takes: [take(still(robot)), ...motions],
 		index: saved?.index ?? 0,
 		frame: saved?.frame ?? 0,

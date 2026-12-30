@@ -18,6 +18,7 @@ export function AppHeader({
 	empty,
 	canUndo,
 	canRedo,
+	canCompare,
 	compare,
 	robotName,
 	motionWorkspace,
@@ -37,6 +38,7 @@ export function AppHeader({
 	empty: boolean;
 	canUndo: boolean;
 	canRedo: boolean;
+	canCompare: boolean;
 	compare: boolean;
 	robotName?: string;
 	motionWorkspace: boolean;
@@ -87,7 +89,7 @@ export function AppHeader({
 					<button title={t("Redo")} disabled={!canRedo} onClick={onRedo}>
 						<Redo2 />
 					</button>
-					{canUndo && (
+					{canCompare && (
 						<button
 							title={t("Compare original")}
 							aria-pressed={compare}

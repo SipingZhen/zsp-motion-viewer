@@ -110,6 +110,7 @@ function createDemo(key: Demo | "smpl", buildHuman?: HumanBuilder) {
 		}
 		return {
 			controller,
+			claimed: false,
 			ready: undefined as { model: Robot; clips: Clips } | undefined,
 			prepare,
 			prefetchMotions() {
@@ -182,10 +183,13 @@ function createDemo(key: Demo | "smpl", buildHuman?: HumanBuilder) {
 				: [];
 			signal.throwIfAborted();
 			task.controller.signal.throwIfAborted();
+			if (task.claimed || pending !== task)
+				return borrow(signal, progress, demo);
 			return {
 				model,
 				clips,
 				commit() {
+					task.claimed = true;
 					if (pending === task) pending = undefined;
 				},
 			};

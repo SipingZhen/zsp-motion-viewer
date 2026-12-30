@@ -81,6 +81,7 @@ export function Mapping({ request }: { request: Request }) {
 		);
 	}
 	const matched = actual.filter((i) => i >= 0).length;
+	const usedColumns = new Set(actual.filter((i) => i >= 0)).size;
 	return (
 		<>
 			<h2>{t("Field mapping")}</h2>
@@ -169,7 +170,7 @@ export function Mapping({ request }: { request: Request }) {
 				>
 					<summary>
 						{matched} / {robot.joints.length} {t("joints mapped")} ·{" "}
-						{labels.length - matched} {t("unused columns")}
+						{Math.max(0, labels.length - usedColumns)} {t("unused columns")}
 					</summary>
 					{robot.joints.map((j, i) => (
 						<label className="between" key={j.joint}>

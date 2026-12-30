@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { effectiveJointLimits, jointBounds, parsePythonLimits, validateBounds } from "./limits";
+import {
+	effectiveJointLimits,
+	jointBounds,
+	parsePythonLimits,
+	validateBounds,
+} from "./limits";
 import type { Robot } from "./robot";
 
 const joints = [
@@ -123,7 +128,9 @@ G1 = ArticulationCfg(
 });
 
 it("ignores unrelated Python scripts without limit definitions", () => {
-	expect(parsePythonLimits("train.py", "print('hello')\nx = 1 + 2\n", joints)).toBeUndefined();
+	expect(
+		parsePythonLimits("train.py", "print('hello')\nx = 1 + 2\n", joints),
+	).toBeUndefined();
 });
 
 it("intersects overrides with hard stops and rejects incompatible ranges", () => {
@@ -133,7 +140,35 @@ it("intersects overrides with hard stops and rejects incompatible ranges", () =>
 		joints: new Map([["knee", { min: -1, max: 0.8 }]]),
 	};
 	expect(jointBounds(bot, bot.joints[0], config)).toEqual({ min: 0, max: 0.8 });
-	expect(effectiveJointLimits(bot, "knee", config)).toMatchObject({ min: 0, max: 0.8 });
+	expect(effectiveJointLimits(bot, "knee", config)).toMatchObject({
+		min: 0,
+		max: 0.8,
+	});
 	config.joints.set("knee", { min: 3, max: 4 });
 	expect(() => validateBounds(bot, config)).toThrow(/knee/);
+});
+
+it("handles top-level scalar/pair limits, spaced soft factor, and Python power precedence", () => {
+	const py = `
+soft_joint_pos_limit_factor = 9 / 10
+max_joint_vel = 12.0
+torque_limits = (-80.0, 40.0)
+joint_pos_limits = {
+    "left_knee_joint": (-2 ** 2, 2 ** -1),
+}
+`;
+	const parsed = parsePythonLimits("scalar.py", py, joints);
+	expect(parsed?.softJointPosLimitFactor).toBeCloseTo(0.9);
+	expect(parsed?.joints.get("left_knee_joint")).toEqual({
+		min: -4,
+		max: 0.5,
+		velMin: -12,
+		velMax: 12,
+		effortLimit: 80,
+	});
+	expect(parsed?.joints.get("right_hip_pitch_joint")).toEqual({
+		velMin: -12,
+		velMax: 12,
+		effortLimit: 80,
+	});
 });

@@ -10,9 +10,9 @@ it("keeps package mesh references local to each robot when folders repeat", () =
 		expect(resolve(files, `${dir}/arm/urdf/r.urdf`, uri)).toBe(
 			`${dir}/arm/meshes/base.stl`,
 		);
-		expect(
-			resolve(files, `${dir}/arm/urdf/r.urdf`, "meshes/base.stl"),
-		).toBe(`${dir}/arm/meshes/base.stl`);
+		expect(resolve(files, `${dir}/arm/urdf/r.urdf`, "meshes/base.stl")).toBe(
+			`${dir}/arm/meshes/base.stl`,
+		);
 		expect(() => resolve(files, "r.urdf", uri)).toThrow(/Ambiguous/);
 	}
 });

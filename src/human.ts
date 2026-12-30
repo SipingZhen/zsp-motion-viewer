@@ -1217,10 +1217,12 @@ function openSmplDb(): Promise<IDBDatabase | undefined> {
 		};
 		req.onsuccess = () => resolve(req.result);
 		req.onerror = () => resolve(undefined);
+		req.onblocked = () => resolve(undefined);
 	});
 }
 
 export async function saveSmplNeutral(name: string, bytes: Uint8Array) {
+	cachedDefaultSmpl = undefined;
 	try {
 		const db = await openSmplDb();
 		if (!db) return;
@@ -1229,6 +1231,7 @@ export async function saveSmplNeutral(name: string, bytes: Uint8Array) {
 			tx.objectStore(SMPL_STORE).put({ name, bytes }, SMPL_KEY);
 			tx.oncomplete = () => resolve();
 			tx.onerror = () => resolve();
+			tx.onabort = () => resolve();
 		});
 		db.close();
 	} catch {
@@ -1303,6 +1306,7 @@ export function loadDefaultSmplNeutral(
 							req.result as { name: string; bytes: Uint8Array } | undefined,
 						);
 					req.onerror = () => resolve(undefined);
+					tx.onabort = () => resolve(undefined);
 				});
 				db.close();
 				if (saved?.bytes) {

@@ -103,14 +103,21 @@ function geometry(o: Item) {
 	o.geometry.traverse((m) => {
 		if (!(m instanceof T.Mesh)) return;
 		const attr = m.geometry.getAttribute("position");
+		if (!attr) return;
 		const pos: number[] = [];
 		for (let i = 0; i < attr.count; i++)
 			pos.push(attr.getX(i), attr.getY(i), attr.getZ(i));
+		const firstMat = [m.material].flat()[0] as
+			| (T.Material & { color?: T.Color })
+			| undefined;
 		pieces.push({
 			matrix: new T.Matrix4().multiplyMatrices(inv, m.matrixWorld).toArray(),
 			pos,
 			index: m.geometry.index ? Array.from(m.geometry.index.array) : undefined,
-			color: [m.material].flat()[0]?.color?.getHex() ?? 0x888888,
+			color:
+				typeof firstMat?.userData?.contactBaseColor === "number"
+					? firstMat.userData.contactBaseColor
+					: (firstMat?.color?.getHex() ?? 0x888888),
 			terrain: m.userData.heightfield,
 		});
 	});
@@ -271,10 +278,13 @@ function loadLimits(config: SavedLimits) {
 		(config.softJointPosLimitFactor !== undefined &&
 			!Number.isFinite(config.softJointPosLimitFactor)) ||
 		config.joints.some(
-			([name, bounds]) =>
-				typeof name !== "string" ||
-				!bounds ||
-				!Object.values(bounds).every(Number.isFinite),
+			(entry) =>
+				!Array.isArray(entry) ||
+				typeof entry[0] !== "string" ||
+				!entry[1] ||
+				typeof entry[1] !== "object" ||
+				Array.isArray(entry[1]) ||
+				!Object.values(entry[1]).every(Number.isFinite),
 		)
 	)
 		throw Error("Invalid project joint limits");
@@ -399,7 +409,55 @@ export async function unpack(
 			? await mesh(source.files, source.path, source.dependencies)
 			: new T.Group();
 		owned.push(geo);
+		if (o.pieces !== undefined && !Array.isArray(o.pieces))
+			throw Error("Invalid project object");
 		for (const piece of o.pieces ?? []) {
+			if (
+				!piece ||
+				typeof piece !== "object" ||
+				!Array.isArray(piece.pos) ||
+				piece.pos.length % 3 !== 0 ||
+				!piece.pos.every(Number.isFinite) ||
+				!Array.isArray(piece.matrix) ||
+				piece.matrix.length !== 16 ||
+				!piece.matrix.every(Number.isFinite) ||
+				!Number.isFinite(piece.color) ||
+				(piece.index !== undefined &&
+					(!Array.isArray(piece.index) ||
+						!piece.index.every(
+							(idx) =>
+								Number.isInteger(idx) && idx >= 0 && idx < piece.pos.length / 3,
+						)))
+			)
+				throw Error("Invalid project object");
+			if (piece.terrain !== undefined) {
+				const hf = piece.terrain as {
+					grid?: unknown;
+					rows?: unknown;
+					cols?: unknown;
+					spacing?: unknown;
+				};
+				if (
+					!hf ||
+					typeof hf !== "object" ||
+					!Number.isInteger(hf.rows) ||
+					!Number.isInteger(hf.cols) ||
+					(hf.rows as number) < 2 ||
+					(hf.cols as number) < 2 ||
+					typeof hf.spacing !== "number" ||
+					!Number.isFinite(hf.spacing) ||
+					hf.spacing <= 0 ||
+					!Array.isArray(hf.grid) ||
+					hf.grid.length !== hf.rows ||
+					!hf.grid.every(
+						(r) =>
+							Array.isArray(r) &&
+							r.length === hf.cols &&
+							r.every(Number.isFinite),
+					)
+				)
+					throw Error("Invalid project object");
+			}
 			const g = new T.BufferGeometry();
 			g.setAttribute("position", new T.Float32BufferAttribute(piece.pos, 3));
 			if (piece.index) g.setIndex(piece.index);
@@ -530,22 +588,26 @@ export async function unpack(
 					if (
 						!["grid", "stack"].includes(t.curves.layout) ||
 						typeof t.curves.limits !== "boolean" ||
-						t.curves.specs?.length === 0 ||
-						t.curves.specs?.some(
-							(s) =>
-								![
-									"Joint",
-									"Link",
-									"Root",
-									"Object",
-									"Probe",
-									"Contact",
-								].includes(s.source) ||
-								typeof s.name !== "string" ||
-								typeof s.metric !== "string" ||
-								typeof s.color !== "string" ||
-								!Number.isInteger(s.axis),
-						)
+						(t.curves.specs !== undefined &&
+							(!Array.isArray(t.curves.specs) ||
+								t.curves.specs.length === 0 ||
+								t.curves.specs.some(
+									(s) =>
+										!s ||
+										typeof s !== "object" ||
+										![
+											"Joint",
+											"Link",
+											"Root",
+											"Object",
+											"Probe",
+											"Contact",
+										].includes(s.source) ||
+										typeof s.name !== "string" ||
+										typeof s.metric !== "string" ||
+										typeof s.color !== "string" ||
+										!Number.isInteger(s.axis),
+								)))
 					)
 						throw Error("Invalid curve preset");
 					curves.set(result.id, t.curves);
@@ -580,6 +642,7 @@ export async function unpack(
 			if (g.active) current = key;
 			groups.set(key, group);
 		}
+		if (!Array.isArray(project.extras)) throw Error("Invalid project object");
 		const extras: Item[] = [];
 		for (const o of project.extras) extras.push(await restoreItem(o));
 		signal.throwIfAborted();
@@ -617,6 +680,18 @@ export async function unpack(
 			start > end
 		)
 			throw Error("Invalid loop");
+		if (
+			!Array.isArray(project.folders) ||
+			project.folders.some(
+				(entry: unknown) =>
+					!Array.isArray(entry) ||
+					typeof entry[0] !== "string" ||
+					!entry[1] ||
+					typeof entry[1] !== "object" ||
+					Array.isArray(entry[1]),
+			)
+		)
+			throw Error("Invalid motion settings");
 		return {
 			quality: project.quality ?? thresholds,
 			proximity,

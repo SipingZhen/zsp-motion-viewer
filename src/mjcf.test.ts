@@ -10,6 +10,7 @@ import {
 import { expect, it } from "vitest";
 import { convert, inspect } from "./motion";
 import { prepare } from "./motion/settings";
+import { mirror } from "./studio/clips";
 import {
 	applyMimicRow,
 	hasEmbeddedMaterial,
@@ -151,11 +152,13 @@ it("evaluates URDF mimic joints in rest pose, edits, IK, and unmapped motion cli
 
 	// Motion clip only supplies the active master joint; unmapped mimic joints follow.
 	const data = { joint_names: ["master"], joint_pos: [[0.5], [1.0]] };
-	const clip = convert("grip.json", data, robot, inspect(data, robot), [
-		0,
-		-1,
-		-1,
-	]);
+	const clip = convert(
+		"grip.json",
+		data,
+		robot,
+		inspect(data, robot),
+		[0, -1, -1],
+	);
 	expect(clip.rows[0].slice(7)).toEqual([0.5, 0.9, 1.1]);
 	// Clamped to mid.max = 1.5 when master = 1.0 -> mid = 1.5, tip = 1.7
 	expect(clip.rows[1].slice(7).map((n) => +n.toFixed(4))).toEqual([
@@ -170,7 +173,10 @@ it("preserves embedded DAE/GLB materials while allowing URDF colors on bare mesh
 	const fallbackMat = new MeshStandardMaterial({ color: 0xc3c4c5 });
 	fallbackMat.userData.defaultMaterial = true;
 	expect(
-		hasEmbeddedMaterial(new Mesh(new BufferGeometry(), fallbackMat), "part.dae"),
+		hasEmbeddedMaterial(
+			new Mesh(new BufferGeometry(), fallbackMat),
+			"part.dae",
+		),
 	).toBe(false);
 
 	const textured = new Mesh(
@@ -185,4 +191,112 @@ it("preserves embedded DAE/GLB materials while allowing URDF colors on bare mesh
 		new MeshPhongMaterial({ name: "carbon" }),
 	);
 	expect(hasEmbeddedMaterial(named, "arm.glb")).toBe(true);
+});
+
+it("solves IK accurately for negative-multiplier mimic siblings and mirrors MJCF reference offsets", () => {
+	// Sibling parallel gripper: right_finger mimics left_finger with multiplier -1 along Y
+	const root = new Group();
+	const leftNode = new Group();
+	const rightNode = new Group();
+	root.add(leftNode, rightNode);
+	const joints = [
+		{
+			name: "left_finger",
+			parent: "",
+			node: leftNode,
+			axis: new Vector3(0, 1, 0),
+			joint: "left_finger",
+			index: 7,
+			min: 0,
+			max: 0.1,
+			type: "prismatic",
+		},
+		{
+			name: "right_finger",
+			parent: "",
+			node: rightNode,
+			axis: new Vector3(0, 1, 0),
+			joint: "right_finger",
+			index: 8,
+			min: -0.1,
+			max: 0,
+			type: "prismatic",
+			mimic: { joint: "left_finger", multiplier: -1, offset: 0 },
+		},
+	] as Link[];
+	const gripper = {
+		root,
+		rest: [0, 0, 0, 0, 0, 0, 1, 0.02, -0.02],
+		links: joints,
+		joints,
+	} as Robot;
+	// Pulling right_finger toward y = -0.08 must open left_finger to +0.08 (and right_finger to -0.08)
+	const res = solve(
+		gripper,
+		gripper.rest,
+		joints[1],
+		[new Vector3()],
+		[new Vector3(0, -0.08, 0)],
+		15,
+	);
+	expect(res.row[7]).toBeCloseTo(0.08, 4);
+	expect(res.row[8]).toBeCloseTo(-0.08, 4);
+
+	// Mirror with MJCF reference offsets reflects around each joint's reference
+	const mRoot = new Group();
+	const lBase = new Group(),
+		rBase = new Group();
+	lBase.position.set(0, 0.2, 0);
+	rBase.position.set(0, -0.2, 0);
+	const lNode = new Group(),
+		rNode = new Group();
+	lBase.add(lNode);
+	rBase.add(rNode);
+	mRoot.add(lBase, rBase);
+	const mJoints = [
+		{
+			name: "left_arm",
+			parent: "",
+			node: lNode,
+			axis: new Vector3(0, 1, 0),
+			joint: "left_arm",
+			index: 7,
+			reference: 0.5,
+			min: -2,
+			max: 2,
+			type: "revolute",
+		},
+		{
+			name: "right_arm",
+			parent: "",
+			node: rNode,
+			axis: new Vector3(0, 1, 0),
+			joint: "right_arm",
+			index: 8,
+			reference: -0.5,
+			min: -2,
+			max: 2,
+			type: "revolute",
+		},
+	] as Link[];
+	const mBot = {
+		root: mRoot,
+		rest: [0, 0, 0, 0, 0, 0, 1, 0.5, -0.5],
+		links: mJoints,
+		joints: mJoints,
+	} as Robot;
+	const mirrored = mirror(
+		{
+			name: "ref",
+			fps: 30,
+			times: [0],
+			tracks: [],
+			source: "test",
+			rows: [[0, 0, 0, 0, 0, 0, 1, 0.8, -0.6]],
+		},
+		mBot,
+	);
+	// left_arm displacement +0.3 -> right_arm ref -0.5 + 0.3 = -0.2; right_arm disp -0.1 -> left_arm ref 0.5 - 0.1 = 0.4
+	expect(mirrored.rows[0][7]).toBeCloseTo(0.4, 5);
+	expect(mirrored.rows[0][8]).toBeCloseTo(-0.2, 5);
 });

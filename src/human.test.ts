@@ -25,7 +25,8 @@ it("builds an upright articulated SMPL human model and biomechanically valid wal
 	expect(demo.rows[239][1]).toBeLessThan(-2.5);
 
 	// 2. Knee bends during swing (frame 0, phi=0) and stays nearly straight in mid-stance (phi=pi, ~frame 33)
-	const lKneeIdx = human.joints.find((j) => j.joint === "left_knee_x")?.index ?? -1;
+	const lKneeIdx =
+		human.joints.find((j) => j.joint === "left_knee_x")?.index ?? -1;
 	expect(demo.rows[0][lKneeIdx]).toBeGreaterThan(0.65);
 	expect(demo.rows[33][lKneeIdx]).toBeLessThan(0.2);
 
@@ -428,7 +429,8 @@ it("builds a valid default BVH walking demo that plays in both skeleton and skin
 	// Walks smoothly forward along -Y in Z-up world
 	expect(skelClip.rows[239][1]).toBeLessThan(-2.5);
 	// Swing knee bends at frame 0, straight in mid-stance around frame 33
-	const lKneeIdx = skel.joints.find((j) => j.joint === "LeftLeg_x")?.index ?? -1;
+	const lKneeIdx =
+		skel.joints.find((j) => j.joint === "LeftLeg_x")?.index ?? -1;
 	expect(skelClip.rows[0][lKneeIdx]).toBeGreaterThan(0.65);
 	expect(skelClip.rows[33][lKneeIdx]).toBeLessThan(0.2);
 

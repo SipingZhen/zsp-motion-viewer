@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Box3, Euler, Quaternion, Vector3 } from "three";
 import {
 	Activity,
@@ -61,7 +61,10 @@ function Num({
 				}}
 				onKeyDown={(e) => {
 					if (e.key === "Enter") e.currentTarget.blur();
-					if (e.key === "Escape") set(undefined);
+					if (e.key === "Escape") {
+						e.stopPropagation();
+						set(undefined);
+					}
 				}}
 			/>
 		</label>
@@ -91,6 +94,7 @@ type Props = {
 	recordProbe: () => void;
 	removeSavedProbe: (id: number) => void;
 	recordRequest?: { key: number; name: string };
+	onRecordHandled?: (key: number) => void;
 	focus: () => void;
 	select: (i: Item) => void;
 };
@@ -118,10 +122,12 @@ export function Inspector({
 	recordProbe,
 	removeSavedProbe,
 	recordRequest,
+	onRecordHandled,
 	focus,
 	select,
 }: Props) {
 	const { lang, t } = useLang();
+	const draggingSlider = useRef(false);
 	const { clip: c, selected, items, row, marks, measure, probe } = s;
 	const probeResult = probe ? castProbe(probe, items) : undefined;
 	const target = selected || items[0];
@@ -270,20 +276,40 @@ export function Inspector({
 								}
 								step="any"
 								value={row[k] * scale}
-								onChange={(e) => adjust(+e.target.value, false)}
-								onPointerUp={(e) => adjust(+e.currentTarget.value)}
-								onPointerCancel={(e) => adjust(+e.currentTarget.value)}
-								onKeyUp={(e) => adjust(+e.currentTarget.value)}
+								onPointerDown={(e) => {
+									if (e.button !== 0) return;
+									draggingSlider.current = true;
+									e.currentTarget.setPointerCapture(e.pointerId);
+								}}
+								onChange={(e) =>
+									adjust(+e.target.value, !draggingSlider.current)
+								}
+								onPointerUp={(e) => {
+									if (!draggingSlider.current) return;
+									draggingSlider.current = false;
+									adjust(+e.currentTarget.value);
+								}}
+								onPointerCancel={(e) => {
+									if (!draggingSlider.current) return;
+									draggingSlider.current = false;
+									adjust(+e.currentTarget.value);
+								}}
+								onLostPointerCapture={(e) => {
+									if (!draggingSlider.current) return;
+									draggingSlider.current = false;
+									adjust(+e.currentTarget.value);
+								}}
 							/>
-							{c.velocity && (
+							{Number.isFinite(c.velocity?.[frame]?.[k - 7]) && (
 								<p>
 									{t("Velocity")}{" "}
-									{(c.velocity[frame][k - 7] * scale).toFixed(3)} {unit}/s
+									{((c.velocity?.[frame]?.[k - 7] ?? 0) * scale).toFixed(3)}{" "}
+									{unit}/s
 								</p>
 							)}
-							{c.effort && (
+							{Number.isFinite(c.effort?.[frame]?.[k - 7]) && (
 								<p>
-									{t("Effort")} {c.effort[frame][k - 7].toFixed(3)}{" "}
+									{t("Effort")} {(c.effort?.[frame]?.[k - 7] ?? 0).toFixed(3)}{" "}
 									{angle ? "N·m" : "N"}
 								</p>
 							)}
@@ -414,6 +440,7 @@ export function Inspector({
 								clearLimits={clearLimits}
 								savedProbes={savedProbes}
 								recordRequest={recordRequest}
+								onRecordHandled={onRecordHandled}
 							/>
 						</>
 					)}

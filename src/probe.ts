@@ -100,10 +100,17 @@ export function castProbe(probe: Probe, items: Item[]): ProbeHit {
 	for (const item of items) {
 		if (probe.skipOrigin && probe.origin.item === item) continue;
 		if (!isObjectVisible(item.geometry)) continue;
-		item.geometry.traverse((obj) => {
-			if (!(obj instanceof T.Mesh) || !obj.visible) return;
-			if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
-			const bb = obj.geometry.boundingBox;
+		item.geometry.traverseVisible((obj) => {
+			if (!(obj instanceof T.Mesh)) return;
+			let bb: T.Box3 | null = null;
+			if (obj instanceof T.SkinnedMesh) {
+				obj.computeBoundingBox();
+				obj.computeBoundingSphere();
+				bb = obj.boundingBox;
+			} else {
+				if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+				bb = obj.geometry.boundingBox;
+			}
 			if (!bb) return;
 			tempBox.copy(bb).applyMatrix4(obj.matrixWorld);
 			const hitPt = sharedRay.ray.intersectBox(tempBox, tempPoint);

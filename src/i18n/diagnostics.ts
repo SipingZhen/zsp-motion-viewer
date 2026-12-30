@@ -123,21 +123,31 @@ const messages: Record<string, string> = {
 	"Repeated or circular MJCF include:": "XML 重复引用或循环引用：",
 	"Unknown MJCF class:": "未知 MJCF 默认类：",
 	"Unknown MJCF mesh:": "未知 MJCF 网格：",
-	"MJCF equality constraints are not simulated.": "该模型包含等式约束，查看器不求解闭链等约束。",
+	"MJCF equality constraints are not simulated.":
+		"该模型包含等式约束，查看器不求解闭链等约束。",
 	"MJCF ball joint cone limit ignored:": "未应用球关节锥角限制：",
 	"Mimic constraint ignored:": "已忽略无效的联动（mimic）约束：",
 	"No visible geometry loaded. Check the mesh folder or enable collisions.":
 		"未加载到可见几何体，请检查网格文件夹或开启碰撞体显示。",
-	"Multiple MJCF free bodies are not supported": "暂不支持包含多个自由基座的 MJCF 场景",
-	"Expected MJCF <mujoco> with <worldbody>": "MJCF 需要包含 worldbody 的 mujoco 根节点",
-	"Unsupported MJCF geometry or invalid size:": "不支持的 MJCF 几何体或尺寸无效：",
+	"Multiple MJCF free bodies are not supported":
+		"暂不支持包含多个自由基座的 MJCF 场景",
+	"Expected MJCF <mujoco> with <worldbody>":
+		"MJCF 需要包含 worldbody 的 mujoco 根节点",
+	"Unsupported MJCF geometry or invalid size:":
+		"不支持的 MJCF 几何体或尺寸无效：",
 	"Unsupported MJCF worldbody extension": "暂不支持该 MJCF 场景扩展",
 	"Invalid URDF file": "URDF 文件无效",
 	"Expected valid URDF XML": "需要有效的 URDF XML",
 	"Missing or duplicate link name": "连杆名称缺失或重复",
+	"Missing mesh:": "缺少网格：",
 	"Missing mesh": "缺少网格",
 	"Missing texture:": "缺少贴图：",
 	"Missing geometry": "缺少几何体",
+	"Cannot read directory. Try Open folder.":
+		"无法读取目录，请使用「打开文件夹」。",
+	"Could not load robot:": "无法加载机器人：",
+	"Choose two different robots": "请选择两台不同的机器人",
+	"No original motion fields": "缺少原始动作字段",
 	"No triangles in this mesh": "网格中没有三角形",
 	"Invalid project": "项目无效",
 	"Project exceeds 512 MiB": "项目超过 512 MiB",

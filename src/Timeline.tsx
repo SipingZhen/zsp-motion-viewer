@@ -27,6 +27,7 @@ export function usePlayer(c: Clip) {
 	const current = useRef(0);
 	current.current = frame;
 	function seek(i: number) {
+		if (!Number.isFinite(i)) return;
 		play(false);
 		setFrame(Math.max(0, Math.min(last, Math.round(i))));
 	}

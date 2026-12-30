@@ -314,9 +314,11 @@ export function viewer(
 	const rightCamera = new T.PerspectiveCamera();
 	const splitOrigin = new T.Vector3();
 	const viewportSize = new T.Vector2();
+	const splitSize = new T.Vector2();
 	function drawSplit() {
-		const { x: w, y: h } = renderer.getSize(viewportSize);
+		const { x: w, y: h } = renderer.getSize(splitSize);
 		const half = Math.floor(w / 2);
+		if (half <= 0 || h <= 0) return;
 		splitCamera.copy(camera);
 		splitCamera.aspect = half / h;
 		splitCamera.zoom *= Math.min(0.88, splitCamera.aspect / 0.78);
@@ -893,7 +895,7 @@ export function viewer(
 				const dPitch = curPolar - nextPolar;
 				if (Math.abs(dPitch) > 1e-6) {
 					const horizRight = new T.Vector3(-navOffset.y, navOffset.x, 0);
-					if (horizRight.lengthSq() > 1e-6) {
+					if (horizRight.lengthSq() > 1e-12) {
 						horizRight.normalize();
 						navQuat.setFromAxisAngle(horizRight, -dPitch);
 						navOffset.applyQuaternion(navQuat);
@@ -980,7 +982,7 @@ export function viewer(
 						rightOptions,
 					)
 				: undefined;
-		if (prev?.peer && (!s.peer || !s.reference)) right.group.clear();
+		if (prev?.peer && (!s.peer || !s.reference)) right.clear(prev.peer);
 		const settings = s.ghosts;
 		if (prev?.robot !== s.robot || prev?.ghosts !== settings) {
 			for (const echo of echoes.values()) echo.dispose();
@@ -1185,6 +1187,8 @@ export function viewer(
 			video?.stop();
 			overlay?.dispose();
 			for (const echo of echoes.values()) echo.dispose();
+			left.clear(state);
+			right.clear(state?.peer);
 			observer.disconnect();
 			controls.dispose();
 			dispose(scene);

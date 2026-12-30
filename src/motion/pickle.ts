@@ -188,6 +188,51 @@ export function unpickle(
 	return unpickleAt(bytes, 0, storages).value;
 }
 
+function decodePythonStringLiteral(raw: string): string {
+	const quote = raw[0];
+	const inner =
+		raw.length >= 2 && (quote === "'" || quote === '"') && raw.at(-1) === quote
+			? raw.slice(1, -1)
+			: raw;
+	return inner.replace(
+		/\\(?:x([0-9a-fA-F]{2})|([0-7]{1,3})|([\\'"abfnrtv]))/g,
+		(
+			match,
+			hex: string | undefined,
+			oct: string | undefined,
+			esc: string | undefined,
+		) => {
+			if (hex !== undefined) return String.fromCharCode(parseInt(hex, 16));
+			if (oct !== undefined)
+				return String.fromCharCode(parseInt(oct, 8) & 0xff);
+			switch (esc) {
+				case "\\":
+					return "\\";
+				case "'":
+					return "'";
+				case '"':
+					return '"';
+				case "a":
+					return "\x07";
+				case "b":
+					return "\b";
+				case "f":
+					return "\f";
+				case "n":
+					return "\n";
+				case "r":
+					return "\r";
+				case "t":
+					return "\t";
+				case "v":
+					return "\v";
+				default:
+					return match;
+			}
+		},
+	);
+}
+
 function unpickleAt(
 	bytes: Uint8Array,
 	startPos: number,
@@ -199,29 +244,50 @@ function unpickleAt(
 	let pos = startPos;
 	const stack: unknown[] = [];
 	const memo = new Map<number, unknown>();
+	const memoKeys = new Map<object, number[]>();
 
-	const readU8 = () => bytes[pos++];
+	const remember = (id: number, value: unknown) => {
+		memo.set(id, value);
+		if (value && typeof value === "object") {
+			const keys = memoKeys.get(value);
+			if (keys) keys.push(id);
+			else memoKeys.set(value, [id]);
+		}
+	};
+	const ensureAvailable = (n: number) => {
+		if (!Number.isInteger(n) || n < 0 || pos + n > bytes.length)
+			throw Error("Truncated or corrupt pickle stream");
+	};
+	const readU8 = () => {
+		ensureAvailable(1);
+		return bytes[pos++];
+	};
 	const readU16 = () => {
+		ensureAvailable(2);
 		const v = view.getUint16(pos, true);
 		pos += 2;
 		return v;
 	};
 	const readI32 = () => {
+		ensureAvailable(4);
 		const v = view.getInt32(pos, true);
 		pos += 4;
 		return v;
 	};
 	const readU32 = () => {
+		ensureAvailable(4);
 		const v = view.getUint32(pos, true);
 		pos += 4;
 		return v;
 	};
 	const readU64 = () => {
+		ensureAvailable(8);
 		const v = Number(view.getBigUint64(pos, true));
 		pos += 8;
 		return v;
 	};
 	const readF64BE = () => {
+		ensureAvailable(8);
 		const v = view.getFloat64(pos, false);
 		pos += 8;
 		return v;
@@ -234,6 +300,7 @@ function unpickleAt(
 		return line;
 	};
 	const readBytes = (n: number) => {
+		ensureAvailable(n);
 		const slice = bytes.subarray(pos, pos + n);
 		pos += n;
 		return slice;
@@ -272,7 +339,9 @@ function unpickleAt(
 			ref.endsWith(".scalar") &&
 			(ref.includes("numpy.") || ref.includes("multiarray"))
 		) {
-			const dt = isDtype(args[0]) ? args[0].__dtype : normalizeNumpyDtype(args[0]);
+			const dt = isDtype(args[0])
+				? args[0].__dtype
+				: normalizeNumpyDtype(args[0]);
 			const raw = bytesOf(args[1]);
 			if (raw) {
 				try {
@@ -334,7 +403,12 @@ function unpickleAt(
 					const count = size.reduce((a, b) => a * b, 1);
 					const byteStart = storageOffset * width;
 					const byteEnd = byteStart + count * width;
-					if (byteEnd <= raw.byteLength) {
+					if (
+						Number.isInteger(storageOffset) &&
+						storageOffset >= 0 &&
+						byteStart >= 0 &&
+						byteEnd <= raw.byteLength
+					) {
 						try {
 							return decodeTypedArray(
 								raw.subarray(byteStart, byteEnd),
@@ -360,12 +434,17 @@ function unpickleAt(
 			if (Array.isArray(state) && typeof state[1] === "string") {
 				const bo = state[1];
 				if ((bo === ">" || bo === "<") && obj.__dtype.length >= 2) {
-					return { __dtype: bo + obj.__dtype.slice(1) } satisfies DtypeRef;
+					obj.__dtype = bo + obj.__dtype.slice(1);
 				}
 			}
 			return obj;
 		}
-		if (isJoblibArray(obj) && state && typeof state === "object" && !Array.isArray(state)) {
+		if (
+			isJoblibArray(obj) &&
+			state &&
+			typeof state === "object" &&
+			!Array.isArray(state)
+		) {
 			const meta = state as DictObj;
 			const shape = Array.isArray(meta.shape) ? meta.shape.map(Number) : [];
 			const dt = isDtype(meta.dtype)
@@ -511,8 +590,7 @@ function unpickleAt(
 				break;
 			case 0x53: {
 				// STRING 'S'
-				const line = readLine().trim();
-				stack.push(line.slice(1, -1));
+				stack.push(decodePythonStringLiteral(readLine().trim()));
 				break;
 			}
 			case 0x54: // BINSTRING 'T'
@@ -636,16 +714,16 @@ function unpickleAt(
 				stack.push(popMark());
 				break;
 			case 0x70: // PUT 'p'
-				memo.set(Number(readLine()), stack[stack.length - 1]);
+				remember(Number(readLine()), stack[stack.length - 1]);
 				break;
 			case 0x71: // BINPUT 'q'
-				memo.set(readU8(), stack[stack.length - 1]);
+				remember(readU8(), stack[stack.length - 1]);
 				break;
 			case 0x72: // LONG_BINPUT 'r'
-				memo.set(readU32(), stack[stack.length - 1]);
+				remember(readU32(), stack[stack.length - 1]);
 				break;
 			case 0x94: // MEMOIZE
-				memo.set(memo.size, stack[stack.length - 1]);
+				remember(memo.size, stack[stack.length - 1]);
 				break;
 			case 0x67: // GET 'g'
 				stack.push(memo.get(Number(readLine())));
@@ -710,7 +788,16 @@ function unpickleAt(
 				// BUILD 'b'
 				const state = stack.pop();
 				const obj = stack.pop();
-				stack.push(applyBuild(obj, state));
+				const built = applyBuild(obj, state);
+				if (built !== obj && obj && typeof obj === "object") {
+					const keys = memoKeys.get(obj);
+					if (keys) {
+						for (const id of keys) memo.set(id, built);
+						memoKeys.delete(obj);
+						if (built && typeof built === "object") memoKeys.set(built, keys);
+					}
+				}
+				stack.push(built);
 				break;
 			}
 			case 0x51: {
@@ -737,7 +824,7 @@ function unpickleAt(
 				throw Error(`Unsupported pickle opcode 0x${op.toString(16)}`);
 		}
 	}
-	return { value: stack.pop(), nextPos: pos };
+	throw Error("Truncated pickle stream (missing STOP)");
 }
 
 export function decodeTorchZip(bytes: Uint8Array): unknown {

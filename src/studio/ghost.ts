@@ -66,6 +66,7 @@ export function ghost(
 			obj.receiveShadow = false;
 		} else if (obj instanceof T.Line || obj instanceof T.Points)
 			obj.visible = false;
+		else obj.visible = true;
 	}
 	const copy = {
 		...robot,

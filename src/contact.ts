@@ -389,43 +389,55 @@ function buildRobotContactCache(
 		const sW = geo.attributes.skinWeight;
 		const bones = skinned.skeleton.bones;
 		const inverses = skinned.skeleton.boneInverses;
-		const boneVerts: T.Vector3[][] = Array.from(
-			{ length: bones.length },
-			() => [],
-		);
-		const v = new T.Vector3();
-		for (let i = 0; i < pos.count; i++) {
-			let bestB = 0;
-			let bestW = -1;
-			for (let k = 0; k < 4; k++) {
-				const w = sW.getComponent(i, k);
-				if (w > bestW) {
-					bestW = w;
-					bestB = sIdx.getComponent(i, k);
+		if (pos && sIdx && sW) {
+			const boneVerts: T.Vector3[][] = Array.from(
+				{ length: bones.length },
+				() => [],
+			);
+			const v = new T.Vector3();
+			const useSmplParents = bones.length === SMPL_PARENTS.length;
+			for (let i = 0; i < pos.count; i++) {
+				let bestB = 0;
+				let bestW = -1;
+				for (let k = 0; k < 4; k++) {
+					const w = sW.getComponent(i, k);
+					if (w > bestW) {
+						bestW = w;
+						bestB = sIdx.getComponent(i, k);
+					}
+				}
+				if (
+					bestB >= 0 &&
+					bestB < bones.length &&
+					bestW > 0.25 &&
+					inverses[bestB]
+				) {
+					v.fromBufferAttribute(pos, i)
+						.applyMatrix4(skinned.bindMatrix)
+						.applyMatrix4(inverses[bestB]);
+					boneVerts[bestB].push(v.clone());
 				}
 			}
-			if (bestB >= 0 && bestB < bones.length && bestW > 0.25) {
-				v.fromBufferAttribute(pos, i).applyMatrix4(inverses[bestB]);
-				boneVerts[bestB].push(v.clone());
+			for (let b = 0; b < bones.length; b++) {
+				if (boneVerts[b].length < 4) continue;
+				const localBox = new T.Box3();
+				for (const pt of boneVerts[b]) localBox.expandByPoint(pt);
+				const linkName =
+					robot.links.find((l) => l.node.children.includes(bones[b]))?.name ??
+					`bone_${b}`;
+				parts.push({
+					id: b,
+					name: linkName,
+					node: bones[b],
+					boneIndex: b,
+					localBox,
+					samples: subsamplePoints(boneVerts[b], 44),
+				});
+				const p = useSmplParents
+					? SMPL_PARENTS[b]
+					: bones.indexOf(bones[b].parent as T.Bone);
+				if (p !== undefined && p >= 0) parentMap.set(b, p);
 			}
-		}
-		for (let b = 0; b < bones.length; b++) {
-			if (boneVerts[b].length < 4) continue;
-			const localBox = new T.Box3();
-			for (const pt of boneVerts[b]) localBox.expandByPoint(pt);
-			const linkName =
-				robot.links.find((l) => l.node.children.includes(bones[b]))?.name ??
-				`bone_${b}`;
-			parts.push({
-				id: b,
-				name: linkName,
-				node: bones[b],
-				boneIndex: b,
-				localBox,
-				samples: subsamplePoints(boneVerts[b], 44),
-			});
-			const p = SMPL_PARENTS[b];
-			if (p !== undefined && p >= 0) parentMap.set(b, p);
 		}
 	} else {
 		// Rigid-link robot (URDF or BVH skeleton)
@@ -584,12 +596,8 @@ export function detectContacts(
 			itemByLink.set(item.link, item);
 		} else if (item.body.visible) {
 			item.body.updateMatrixWorld(true);
-			item.body.traverse((o) => {
-				if (
-					o instanceof T.Mesh &&
-					o.visible &&
-					o.geometry?.attributes.position
-				) {
+			item.body.traverseVisible((o) => {
+				if (o instanceof T.Mesh && o.geometry?.attributes.position) {
 					const mc = getMeshCache(o);
 					if (!mc.localBox.isEmpty()) {
 						sceneObjects.push({
@@ -747,10 +755,20 @@ type SavedMat = {
 };
 
 const savedMats = new WeakMap<T.Material, SavedMat>();
+const savedSkinColors = new WeakMap<T.BufferGeometry, Float32Array | null>();
+
+export function originalColorHex(mat: T.Material | undefined) {
+	if (!mat) return undefined;
+	const saved = savedMats.get(mat);
+	if (saved) return saved.color;
+	const colored = mat as { color?: T.Color };
+	return colored.color?.getHex();
+}
 
 function ensureUniqueMaterial(
 	mesh: T.Mesh,
-	ownerCounts: Map<T.Material, number>,
+	claimed: Set<T.Material>,
+	isSelected: boolean,
 ) {
 	const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 	let changed = false;
@@ -764,21 +782,27 @@ function ensureUniqueMaterial(
 			)
 		)
 			return m;
-		if ((ownerCounts.get(m) ?? 0) > 1 && !m.userData.contactCloned) {
+		if (claimed.has(m)) {
 			const c = m.clone();
-			c.userData.contactCloned = true;
+			const base = savedMats.get(m);
+			const color = base?.color ?? c.color.getHex();
 			savedMats.set(c, {
-				color: c.color.getHex(),
-				emissive: c.emissive.getHex(),
+				color,
+				emissive: base?.emissive ?? (isSelected ? 0 : c.emissive.getHex()),
 			});
+			c.userData.contactBaseColor = color;
+			claimed.add(c);
 			changed = true;
 			return c;
 		}
+		claimed.add(m);
 		if (!savedMats.has(m)) {
+			const color = m.color.getHex();
 			savedMats.set(m, {
-				color: m.color.getHex(),
-				emissive: m.emissive.getHex(),
+				color,
+				emissive: isSelected ? 0 : m.emissive.getHex(),
 			});
+			m.userData.contactBaseColor = color;
 		}
 		return m;
 	});
@@ -795,38 +819,76 @@ function updateSkinnedVertexColors(
 	byBone: Map<number, ContactKind> | undefined,
 ) {
 	const geo = skinned.geometry;
-	const count = geo.attributes.position.count;
+	const posAttr = geo.attributes.position;
+	const sIdx = geo.attributes.skinIndex;
+	const sW = geo.attributes.skinWeight;
+	if (!posAttr || !sIdx || !sW) return;
+	const count = posAttr.count;
 	let colorAttr = geo.attributes.color as T.BufferAttribute | undefined;
-	const mat = skinned.material as T.MeshStandardMaterial;
 
 	if (!byBone || byBone.size === 0) {
 		if (colorAttr) {
-			const arr = colorAttr.array as Float32Array;
-			let dirty = false;
-			for (let i = 0; i < arr.length; i++) {
-				if (arr[i] !== 1) {
-					arr[i] = 1;
-					dirty = true;
+			const orig = savedSkinColors.get(geo);
+			if (orig) {
+				let dirty = false;
+				for (let i = 0; i < count; i++) {
+					const r = orig[i * 3],
+						g = orig[i * 3 + 1],
+						b = orig[i * 3 + 2];
+					if (
+						colorAttr.getX(i) !== r ||
+						colorAttr.getY(i) !== g ||
+						colorAttr.getZ(i) !== b
+					) {
+						colorAttr.setXYZ(i, r, g, b);
+						dirty = true;
+					}
 				}
+				if (dirty) colorAttr.needsUpdate = true;
+			} else {
+				let dirty = false;
+				for (let i = 0; i < count; i++) {
+					if (
+						colorAttr.getX(i) !== 1 ||
+						colorAttr.getY(i) !== 1 ||
+						colorAttr.getZ(i) !== 1
+					) {
+						colorAttr.setXYZ(i, 1, 1, 1);
+						dirty = true;
+					}
+				}
+				if (dirty) colorAttr.needsUpdate = true;
 			}
-			if (dirty) colorAttr.needsUpdate = true;
 		}
 		return;
 	}
 
+	if (!savedSkinColors.has(geo)) {
+		if (colorAttr) {
+			const snap = new Float32Array(count * 3);
+			for (let i = 0; i < count; i++) {
+				snap[i * 3] = colorAttr.getX(i);
+				snap[i * 3 + 1] = colorAttr.getY(i);
+				snap[i * 3 + 2] = colorAttr.getZ(i);
+			}
+			savedSkinColors.set(geo, snap);
+		} else {
+			savedSkinColors.set(geo, null);
+		}
+	}
 	if (!colorAttr) {
 		const arr = new Float32Array(count * 3).fill(1);
 		colorAttr = new T.BufferAttribute(arr, 3);
 		geo.setAttribute("color", colorAttr);
 	}
-	if (!mat.vertexColors) {
-		mat.vertexColors = true;
-		mat.needsUpdate = true;
+	for (const mat of [skinned.material].flat()) {
+		if (mat && !mat.vertexColors) {
+			mat.vertexColors = true;
+			mat.needsUpdate = true;
+		}
 	}
 
-	const sIdx = geo.attributes.skinIndex;
-	const sW = geo.attributes.skinWeight;
-	const arr = colorAttr.array as Float32Array;
+	const orig = savedSkinColors.get(geo);
 	const cMap: Record<ContactKind, [number, number, number]> = {
 		ground: [0.18, 0.92, 0.42],
 		object: [1.0, 0.68, 0.12],
@@ -835,9 +897,9 @@ function updateSkinnedVertexColors(
 	};
 
 	for (let i = 0; i < count; i++) {
-		let r = 1,
-			g = 1,
-			b = 1;
+		let r = orig ? orig[i * 3] : 1,
+			g = orig ? orig[i * 3 + 1] : 1,
+			b = orig ? orig[i * 3 + 2] : 1;
 		let bestPrio = 0;
 		let tintWeight = 0;
 		let tintRgb: [number, number, number] | null = null;
@@ -858,13 +920,11 @@ function updateSkinnedVertexColors(
 		}
 		if (tintRgb && tintWeight > 0.08) {
 			const alpha = Math.min(1, tintWeight * 1.15);
-			r = 1 * (1 - alpha) + tintRgb[0] * alpha;
-			g = 1 * (1 - alpha) + tintRgb[1] * alpha;
-			b = 1 * (1 - alpha) + tintRgb[2] * alpha;
+			r = r * (1 - alpha) + tintRgb[0] * alpha;
+			g = g * (1 - alpha) + tintRgb[1] * alpha;
+			b = b * (1 - alpha) + tintRgb[2] * alpha;
 		}
-		arr[i * 3] = r;
-		arr[i * 3 + 1] = g;
-		arr[i * 3 + 2] = b;
+		colorAttr.setXYZ(i, r, g, b);
 	}
 	colorAttr.needsUpdate = true;
 }
@@ -904,23 +964,9 @@ export function applyContactVisuals(
 	summary: ContactSummary | undefined,
 	markerGroup: T.Group,
 ) {
-	// Count shared materials across items so tinting one link never bleeds into others
-	const ownerCounts = new Map<T.Material, number>();
-	if (summary) {
-		for (const item of items) {
-			const seen = new Set<T.Material>();
-			item.geometry.traverse((o) => {
-				if (o instanceof T.Mesh && !(o instanceof T.SkinnedMesh)) {
-					for (const m of [o.material].flat()) {
-						if (m && !seen.has(m)) {
-							seen.add(m);
-							ownerCounts.set(m, (ownerCounts.get(m) ?? 0) + 1);
-						}
-					}
-				}
-			});
-		}
-	}
+	// Ensure each rigid mesh has a unique material before tinting so no link or
+	// sub-mesh bleeds tints into another and original materials are never leaked.
+	const claimed = new Set<T.Material>();
 
 	// 1. Update SkinnedMesh human vertex colors if present
 	const rCache = robot ? robotCache.get(robot) : undefined;
@@ -937,9 +983,10 @@ export function applyContactVisuals(
 	// 2. Update rigid link & scene object materials
 	for (const item of items) {
 		const itemKind = summary?.byItem.get(item);
+		const isSelected = item === selected;
 		item.geometry.traverse((o) => {
 			if (!(o instanceof T.Mesh) || o instanceof T.SkinnedMesh) return;
-			if (summary) ensureUniqueMaterial(o, ownerCounts);
+			if (summary) ensureUniqueMaterial(o, claimed, isSelected);
 			const kind = summary?.byMesh.get(o) ?? itemKind;
 			for (const m of [o.material].flat()) {
 				if (

@@ -17,7 +17,7 @@ export function referenceRow(
 	align: boolean,
 ) {
 	const seconds = a.times[i] + offset;
-	if (seconds < 0 || seconds >= duration(b)) return;
+	if (!(seconds >= 0 && seconds < duration(b))) return;
 	const row = sample(b, seconds, robot).slice();
 	if (align) for (let k = 0; k < 3; k++) row[k] += a.rows[0][k] - b.rows[0][k];
 	return row;
@@ -169,7 +169,16 @@ function opposite(name: string) {
 export function mirror(c: Clip, robot: Robot): Clip {
 	const restore = preservePose(robot);
 	try {
-		pose(robot, [0, 0, 0, 0, 0, 0, 1, ...robot.joints.map(() => 0)]);
+		pose(robot, [
+			0,
+			0,
+			0,
+			0,
+			0,
+			0,
+			1,
+			...robot.joints.map((j) => j.reference ?? 0),
+		]);
 		// SMPL and many BVH rigs have local X pointing sideways, unlike G1.
 		const spread = new Vector3();
 		const byName = new Map(robot.joints.map((j) => [j.joint, j]));
@@ -217,7 +226,13 @@ export function mirror(c: Clip, robot: Robot): Clip {
 						.dot(reflected);
 					if (Math.abs(dot) < 0.95)
 						throw Error(`Incompatible mirror axis · ${j.joint}`);
-					return { target: j.index, source: other.index, sign: Math.sign(dot) };
+					return {
+						target: j.index,
+						source: other.index,
+						sign: Math.sign(dot),
+						targetRef: j.reference ?? 0,
+						sourceRef: other.reference ?? 0,
+					};
 				});
 		const rows = c.rows.map((row) => {
 			const out = row.slice();
@@ -229,8 +244,8 @@ export function mirror(c: Clip, robot: Robot): Clip {
 			if (reflect) reflect(row, out);
 			else if (correction)
 				q.fromArray(out, 3).multiply(correction).toArray(out, 3);
-			for (const { target, source, sign } of pairs)
-				out[target] = sign * row[source];
+			for (const { target, source, sign, targetRef, sourceRef } of pairs)
+				out[target] = targetRef + sign * (row[source] - sourceRef);
 			return out;
 		});
 		const ct = c.contacts;

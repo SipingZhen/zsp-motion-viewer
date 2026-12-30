@@ -22,12 +22,15 @@ export function useBatch(library: number) {
 		);
 	}
 	function select(ids: number[], checked: boolean) {
-		const excluded = new Set(settings.excluded);
-		for (const id of ids) {
-			if (checked) excluded.delete(id);
-			else excluded.add(id);
-		}
-		update({ excluded });
+		setLibraries((old) => {
+			const prev = old.get(library) ?? defaults;
+			const excluded = new Set(prev.excluded);
+			for (const id of ids) {
+				if (checked) excluded.delete(id);
+				else excluded.add(id);
+			}
+			return new Map(old).set(library, { ...prev, excluded });
+		});
 	}
 	return { ...settings, update, select };
 }

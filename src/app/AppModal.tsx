@@ -61,9 +61,7 @@ export function AppModal({
 							))}
 						{dialog === "New session" && (
 							<>
-								<p>
-									{t("Remove all assets and unsaved edits from this tab?")}
-								</p>
+								<p>{t("Remove all assets and unsaved edits from this tab?")}</p>
 								<button className="primary" onClick={onReset}>
 									<Trash2 />
 									{t("Clear session")}

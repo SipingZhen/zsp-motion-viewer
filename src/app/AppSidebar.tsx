@@ -143,7 +143,8 @@ export function AppSidebar({
 	onRemoveItem: (item: Item) => void;
 }) {
 	const { lang, t } = useLang();
-	const limitSource = limitConfig?.source ?? (robot?.format === "mjcf" ? "MJCF" : "URDF");
+	const limitSource =
+		limitConfig?.source ?? (robot?.format === "mjcf" ? "MJCF" : "URDF");
 
 	function itemRow(o: Item) {
 		return (
@@ -394,8 +395,9 @@ export function AppSidebar({
 							label={lang === "zh" ? "动作绑定机器人" : "Bind motion to robot"}
 							options={models.filter(
 								(o) =>
-									!o.key.startsWith("bvh:") &&
-									o.key !== "builtin://smpl-human",
+									o.key === activeKey ||
+									(!o.key.startsWith("bvh:") &&
+										o.key !== "builtin://smpl-human"),
 							)}
 							value={activeKey}
 							change={onBindMotion}
@@ -480,7 +482,7 @@ export function AppSidebar({
 								)}
 							</small>
 						)}
-						{active.past.length > 0 && (
+						{(active.past.length > 0 || active.clip !== active.original) && (
 							<button onClick={onRestoreOriginal}>
 								<RefreshCcw />
 								{t("Restore original")}

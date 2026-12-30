@@ -1,6 +1,10 @@
 import * as T from "three";
 import { expect, it } from "vitest";
-import { applyContactVisuals, detectContacts } from "./contact";
+import {
+	applyContactVisuals,
+	detectContacts,
+	originalColorHex,
+} from "./contact";
 import { buildSmplHuman } from "./human";
 import { buildBvhDemoText, parseBvh } from "./motion/bvh";
 import { pose } from "./robot";
@@ -25,11 +29,7 @@ it("detects ground, object, and self contacts cleanly on BVH skeleton without re
 	const box = object("TestBox", primitive(false));
 	box.body.position.copy(handPos);
 	box.body.updateMatrixWorld(true);
-	const objSummary = detectContacts(
-		robot,
-		[...robotItems, box],
-		robot.rest,
-	);
+	const objSummary = detectContacts(robot, [...robotItems, box], robot.rest);
 	expect(objSummary.object).toBeGreaterThan(0);
 	expect(objSummary.byItem.get(box)).toBe("object");
 
@@ -48,10 +48,22 @@ it("detects ground, object, and self contacts cleanly on BVH skeleton without re
 	const markers = new T.Group();
 	const mat = (box.geometry as T.Mesh).material as T.MeshStandardMaterial;
 	const origHex = mat.color.getHex();
-	applyContactVisuals(robot, [...robotItems, box], undefined, objSummary, markers);
+	applyContactVisuals(
+		robot,
+		[...robotItems, box],
+		undefined,
+		objSummary,
+		markers,
+	);
 	expect(mat.color.getHex()).not.toBe(origHex);
 	expect(markers.children.some((c) => c.visible)).toBe(true);
-	applyContactVisuals(robot, [...robotItems, box], undefined, undefined, markers);
+	applyContactVisuals(
+		robot,
+		[...robotItems, box],
+		undefined,
+		undefined,
+		markers,
+	);
 	expect(mat.color.getHex()).toBe(origHex);
 	expect(markers.children.every((c) => !c.visible)).toBe(true);
 	void clip;
@@ -93,4 +105,51 @@ it("highlights individual limbs via vertex colors on SMPL SkinnedMesh human", ()
 	// Turning off restores all vertex colors back to pure white (1, 1, 1)
 	applyContactVisuals(human, items, undefined, undefined, markers);
 	for (let i = 0; i < arr.length; i++) expect(arr[i]).toBe(1);
+});
+
+it("never bakes selection emissive into savedMats, preserves originalColorHex, and skips hidden objects", () => {
+	const { robot } = parseBvh("walk_demo.bvh", buildBvhDemoText());
+	const robotItems = links(robot);
+	pose(robot, robot.rest);
+
+	const hand = robot.links.find((l) => l.name === "LeftHand");
+	const handPos =
+		hand?.node.getWorldPosition(new T.Vector3()) ?? new T.Vector3();
+	const box = object("SelectedBox", primitive(false));
+	box.body.position.copy(handPos);
+	box.body.updateMatrixWorld(true);
+	const mat = (box.geometry as T.Mesh).material as T.MeshStandardMaterial;
+	const baseHex = mat.color.getHex();
+	// Simulate selection highlight already applied before enabling Contacts.
+	mat.emissive.setHex(0x163962);
+
+	const markers = new T.Group();
+	const summary = detectContacts(robot, [...robotItems, box], robot.rest);
+	expect(summary.object).toBeGreaterThan(0);
+	applyContactVisuals(robot, [...robotItems, box], box, summary, markers);
+	expect(originalColorHex(mat)).toBe(baseHex);
+	// Deselect and turn off Contacts: emissive must return to 0, not 0x163962.
+	applyContactVisuals(
+		robot,
+		[...robotItems, box],
+		undefined,
+		undefined,
+		markers,
+	);
+	expect(mat.emissive.getHex()).toBe(0);
+	expect(mat.color.getHex()).toBe(baseHex);
+
+	// Hiding geometry (as App visibility toggle does) must suppress contacts.
+	const wrapped = new T.Group();
+	wrapped.add(primitive(false));
+	const hiddenBox = object("HiddenBox", wrapped);
+	hiddenBox.body.position.copy(handPos);
+	hiddenBox.body.updateMatrixWorld(true);
+	hiddenBox.geometry.visible = false;
+	const hiddenSummary = detectContacts(
+		robot,
+		[...robotItems, hiddenBox],
+		robot.rest,
+	);
+	expect(hiddenSummary.object).toBe(0);
 });

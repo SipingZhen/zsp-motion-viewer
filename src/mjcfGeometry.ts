@@ -190,7 +190,7 @@ export function geometryLoader(
 				map.repeat.fromArray(numbers(mat, "texrepeat", 2, "1 1"));
 				if (type === "plane" && mat.getAttribute("texuniform") === "true") {
 					const [x, y] =
-						el.getAttribute("size")?.split(/\s+/).map(Number) ?? [];
+						el.getAttribute("size")?.trim().split(/\s+/).map(Number) ?? [];
 					map.repeat.multiply(new T.Vector2(2 * (x || 10), 2 * (y || 10)));
 				}
 				surface.map = map;

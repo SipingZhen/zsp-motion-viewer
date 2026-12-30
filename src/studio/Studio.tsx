@@ -446,7 +446,7 @@ export function useStudio({
 		const work = selected
 			? takes.slice(1).filter((t) => selected.has(t.id))
 			: current
-				? [takes[current]]
+				? [{ ...takes[current], clip }]
 				: [];
 		async function run() {
 			if (!robot) return;
@@ -506,6 +506,7 @@ export function useStudio({
 		};
 	}, [
 		check,
+		clip,
 		extras,
 		batch,
 		robot,
@@ -978,11 +979,13 @@ export function useStudio({
 												step="any"
 												value={options[key]}
 												onChange={(e) => {
+													const v = e.target.valueAsNumber;
+													if (!Number.isFinite(v)) return;
 													pauseScan(false);
 													toPage(0);
 													setOptions({
 														...options,
-														[key]: Math.max(0, +e.target.value),
+														[key]: Math.max(0, v),
 													});
 												}}
 											/>
@@ -1269,7 +1272,10 @@ export function useStudio({
 									type="number"
 									step="0.01"
 									value={offset}
-									onChange={(e) => setOffset(+e.target.value)}
+									onChange={(e) => {
+										const v = e.target.valueAsNumber;
+										if (Number.isFinite(v)) setOffset(v);
+									}}
 								/>
 							</label>
 							<label className="row">

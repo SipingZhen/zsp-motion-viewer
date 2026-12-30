@@ -123,24 +123,175 @@ function ellipseRingY(
 function buildTorsoAndHead(b: MeshBuilder) {
 	const segs = 28;
 	// [y, cz, rx, rzFront, rzBack, squash, weights]
-	const profile: [number, number, number, number, number, number, WeightEntry[]][] = [
+	const profile: [
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		WeightEntry[],
+	][] = [
 		[-0.125, -0.01, 0.055, 0.055, 0.065, 0, [[0, 1]]],
 		[-0.095, -0.012, 0.125, 0.088, 0.105, 0.2, [[0, 1]]],
 		[-0.055, -0.014, 0.162, 0.102, 0.128, 0.3, [[0, 1]]],
-		[-0.01, -0.012, 0.168, 0.105, 0.124, 0.3, [[0, 0.9], [3, 0.1]]],
-		[0.045, -0.008, 0.154, 0.1, 0.108, 0.25, [[0, 0.65], [3, 0.35]]],
-		[0.105, -0.005, 0.138, 0.096, 0.096, 0.2, [[0, 0.25], [3, 0.75]]],
-		[0.165, -0.004, 0.135, 0.098, 0.095, 0.2, [[3, 0.65], [6, 0.35]]],
-		[0.23, -0.002, 0.148, 0.11, 0.102, 0.3, [[3, 0.2], [6, 0.8]]],
-		[0.295, 0.002, 0.164, 0.122, 0.108, 0.4, [[6, 0.5], [9, 0.5]]],
-		[0.355, 0.002, 0.184, 0.125, 0.108, 0.45, [[6, 0.15], [9, 0.85]]],
-		[0.405, -0.002, 0.194, 0.112, 0.102, 0.45, [[9, 0.9], [12, 0.1]]],
-		[0.445, -0.008, 0.152, 0.086, 0.086, 0.25, [[9, 0.7], [12, 0.3]]],
-		[0.478, -0.01, 0.072, 0.064, 0.066, 0.05, [[9, 0.3], [12, 0.7]]],
+		[
+			-0.01,
+			-0.012,
+			0.168,
+			0.105,
+			0.124,
+			0.3,
+			[
+				[0, 0.9],
+				[3, 0.1],
+			],
+		],
+		[
+			0.045,
+			-0.008,
+			0.154,
+			0.1,
+			0.108,
+			0.25,
+			[
+				[0, 0.65],
+				[3, 0.35],
+			],
+		],
+		[
+			0.105,
+			-0.005,
+			0.138,
+			0.096,
+			0.096,
+			0.2,
+			[
+				[0, 0.25],
+				[3, 0.75],
+			],
+		],
+		[
+			0.165,
+			-0.004,
+			0.135,
+			0.098,
+			0.095,
+			0.2,
+			[
+				[3, 0.65],
+				[6, 0.35],
+			],
+		],
+		[
+			0.23,
+			-0.002,
+			0.148,
+			0.11,
+			0.102,
+			0.3,
+			[
+				[3, 0.2],
+				[6, 0.8],
+			],
+		],
+		[
+			0.295,
+			0.002,
+			0.164,
+			0.122,
+			0.108,
+			0.4,
+			[
+				[6, 0.5],
+				[9, 0.5],
+			],
+		],
+		[
+			0.355,
+			0.002,
+			0.184,
+			0.125,
+			0.108,
+			0.45,
+			[
+				[6, 0.15],
+				[9, 0.85],
+			],
+		],
+		[
+			0.405,
+			-0.002,
+			0.194,
+			0.112,
+			0.102,
+			0.45,
+			[
+				[9, 0.9],
+				[12, 0.1],
+			],
+		],
+		[
+			0.445,
+			-0.008,
+			0.152,
+			0.086,
+			0.086,
+			0.25,
+			[
+				[9, 0.7],
+				[12, 0.3],
+			],
+		],
+		[
+			0.478,
+			-0.01,
+			0.072,
+			0.064,
+			0.066,
+			0.05,
+			[
+				[9, 0.3],
+				[12, 0.7],
+			],
+		],
 		// Slender anatomical neck
-		[0.505, -0.01, 0.053, 0.055, 0.056, 0, [[12, 0.85], [15, 0.15]]],
-		[0.545, -0.008, 0.051, 0.054, 0.055, 0, [[12, 0.55], [15, 0.45]]],
-		[0.575, -0.004, 0.056, 0.068, 0.06, 0, [[12, 0.2], [15, 0.8]]],
+		[
+			0.505,
+			-0.01,
+			0.053,
+			0.055,
+			0.056,
+			0,
+			[
+				[12, 0.85],
+				[15, 0.15],
+			],
+		],
+		[
+			0.545,
+			-0.008,
+			0.051,
+			0.054,
+			0.055,
+			0,
+			[
+				[12, 0.55],
+				[15, 0.45],
+			],
+		],
+		[
+			0.575,
+			-0.004,
+			0.056,
+			0.068,
+			0.06,
+			0,
+			[
+				[12, 0.2],
+				[15, 0.8],
+			],
+		],
 		// Sculpted chin -> jaw -> face -> forehead -> crown
 		[0.595, 0.01, 0.064, 0.088, 0.07, 0.1, [[15, 1]]],
 		[0.625, 0.012, 0.073, 0.1, 0.084, 0.12, [[15, 1]]],
@@ -172,20 +323,116 @@ function buildLeg(b: MeshBuilder, side: 1 | -1) {
 	const footB = side === 1 ? 10 : 11;
 
 	// Thigh -> knee -> calf -> ankle
-	const legProfile: [number, number, number, number, number, number, WeightEntry[]][] = [
-		[-0.035, side * 0.085, -0.01, 0.076, 0.084, 0.092, [[0, 0.7], [hipB, 0.3]]],
-		[-0.08, side * 0.096, -0.006, 0.081, 0.084, 0.09, [[0, 0.3], [hipB, 0.7]]],
+	const legProfile: [
+		number,
+		number,
+		number,
+		number,
+		number,
+		number,
+		WeightEntry[],
+	][] = [
+		[
+			-0.035,
+			side * 0.085,
+			-0.01,
+			0.076,
+			0.084,
+			0.092,
+			[
+				[0, 0.7],
+				[hipB, 0.3],
+			],
+		],
+		[
+			-0.08,
+			side * 0.096,
+			-0.006,
+			0.081,
+			0.084,
+			0.09,
+			[
+				[0, 0.3],
+				[hipB, 0.7],
+			],
+		],
 		[-0.15, side * 0.102, 0.0, 0.078, 0.08, 0.082, [[hipB, 1]]],
 		[-0.25, side * 0.106, 0.002, 0.068, 0.071, 0.07, [[hipB, 1]]],
-		[-0.36, side * 0.108, 0.002, 0.058, 0.06, 0.058, [[hipB, 0.85], [kneeB, 0.15]]],
-		[-0.44, side * 0.11, 0.004, 0.052, 0.056, 0.053, [[hipB, 0.55], [kneeB, 0.45]]],
-		[-0.485, side * 0.11, 0.002, 0.051, 0.054, 0.052, [[hipB, 0.3], [kneeB, 0.7]]],
+		[
+			-0.36,
+			side * 0.108,
+			0.002,
+			0.058,
+			0.06,
+			0.058,
+			[
+				[hipB, 0.85],
+				[kneeB, 0.15],
+			],
+		],
+		[
+			-0.44,
+			side * 0.11,
+			0.004,
+			0.052,
+			0.056,
+			0.053,
+			[
+				[hipB, 0.55],
+				[kneeB, 0.45],
+			],
+		],
+		[
+			-0.485,
+			side * 0.11,
+			0.002,
+			0.051,
+			0.054,
+			0.052,
+			[
+				[hipB, 0.3],
+				[kneeB, 0.7],
+			],
+		],
 		[-0.54, side * 0.11, -0.006, 0.052, 0.052, 0.062, [[kneeB, 1]]],
 		// Sculpted calf muscle (slightly back in -Z)
 		[-0.61, side * 0.11, -0.014, 0.054, 0.05, 0.066, [[kneeB, 1]]],
-		[-0.71, side * 0.11, -0.016, 0.044, 0.044, 0.05, [[kneeB, 0.9], [ankleB, 0.1]]],
-		[-0.81, side * 0.11, -0.018, 0.036, 0.038, 0.04, [[kneeB, 0.6], [ankleB, 0.4]]],
-		[-0.87, side * 0.11, -0.02, 0.035, 0.04, 0.042, [[kneeB, 0.2], [ankleB, 0.8]]],
+		[
+			-0.71,
+			side * 0.11,
+			-0.016,
+			0.044,
+			0.044,
+			0.05,
+			[
+				[kneeB, 0.9],
+				[ankleB, 0.1],
+			],
+		],
+		[
+			-0.81,
+			side * 0.11,
+			-0.018,
+			0.036,
+			0.038,
+			0.04,
+			[
+				[kneeB, 0.6],
+				[ankleB, 0.4],
+			],
+		],
+		[
+			-0.87,
+			side * 0.11,
+			-0.02,
+			0.035,
+			0.04,
+			0.042,
+			[
+				[kneeB, 0.2],
+				[ankleB, 0.8],
+			],
+		],
 		[-0.91, side * 0.11, -0.015, 0.038, 0.048, 0.044, [[ankleB, 1]]],
 	];
 	addLoft(
@@ -203,16 +450,47 @@ function buildLeg(b: MeshBuilder, side: 1 | -1) {
 
 	// Sculpted anatomical foot (lofted along Z from heel to rounded toe box, sole flat at y = -0.945)
 	const footSegs = 18;
-	const footProfile: [number, number, number, number, number, WeightEntry[]][] = [
-		// [z, cx, cy, rx, ryTop, weights] (bottom rests flat near -0.942)
-		[-0.062, side * 0.11, -0.916, 0.024, 0.022, [[ankleB, 1]]],
-		[-0.042, side * 0.11, -0.912, 0.036, 0.032, [[ankleB, 1]]],
-		[-0.005, side * 0.11, -0.908, 0.039, 0.038, [[ankleB, 0.9], [footB, 0.1]]],
-		[0.045, side * 0.112, -0.915, 0.041, 0.032, [[ankleB, 0.65], [footB, 0.35]]],
-		[0.095, side * 0.115, -0.922, 0.045, 0.024, [[ankleB, 0.25], [footB, 0.75]]],
-		[0.145, side * 0.116, -0.927, 0.043, 0.019, [[footB, 1]]],
-		[0.175, side * 0.114, -0.931, 0.031, 0.013, [[footB, 1]]],
-	];
+	const footProfile: [number, number, number, number, number, WeightEntry[]][] =
+		[
+			// [z, cx, cy, rx, ryTop, weights] (bottom rests flat near -0.942)
+			[-0.062, side * 0.11, -0.916, 0.024, 0.022, [[ankleB, 1]]],
+			[-0.042, side * 0.11, -0.912, 0.036, 0.032, [[ankleB, 1]]],
+			[
+				-0.005,
+				side * 0.11,
+				-0.908,
+				0.039,
+				0.038,
+				[
+					[ankleB, 0.9],
+					[footB, 0.1],
+				],
+			],
+			[
+				0.045,
+				side * 0.112,
+				-0.915,
+				0.041,
+				0.032,
+				[
+					[ankleB, 0.65],
+					[footB, 0.35],
+				],
+			],
+			[
+				0.095,
+				side * 0.115,
+				-0.922,
+				0.045,
+				0.024,
+				[
+					[ankleB, 0.25],
+					[footB, 0.75],
+				],
+			],
+			[0.145, side * 0.116, -0.927, 0.043, 0.019, [[footB, 1]]],
+			[0.175, side * 0.114, -0.931, 0.031, 0.013, [[footB, 1]]],
+		];
 	const footRings = footProfile.map(([z, cx, cy, rx, ryTop, weights]) => {
 		const pts: [number, number, number][] = [];
 		for (let i = 0; i < footSegs; i++) {
@@ -238,23 +516,95 @@ function buildArm(b: MeshBuilder, side: 1 | -1) {
 
 	// Loft along ±X from deltoid cap -> upper arm -> elbow -> forearm -> wrist -> sculpted hand
 	// [xDist, cy, cz, ry, rz, weights]
-	const armProfile: [number, number, number, number, number, WeightEntry[]][] = [
-		[0.14, 0.395, -0.01, 0.062, 0.064, [[9, 0.55], [collarB, 0.35], [shB, 0.1]]],
-		[0.185, 0.398, -0.012, 0.058, 0.06, [[collarB, 0.45], [shB, 0.55]]],
-		[0.23, 0.398, -0.014, 0.052, 0.052, [[shB, 1]]],
-		[0.31, 0.392, -0.016, 0.047, 0.048, [[shB, 1]]],
-		[0.4, 0.386, -0.018, 0.041, 0.043, [[shB, 0.85], [elbB, 0.15]]],
-		[0.455, 0.383, -0.02, 0.039, 0.04, [[shB, 0.45], [elbB, 0.55]]],
-		[0.505, 0.383, -0.016, 0.042, 0.043, [[elbB, 1]]],
-		[0.59, 0.383, -0.012, 0.036, 0.037, [[elbB, 1]]],
-		[0.675, 0.383, -0.01, 0.028, 0.032, [[elbB, 0.65], [wriB, 0.35]]],
-		[0.71, 0.383, -0.01, 0.025, 0.033, [[wriB, 0.8], [handB, 0.2]]],
-		// Sculpted palm & fingers
-		[0.755, 0.382, -0.008, 0.02, 0.042, [[wriB, 0.4], [handB, 0.6]]],
-		[0.805, 0.381, -0.008, 0.015, 0.041, [[handB, 1]]],
-		[0.855, 0.381, -0.008, 0.011, 0.033, [[handB, 1]]],
-		[0.885, 0.381, -0.008, 0.008, 0.019, [[handB, 1]]],
-	];
+	const armProfile: [number, number, number, number, number, WeightEntry[]][] =
+		[
+			[
+				0.14,
+				0.395,
+				-0.01,
+				0.062,
+				0.064,
+				[
+					[9, 0.55],
+					[collarB, 0.35],
+					[shB, 0.1],
+				],
+			],
+			[
+				0.185,
+				0.398,
+				-0.012,
+				0.058,
+				0.06,
+				[
+					[collarB, 0.45],
+					[shB, 0.55],
+				],
+			],
+			[0.23, 0.398, -0.014, 0.052, 0.052, [[shB, 1]]],
+			[0.31, 0.392, -0.016, 0.047, 0.048, [[shB, 1]]],
+			[
+				0.4,
+				0.386,
+				-0.018,
+				0.041,
+				0.043,
+				[
+					[shB, 0.85],
+					[elbB, 0.15],
+				],
+			],
+			[
+				0.455,
+				0.383,
+				-0.02,
+				0.039,
+				0.04,
+				[
+					[shB, 0.45],
+					[elbB, 0.55],
+				],
+			],
+			[0.505, 0.383, -0.016, 0.042, 0.043, [[elbB, 1]]],
+			[0.59, 0.383, -0.012, 0.036, 0.037, [[elbB, 1]]],
+			[
+				0.675,
+				0.383,
+				-0.01,
+				0.028,
+				0.032,
+				[
+					[elbB, 0.65],
+					[wriB, 0.35],
+				],
+			],
+			[
+				0.71,
+				0.383,
+				-0.01,
+				0.025,
+				0.033,
+				[
+					[wriB, 0.8],
+					[handB, 0.2],
+				],
+			],
+			// Sculpted palm & fingers
+			[
+				0.755,
+				0.382,
+				-0.008,
+				0.02,
+				0.042,
+				[
+					[wriB, 0.4],
+					[handB, 0.6],
+				],
+			],
+			[0.805, 0.381, -0.008, 0.015, 0.041, [[handB, 1]]],
+			[0.855, 0.381, -0.008, 0.011, 0.033, [[handB, 1]]],
+			[0.885, 0.381, -0.008, 0.008, 0.019, [[handB, 1]]],
+		];
 
 	const rings = armProfile.map(([d, cy, cz, ry, rz, weights]) => {
 		const x = side * d;
@@ -305,10 +655,7 @@ export function createBuiltInHumanMesh(bones: T.Bone[]): T.SkinnedMesh {
 	const geo = new T.BufferGeometry();
 	geo.setAttribute("position", new T.Float32BufferAttribute(b.positions, 3));
 	geo.setIndex(b.indices);
-	geo.setAttribute(
-		"skinIndex",
-		new T.Uint16BufferAttribute(b.skinIndices, 4),
-	);
+	geo.setAttribute("skinIndex", new T.Uint16BufferAttribute(b.skinIndices, 4));
 	geo.setAttribute(
 		"skinWeight",
 		new T.Float32BufferAttribute(b.skinWeights, 4),
@@ -327,24 +674,33 @@ export function createBuiltInHumanMesh(bones: T.Bone[]): T.SkinnedMesh {
 }
 
 export function isOfficialSmplModelFile(d: Fields): boolean {
+	const verts = matrix(d.v_template);
+	const faces = matrix(d.f ?? d.faces);
+	const weights = matrix(d.weights ?? d.lbs_weights);
 	return (
-		matrix(d.v_template).length >= 1000 &&
-		matrix(d.f ?? d.faces).length >= 1000 &&
-		matrix(d.weights ?? d.lbs_weights).length >= 1000
+		verts.length >= 1000 &&
+		verts[0].length >= 3 &&
+		faces.length >= 1000 &&
+		faces[0].length >= 3 &&
+		weights.length === verts.length
 	);
 }
 
-function extractOfficialJoints(d: Fields): [number, number, number][] | undefined {
+function extractOfficialJoints(
+	d: Fields,
+): [number, number, number][] | undefined {
 	const verts = matrix(d.v_template);
 	const rawJ = matrix(d.J);
 	if (rawJ.length >= 22 && rawJ[0].length >= 3) {
-		return rawJ.slice(0, 24).map((r) => [r[0], r[1], r[2]]);
+		// SMPL-H (52) / SMPL-X (55) store jaw/eyes/fingers at indices >= 22, not hand centers.
+		const count = rawJ.length > 24 ? 22 : Math.min(24, rawJ.length);
+		return rawJ.slice(0, count).map((r) => [r[0], r[1], r[2]]);
 	}
 	const reg = d.J_regressor;
 	// 1. Dense J_regressor (24 x V or 55 x V)
 	const dense = matrix(reg);
 	if (dense.length >= 22 && dense[0].length === verts.length) {
-		const count = Math.min(24, dense.length);
+		const count = dense.length > 24 ? 22 : Math.min(24, dense.length);
 		return Array.from({ length: count }, (_, j) => {
 			let x = 0,
 				y = 0,
@@ -377,16 +733,19 @@ function extractOfficialJoints(d: Fields): [number, number, number][] | undefine
 		if (data && indices && indptr && shape && shape.length === 2) {
 			const [rows, cols] = shape;
 			if (rows >= 22 && cols === verts.length) {
+				const count = rows > 24 ? 22 : Math.min(24, rows);
 				const out: [number, number, number][] = Array.from(
-					{ length: Math.min(24, rows) },
+					{ length: count },
 					() => [0, 0, 0],
 				);
 				if (indptr.length === cols + 1) {
 					// CSC format (default in MPI SMPL_NEUTRAL.pkl)
 					for (let c = 0; c < cols; c++) {
-						for (let p = indptr[c]; p < indptr[c + 1]; p++) {
+						const start = Math.max(0, indptr[c]);
+						const end = Math.min(indptr[c + 1], indices.length, data.length);
+						for (let p = start; p < end; p++) {
 							const r = indices[p];
-							if (r < out.length) {
+							if (r >= 0 && r < out.length) {
 								const w = data[p];
 								out[r][0] += w * verts[c][0];
 								out[r][1] += w * verts[c][1];
@@ -399,12 +758,16 @@ function extractOfficialJoints(d: Fields): [number, number, number][] | undefine
 				if (indptr.length === rows + 1) {
 					// CSR format
 					for (let r = 0; r < out.length; r++) {
-						for (let p = indptr[r]; p < indptr[r + 1]; p++) {
+						const start = Math.max(0, indptr[r]);
+						const end = Math.min(indptr[r + 1], indices.length, data.length);
+						for (let p = start; p < end; p++) {
 							const c = indices[p];
-							const w = data[p];
-							out[r][0] += w * verts[c][0];
-							out[r][1] += w * verts[c][1];
-							out[r][2] += w * verts[c][2];
+							if (c >= 0 && c < verts.length) {
+								const w = data[p];
+								out[r][0] += w * verts[c][0];
+								out[r][1] += w * verts[c][1];
+								out[r][2] += w * verts[c][2];
+							}
 						}
 					}
 					return out;
@@ -423,8 +786,7 @@ export function officialSmplJointOffsets(
 	pelvisShift: [number, number, number];
 } {
 	const joints = extractOfficialJoints(d);
-	if (!joints || joints.length < 22)
-		return { pelvisShift: [0, 0, 0] };
+	if (!joints || joints.length < 22) return { pelvisShift: [0, 0, 0] };
 	const pelvisShift: [number, number, number] = [
 		joints[0][0],
 		joints[0][1],
@@ -502,9 +864,7 @@ export function createOfficialSmplMesh(
 				accum.set(target, (accum.get(target) ?? 0) + w);
 			}
 		}
-		const pairs = [...accum.entries()]
-			.sort((a, c) => c[1] - a[1])
-			.slice(0, 4);
+		const pairs = [...accum.entries()].sort((a, c) => c[1] - a[1]).slice(0, 4);
 		const sum = pairs.reduce((s, [, w]) => s + w, 0) || 1;
 		for (let k = 0; k < 4; k++) {
 			skinIdx[i * 4 + k] = pairs[k]?.[0] ?? 0;

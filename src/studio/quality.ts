@@ -117,15 +117,20 @@ function support(link: Link) {
 	if (cached) return cached;
 	const inverse = link.node.matrixWorld.clone().invert();
 	let points: Vector3[] = [];
-	(link.visual.children.length ? link.visual : link.collision).traverse((o) => {
-		if (!(o instanceof Mesh) || o.type === "SkinnedMesh") return;
-		const transform = new Matrix4().multiplyMatrices(inverse, o.matrixWorld);
-		const attr = o.geometry.attributes.position;
-		for (let i = 0; i < attr.count; i++)
-			points.push(
-				new Vector3().fromBufferAttribute(attr, i).applyMatrix4(transform),
-			);
-	});
+	const collect = (group: Link["visual"]) => {
+		group.traverse((o) => {
+			if (!(o instanceof Mesh) || o.type === "SkinnedMesh") return;
+			const attr = o.geometry.attributes.position;
+			if (!attr) return;
+			const transform = new Matrix4().multiplyMatrices(inverse, o.matrixWorld);
+			for (let i = 0; i < attr.count; i++)
+				points.push(
+					new Vector3().fromBufferAttribute(attr, i).applyMatrix4(transform),
+				);
+		});
+	};
+	collect(link.visual);
+	if (!points.length) collect(link.collision);
 	const box = new Box3().setFromPoints(points);
 	if (
 		points.length > 256 &&

@@ -171,9 +171,7 @@ function splitByPoints(d: Fields): MotionEntry[] | undefined {
 	);
 	if (
 		points[0] !== 0 ||
-		points.some(
-			(p, i) => !Number.isInteger(p) || (i > 0 && p <= points[i - 1]),
-		)
+		points.some((p, i) => !Number.isInteger(p) || (i > 0 && p <= points[i - 1]))
 	)
 		return undefined;
 	const total = points[points.length - 1];
@@ -302,12 +300,22 @@ export function normalizeFields(raw: unknown): Fields {
 			if (d[k] === undefined && !record(v)) d[k] = v;
 	}
 	if (!containsSeries(d)) {
-		const nested = Object.entries(d)
-			.filter(([k, v]) => k !== "traj_info" && record(v) && containsSeries(v))
-			.map(([, v]) => v);
+		const nested = Object.entries(d).filter(
+			([k, v]) =>
+				k !== "traj_info" && k !== "__shapes" && record(v) && containsSeries(v),
+		);
 		if (nested.length > 1)
 			throw Error("Multiple motions require motionEntries");
-		if (nested.length === 1) d = { ...d, ...(nested[0] as Fields) };
+		if (nested.length === 1) {
+			const [wrapKey, inner] = nested[0];
+			delete d[wrapKey];
+			if (record(d.__shapes) && wrapKey in d.__shapes) {
+				const shapes = { ...(d.__shapes as Record<string, number[]>) };
+				delete shapes[wrapKey];
+				d.__shapes = shapes;
+			}
+			d = { ...d, ...(inner as Fields) };
+		}
 	}
 
 	const original = new Set(Object.keys(d));
@@ -418,7 +426,9 @@ export function normalizeFields(raw: unknown): Fields {
 						const tracks = rows.map((r) =>
 							obj.name === undefined
 								? r.objects[i]
-								: r.objects.find((o: Fields) => o.name === obj.name),
+								: r.objects.find(
+										(o: unknown) => record(o) && o.name === obj.name,
+									),
 						);
 						const positions = tracks.map(
 							(o) => o?.position ?? o?.pos ?? o?.translation,
@@ -696,5 +706,13 @@ export async function decode(file: File): Promise<MotionEntry[]> {
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	if (/\.(pkl|joblib|pt|pth|motion)$/i.test(file.name))
 		return motionEntries(decodeTorchZip(bytes));
-	return [{ fields: normalizeFields(numpy(bytes, /\.npz$/i.test(file.name))) }];
+	const isZip = /\.npz$/i.test(file.name);
+	const decoded = numpy(bytes, isZip);
+	if (
+		!isZip &&
+		(record(decoded.motion) ||
+			(Array.isArray(decoded.motion) && decoded.motion.some((v) => record(v))))
+	)
+		return motionEntries(decoded.motion);
+	return [{ fields: normalizeFields(decoded) }];
 }
