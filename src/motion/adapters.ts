@@ -347,14 +347,31 @@ export function normalizeFields(raw: unknown): Fields {
 			d.fps === undefined &&
 			d.FPS === undefined &&
 			rows.every((r) => r[0] > 0 && r[0] <= 0.5);
-		if (looksLikeDt && !d.time) {
+		// A small positive X coordinate also looks like a duration. When both
+		// quaternions fit, require constant dt and an exact named layout to shift.
+		const shiftedMatchesNames =
+			looksLikeDt &&
+			hasAmpFrames &&
+			Array.isArray(d.joint_names) &&
+			rows[0].length ===
+				8 +
+					d.joint_names.length +
+					(Array.isArray(d.KeyPosNames) ? 3 * d.KeyPosNames.length : 0) &&
+			isUnitNorm4(rows, 4) &&
+			rows.every((r) => r[0] === rows[0][0]);
+		const ampPositionFirst =
+			looksLikeDt &&
+			hasAmpFrames &&
+			("LoopMode" in d || Array.isArray(d.joint_names) || "KeyPosNames" in d) &&
+			!shiftedMatchesNames &&
+			isUnitNorm4(rows, 3);
+		if (looksLikeDt && !d.time && !ampPositionFirst) {
 			let acc = 0;
 			d.time = rows.map((_, i) => {
 				if (i) acc += rows[i - 1][0];
 				return acc;
 			});
-			d.motion = rows.map((r) => r.slice(1));
-			delete d.frames;
+			d.frames = rows.map((r) => r.slice(1));
 		}
 	}
 	// Unpack AMP / DeepMimic Frames: [root_pos(3), root_quat(4), joint_pos(N), key_pos(3*K), root_vel(6), joint_vel(N), ...].
@@ -391,6 +408,7 @@ export function normalizeFields(raw: unknown): Fields {
 			width > 7 &&
 			("FrameDuration" in d ||
 				"LoopMode" in d ||
+				"KeyPosNames" in d ||
 				"MotionWeight" in d ||
 				"EnableCycleOffsetPosition" in d ||
 				"KeyPositionFrame" in d) &&

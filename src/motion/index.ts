@@ -175,6 +175,24 @@ function rootQuatOrder(rot: string, rows: number[][]) {
 	return wxyz > xyzw + 0.2 && wxyz > 0.75 ? "wxyz" : "";
 }
 
+// Unnamed AMP frames may end in key positions, root velocities,
+// joint velocities and an optional height. Reserve these before mapping DOFs.
+function matchesAmpWidth(d: Fields, width: number, joints: number) {
+	const declared = d.NumDofs ?? d.NumJoints ?? d.dof;
+	if (typeof declared === "number" && declared !== joints) return false;
+	const keys = Array.isArray(d.KeyPosNames) ? d.KeyPosNames.length : undefined;
+	const extra = width - 7 - joints;
+	// Without a declared count, accepting just six velocity columns can
+	// hide a shorter joint block followed by a complete velocity block.
+	const widths = declared === joints ? [0, 6, 6 + joints] : [0, 6 + joints];
+	return widths.some((velocityWidth) => {
+		const remaining = extra - velocityWidth;
+		if (remaining < 0) return false;
+		const tail = keys === undefined ? remaining % 3 : remaining - 3 * keys;
+		return tail === 0 || tail === 1;
+	});
+}
+
 export function inspect(d: Fields, robot: Robot) {
 	const keys = Object.keys(d).filter((k) => {
 		if (k === "__jointStarts") return false;
@@ -227,7 +245,18 @@ export function inspect(d: Fields, robot: Robot) {
 	const jointRows = joint ? matrix(d[joint]) : [];
 	const jointCols = jointRows[0]?.length || 0;
 	const extraCols = jointCols - (robot.joints.length + 7);
+	const ampPacked =
+		Boolean(d.__ampFrames) &&
+		joint === "motion" &&
+		!pos &&
+		!rot &&
+		!Array.isArray(names);
+	if (ampPacked && !matchesAmpWidth(d, jointCols, robot.joints.length))
+		throw Error(
+			"AMP frame width does not match this robot. Check the robot or provide JointNames.",
+		);
 	const packed7 =
+		!ampPacked &&
 		!!joint &&
 		!pos &&
 		(!Array.isArray(names) || names.length !== jointCols) &&
@@ -236,6 +265,7 @@ export function inspect(d: Fields, robot: Robot) {
 		extraCols <= 7 * 16;
 	// MimicKit / DeepMimic exp-map clips pack [root_pos(3), root_exp_map(3), dof(D)].
 	const packed6 =
+		!ampPacked &&
 		!packed7 &&
 		!!joint &&
 		!pos &&
@@ -243,17 +273,6 @@ export function inspect(d: Fields, robot: Robot) {
 		!Array.isArray(names) &&
 		jointCols === robot.joints.length + 6 &&
 		isCompactRot3(jointRows, 3, unit === "deg");
-	// Unnamed AMP / DeepMimic Frames pack [root_pos(3), root_quat(4), dof(D), key_pos..., vel...].
-	const ampPacked =
-		!packed7 &&
-		!packed6 &&
-		Boolean(d.__ampFrames) &&
-		joint === "motion" &&
-		!pos &&
-		!rot &&
-		!Array.isArray(names) &&
-		jointCols >= robot.joints.length + 7 &&
-		unitQuatScore(jointRows, 3).valid;
 	const packed = packed7 || packed6 || ampPacked;
 	// Some OmniRetarget positions also have near-unit length. Compare
 	// residuals across frames, retaining position-first for genuine ties.

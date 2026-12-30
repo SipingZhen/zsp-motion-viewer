@@ -793,3 +793,101 @@ it("unpacks AMP JSON with JointNames/KeyPosNames, unnamed AMP wide Frames, and C
 	expect(clip.rows[0].slice(0, 3)).toEqual([0.1, 0.2, 0.46]);
 	expect(clip.rows[0].slice(7, 10)).toEqual([0.4, -0.3, -1.2]);
 });
+
+function prepareAmp(data: Record<string, unknown>) {
+	return prepare(
+		"walk.json",
+		jsonData({ QuaternionOrder: "xyzw", ...data }),
+		bot,
+		new Map(),
+	).clip;
+}
+
+it("keeps increasing AMP root X and FrameDuration with one trailing value", () => {
+	const Frames = [0.1, 0.15].map((x) => [x, 0, 0.6, 0, 0, 0, 1, 0, 0.2, 0.65]);
+	const clip = prepareAmp({ FrameDuration: 0.02, Frames });
+	expect(clip.fps).toBe(50);
+	expect(clip.rows[0]).toEqual(Frames[0].slice(0, 9));
+});
+
+it("keeps AMP position first even when its norm is closer to one", () => {
+	const clip = prepareAmp({
+		FrameDuration: 0.02,
+		Frames: [[0.6, 0, 0.8, 0, 0, 0, 0.9999, 0.1, 0.2, 0, 0, 0, 0, 0, 0, 1]],
+	});
+	expect(clip.rows[0]).toEqual([
+		0.6,
+		0,
+		0.8,
+		0,
+		0,
+		0,
+		expect.closeTo(1),
+		0.1,
+		0.2,
+	]);
+});
+
+it("does not use AMP key positions as missing joint angles", () => {
+	const meta = { FrameDuration: 0.02, KeyPosNames: ["foot"] };
+	const root = [1, 0, 0.6, 0, 0, 0, 1];
+	const foot = [9, 8, 7];
+	for (const tail of [foot, [...foot, 0, 0, 0, 0, 0, 0, 0.2]]) {
+		expect(() =>
+			prepareAmp({ ...meta, Frames: [[...root, 0.12, ...tail]] }),
+		).toThrow(/AMP/);
+	}
+	expect(
+		prepareAmp({
+			...meta,
+			Frames: [[...root, 0.12, 0.34, ...foot]],
+		}).rows[0].slice(7),
+	).toEqual([0.12, 0.34]);
+});
+
+it("distinguishes LoopMode root X from real leading durations before unpacking named AMP frames", () => {
+	const meta = {
+		LoopMode: "Wrap",
+		JointNames: ["b", "a"],
+		KeyPosNames: ["foot"],
+	};
+	const Frames = [0.1, 0.2].map((x) => [
+		x,
+		0,
+		0.6,
+		0,
+		0,
+		0,
+		1,
+		0.2,
+		0.3,
+		1,
+		2,
+		3,
+	]);
+	const clip = prepareAmp({ ...meta, Frames });
+	expect(clip.rows[0]).toEqual([0.1, 0, 0.6, 0, 0, 0, 1, 0.3, 0.2]);
+	expect(clip.fps).toBe(60);
+	const timed = prepareAmp({
+		...meta,
+		Frames: Frames.map((r) => [0.02, ...r]),
+	});
+	expect(timed.times).toEqual([0, 0.02]);
+	expect(timed.rows).toEqual(clip.rows);
+});
+
+it("uses the named frame width and a constant duration to break AMP quaternion ties", () => {
+	const meta = { LoopMode: "Wrap", JointNames: ["a", "b"] };
+	const Frames = [0.1, 0.2].map((x) => [x, 0, 1, 0, 0, 0, 1, 0, 0.3]);
+	const height = prepareAmp({
+		...meta,
+		Frames: Frames.map((row) => [...row, 1]),
+	});
+	const timed = prepareAmp({
+		...meta,
+		Frames: Frames.map((row) => [0.02, ...row]),
+	});
+	expect(height.rows).toEqual(Frames);
+	expect(timed.rows).toEqual(Frames);
+	expect(timed.fps).toBe(50);
+});

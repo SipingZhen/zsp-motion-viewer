@@ -196,6 +196,7 @@ export function prepare(
 	if (
 		Array.isArray(raw) &&
 		raw.length >= 2 &&
+		!data.__ampFrames &&
 		!data.time &&
 		!data.joint_names &&
 		Array.isArray(raw[0]) &&
