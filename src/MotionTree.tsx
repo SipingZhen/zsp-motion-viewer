@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Folder } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useLang } from "./i18n";
 import type { Take } from "./motion/library";
 import type { BatchSettings } from "./motion/useBatch";
@@ -51,11 +51,46 @@ export function MotionTree({ takes, settings, renderFile, children }: Props) {
 	const zh = useLang().lang === "zh";
 	const [search, setSearch] = useState("");
 	const [closed, collapse] = useState(new Set<string>());
+	const [height, setHeight] = useState<number>();
+	const [overflow, setOverflow] = useState(false);
+	const [resizing, setResizing] = useState(false);
+	const listRef = useRef<HTMLDivElement>(null);
+	const drag = useRef<{ y: number; height: number } | null>(null);
 	const query = search.trim().toLowerCase();
 	const root = useMemo(() => buildTree(takes, query), [takes, query]);
 	const { excluded, select } = settings;
 	const total = takes.length - 1;
 	const selected = takes.slice(1).filter((t) => !excluded.has(t.id)).length;
+	useEffect(() => {
+		const el = listRef.current;
+		if (!el) return;
+		const measure = () => setOverflow(el.scrollHeight > el.clientHeight + 1);
+		measure();
+		const resizeObserver =
+			typeof ResizeObserver !== "undefined"
+				? new ResizeObserver(measure)
+				: null;
+		resizeObserver?.observe(el);
+		const mutationObserver =
+			typeof MutationObserver !== "undefined"
+				? new MutationObserver(measure)
+				: null;
+		mutationObserver?.observe(el, { childList: true, subtree: true });
+		return () => {
+			resizeObserver?.disconnect();
+			mutationObserver?.disconnect();
+		};
+	}, []);
+	function resizeList(next: number) {
+		const el = listRef.current;
+		const maxViewport = Math.max(240, Math.round(innerHeight * 0.78));
+		const maxContent = el
+			? Math.max(120, Math.ceil(el.scrollHeight))
+			: maxViewport;
+		setHeight(
+			Math.round(Math.max(120, Math.min(maxViewport, maxContent, next))),
+		);
+	}
 	function branch(node: Directory): ReactNode {
 		return (
 			<>
@@ -163,13 +198,55 @@ export function MotionTree({ takes, settings, renderFile, children }: Props) {
 					</div>
 				</div>
 			)}
-			<div className="list clip-list">
+			<div
+				ref={listRef}
+				className="list clip-list"
+				style={height !== undefined ? { maxHeight: height } : undefined}
+			>
 				{!query && children}
 				{branch(root)}
 				{query && !root.ids.length && (
 					<small>{zh ? "无匹配动作" : "No matching clips"}</small>
 				)}
 			</div>
+			{(overflow || height !== undefined) && (
+				<button
+					type="button"
+					className={`clip-resize${resizing ? " resizing" : ""}`}
+					aria-label={zh ? "调整动作列表高度" : "Resize clip list height"}
+					title={
+						zh
+							? "上下拖动或按上下键调整动作列表高度，双击重置"
+							: "Drag or use up/down keys to resize clip list · Double-click to reset"
+					}
+					onDoubleClick={() => setHeight(undefined)}
+					onKeyDown={(e) => {
+						if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+						e.preventDefault();
+						e.stopPropagation();
+						const current =
+							listRef.current?.getBoundingClientRect().height ?? 240;
+						resizeList(current + (e.key === "ArrowDown" ? 32 : -32));
+					}}
+					onPointerDown={(e) => {
+						if (e.button !== 0 || !listRef.current) return;
+						drag.current = {
+							y: e.clientY,
+							height: listRef.current.getBoundingClientRect().height,
+						};
+						setResizing(true);
+						e.currentTarget.setPointerCapture(e.pointerId);
+					}}
+					onPointerMove={(e) => {
+						if (drag.current && e.currentTarget.hasPointerCapture(e.pointerId))
+							resizeList(drag.current.height + (e.clientY - drag.current.y));
+					}}
+					onLostPointerCapture={() => {
+						drag.current = null;
+						setResizing(false);
+					}}
+				/>
+			)}
 		</div>
 	);
 }
