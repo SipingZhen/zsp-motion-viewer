@@ -177,7 +177,6 @@ try {
 	const collision = layer("Collision");
 	const contact = btn("Contact");
 	const threshold = p.locator(".near-distance input");
-	const assembly = p.locator(".contact-assembly input");
 	const viewport = p.locator(".canvas canvas");
 	const { x, y, width, height } = await viewport.boundingBox();
 	// Sample only the right model area, excluding the toolbar and split labels.
@@ -226,7 +225,6 @@ try {
 	await visual.uncheck();
 	await contact.click();
 	await threshold.fill("40");
-	await assembly.uncheck();
 	await pickSide(false);
 	assert.equal(await contact.getAttribute("aria-pressed"), "false");
 	assert.ok(!(await threshold.isVisible()));
@@ -234,11 +232,9 @@ try {
 	assert.ok(await visual.isChecked());
 	assert.ok(!(await collision.isChecked()));
 	await contact.click();
-	assert.ok(await assembly.isChecked());
 	await threshold.fill("10");
 	await sides.last().click();
 	assert.equal(await threshold.inputValue(), "40");
-	assert.ok(!(await assembly.isChecked()));
 	await display.click();
 	assert.ok(!(await visual.isChecked()));
 	assert.ok(await collision.isChecked());

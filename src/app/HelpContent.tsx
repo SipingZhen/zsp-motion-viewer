@@ -58,7 +58,7 @@ const sectionsZh: HelpSection[] = [
 			},
 			{
 				lead: "接触与过近预警",
-				body: "点击视口「接触」查看实时接触着色：绿色为地面，黄色为场景物体，紫色为自身部件距离过近（默认 20 mm，可在图例旁直接输入毫米值，设为 0 关闭），红色为自碰撞。刚性机器人默认勾选「忽略正常装配间隙」以过滤固定件和邻近关节误报。",
+				body: "点击视口「接触」查看实时接触着色：绿色为地面，黄色为场景物体，紫色为自身部件距离过近（默认 20 mm，可在图例旁直接输入毫米值，设为 0 关闭），红色为自碰撞。刚性机器人会自动忽略正常装配间隙，以过滤固定件和邻近关节误报。",
 			},
 			{
 				lead: "多帧残影与 BVH 视图",
@@ -146,7 +146,7 @@ const sectionsEn: HelpSection[] = [
 			},
 			{
 				lead: "Contact & proximity coloring",
-				body: "Toggle Contact to highlight contacts in real time: green for ground, yellow for scene objects, purple for nearby links (default 20 mm; enter any mm threshold in the legend or 0 to disable), and red for self-collisions. Rigid models enable Ignore assembly gaps by default.",
+				body: "Toggle Contact to highlight contacts in real time: green for ground, yellow for scene objects, purple for nearby links (default 20 mm; enter any mm threshold in the legend or 0 to disable), and red for self-collisions. Rigid models automatically ignore normal assembly gaps.",
 			},
 			{
 				lead: "Motion ghosts & BVH views",

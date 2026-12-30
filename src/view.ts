@@ -149,23 +149,11 @@ export function viewer(
 	const unit = document.createElement("label");
 	unit.className = "near-distance";
 	unit.append("≤", threshold, "mm");
-	const assembly = document.createElement("label");
-	assembly.className = "contact-assembly";
-	const ignoreAssembly = document.createElement("input");
-	ignoreAssembly.type = "checkbox";
-	ignoreAssembly.checked = true;
-	ignoreAssembly.onchange = () => {
-		activeOptions.ignoreAssembly = ignoreAssembly.checked;
-		if (state) update(state);
-	};
-	const caption = document.createTextNode("");
-	assembly.append(ignoreAssembly, caption);
-	contactLegend.append(counts, unit, assembly);
+	contactLegend.append(counts, unit);
 	el.append(contactLegend);
 	function showOptions(options: Proximity) {
 		activeOptions = options;
 		threshold.value = String(activeOptions.nearMm);
-		ignoreAssembly.checked = activeOptions.ignoreAssembly;
 	}
 
 	// Spatial dashed coordinate frame + interactive 3D rotation rings + active ray
@@ -1089,26 +1077,16 @@ export function viewer(
 			probeTag.hidden = true;
 		}
 		const summary = s.displayRight ? rightSummary : leftSummary;
-		const selectedRobot = s.displayRight ? s.peer?.robot : s.robot;
-		const prevRobot = prev?.displayRight ? prev.peer?.robot : prev?.robot;
 		if (summary) {
 			const zh = s.lang === "zh";
-			if (prevRobot !== selectedRobot || contactLegend.hidden)
-				assembly.hidden =
-					!selectedRobot ||
-					!!selectedRobot.root.getObjectByProperty("isSkinnedMesh", true);
 			contactLegend.hidden = false;
-			caption.data = zh ? "忽略正常装配间隙" : "Ignore assembly gaps";
-			assembly.title = zh
-				? "仅影响紫色预警。同一刚体和直接连接的组件不提示，附近组件上限 10–20 mm。"
-				: "Purple warnings only. Skip rigid attachments and adjacent joints, cap nearby assemblies at 10–20 mm.";
 			threshold.setAttribute(
 				"aria-label",
 				zh ? "过近阈值 (mm)" : "Proximity threshold (mm)",
 			);
 			unit.title = zh
-				? "紫色预警距离 (mm)，设为 0 关闭"
-				: "Purple warning distance in mm. Set to 0 to disable.";
+				? "紫色预警距离 (mm)，自动忽略正常装配间隙；设为 0 关闭"
+				: "Purple warning distance in mm (normal assembly gaps are ignored automatically). Set to 0 to disable.";
 			const side = s.displayRight ? (zh ? "右" : "R") : zh ? "左" : "L";
 			counts.innerHTML =
 				(s.peer ? `<b>${side}</b>` : "") +
@@ -1138,7 +1116,7 @@ export function viewer(
 		},
 		setProximity(options?: Proximity) {
 			single.nearMm = options?.nearMm ?? DEFAULT_NEAR_MM;
-			single.ignoreAssembly = options?.ignoreAssembly ?? true;
+			single.ignoreAssembly = true;
 			if (activeOptions === single) showOptions(single);
 		},
 		getCamera() {

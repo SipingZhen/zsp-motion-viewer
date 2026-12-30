@@ -125,14 +125,11 @@ try {
 	await label("Curve 1 source").selectOption("Joint");
 	await label("Curve 1 name").selectOption("left_knee_joint");
 	await btn("Contact").click();
-	const near = p.locator(".near-distance input"),
-		assembly = p.locator(".contact-assembly input");
+	const near = p.locator(".near-distance input");
 	await near.fill("70");
-	await assembly.uncheck();
 	await tools();
 	const file = await save();
 	await near.fill("20");
-	await assembly.check();
 	assert.match(file.name, /\.zspmotion$/);
 	await tab(7);
 	await act(/开始录制|Start recording/);
@@ -143,7 +140,6 @@ try {
 	await title("Pause").click();
 	await restore(file);
 	assert.equal(await near.inputValue(), "70");
-	assert.equal(await assembly.isChecked(), false);
 	await btn("Contact").click();
 	assert.equal(await label("Curve 1 name").inputValue(), "left_knee_joint");
 	await btn("Scene").click();

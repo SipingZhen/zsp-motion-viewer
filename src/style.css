@@ -1800,18 +1800,6 @@ article {
 .near-distance input::-webkit-inner-spin-button {
 	appearance: none;
 }
-.contact-assembly:not([hidden]) {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	cursor: pointer;
-	pointer-events: auto;
-	white-space: nowrap;
-}
-.contact-assembly input {
-	margin: 0;
-	accent-color: #b47aff;
-}
 .contact-legend {
 	width: max-content;
 	max-width: 100%;
