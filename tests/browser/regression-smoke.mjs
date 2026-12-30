@@ -93,6 +93,23 @@ try {
 	assert.deepEqual((await exported()).joint_pos[0], [0.3, 0.1]);
 	await title("order.json").click();
 	assert.deepEqual((await exported()).joint_pos[0], [0.1, 0.3]);
+	// Configuration in the same import must be available before motion conversion.
+	await load(
+		[
+			content("rig.py", Buffer.from('RIG_2DOF_NAMES = ["tilt", "spin"]')),
+			content(
+				"configured.json",
+				Buffer.from('{"joint_pos":[[0.1,0.3],[0.2,0.4]]}'),
+			),
+		],
+		"configured.json",
+	);
+	assert.deepEqual((await exported()).joint_pos[0], [0.3, 0.1]);
+	await load(
+		content("later.json", Buffer.from('{"joint_pos":[[0.5,0.6],[0.2,0.4]]}')),
+		"later.json",
+	);
+	assert.deepEqual((await exported()).joint_pos[0], [0.6, 0.5]);
 	await reset();
 
 	// A damaged field must not become a second, apparently valid rest clip.

@@ -339,7 +339,12 @@ export function inspect(d: Fields, robot: Robot) {
 	};
 }
 export type Options = ReturnType<typeof inspect>;
-export function mapping(d: Fields, robot: Robot, opt: Options) {
+export function mapping(
+	d: Fields,
+	robot: Robot,
+	opt: Options,
+	configuredOrder?: string[],
+) {
 	const src = d.joint_names ?? d.dof_names ?? d.jointNames;
 	const rows = matrix(d[opt.joint]);
 	const rawCols = rows[0]?.length || 0;
@@ -370,7 +375,15 @@ export function mapping(d: Fields, robot: Robot, opt: Options) {
 		(count === robot.joints.length || ampPacked) &&
 		count > 1
 	) {
-		const order = jointOrder(robot, rows, rootW, opt, d, count);
+		const order = jointOrder(
+			robot,
+			rows,
+			rootW,
+			opt,
+			d,
+			count,
+			configuredOrder,
+		);
 		return { map: order.selected.map, labels, duplicate: undefined, order };
 	}
 	const normalize = (v: string) => {

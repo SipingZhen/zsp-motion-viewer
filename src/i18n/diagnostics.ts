@@ -154,11 +154,10 @@ const messages: Record<string, string> = {
 	"Project exceeds 512 MiB": "项目超过 512 MiB",
 	"Missing project.json": "缺少 project.json",
 	"MediaRecorder unavailable": "浏览器不支持录制",
-	"Applied limits from": "已应用限位配置",
-	"No matching joint position/velocity limits found in":
-		"未找到匹配的关节位置或速度限位",
-	"Load a robot model first, then open an Isaac Lab .py config file to apply joint limits.":
-		"请先加载机器人模型，再打开 Isaac Lab .py 配置应用关节限位。",
+	"Applied config from": "已应用配置",
+	"No matching joint order or limits found in": "未找到匹配的关节顺序或限位",
+	"Load a robot model first, then open an Isaac Lab .py config file to apply joint order and limits.":
+		"请先加载机器人模型，再打开 Isaac Lab .py 配置应用关节顺序和限位。",
 	"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, JOBLIB, PT, MOTION, BVH or Isaac Lab .py config file.":
 		"请选择 URDF/MJCF XML/SDF 文件夹，或 STL、DAE、OBJ、GLB、GLTF、CSV、TSV、JSON、JSONL、NPZ、NPY、PKL、JOBLIB、PT、MOTION、BVH、Isaac Lab .py 文件。",
 };

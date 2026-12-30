@@ -11,6 +11,7 @@ export type Request = {
 	robot: Robot;
 	options: Options;
 	initialMap?: number[];
+	configuredOrder?: string[];
 	done: (manual?: { options: Options; map: number[] }) => void;
 };
 export function Mapping({ request }: { request: Request }) {
@@ -20,8 +21,8 @@ export function Mapping({ request }: { request: Request }) {
 		[error, fail] = useState("");
 	const { joint, packed } = opt;
 	const { map, labels, order } = useMemo(
-		() => mapping(d, robot, opt),
-		[d, robot, opt],
+		() => mapping(d, robot, opt, request.configuredOrder),
+		[d, robot, opt, request.configuredOrder],
 	);
 	const [custom, change] = useState<number[] | undefined>(() =>
 		order && request.initialMap?.every((v, i) => v === map[i])

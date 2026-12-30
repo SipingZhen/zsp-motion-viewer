@@ -188,6 +188,7 @@ export function prepare(
 	robot: Robot,
 	folders: Folders,
 	manual?: { options: Options; map: number[] },
+	configuredOrder?: string[],
 ) {
 	data = poseAaPositions(mjcfPositions(data, robot), robot);
 	// A leading timestamp/frame index is common in headerless qpos tables.
@@ -241,7 +242,7 @@ export function prepare(
 		Object.assign(base, { joint, pos, rot, obj, objRot, time, packed });
 	}
 	const config = defaults(name, data, base, folders, overrides);
-	const detected = mapping(data, robot, config.applied);
+	const detected = mapping(data, robot, config.applied, configuredOrder);
 	if (!manual && detected.duplicate !== undefined)
 		throw new AmbiguousJoint(detected.duplicate);
 	const map = manual?.map ?? detected.map;

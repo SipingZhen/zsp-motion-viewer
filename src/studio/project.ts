@@ -284,6 +284,10 @@ function loadLimits(config: SavedLimits) {
 	if (
 		typeof config.source !== "string" ||
 		!Array.isArray(config.joints) ||
+		(config.jointOrder !== undefined &&
+			(!Array.isArray(config.jointOrder) ||
+				!config.jointOrder.every((v) => typeof v === "string") ||
+				new Set(config.jointOrder).size !== config.jointOrder.length)) ||
 		(config.softJointPosLimitFactor !== undefined &&
 			!Number.isFinite(config.softJointPosLimitFactor)) ||
 		config.joints.some(

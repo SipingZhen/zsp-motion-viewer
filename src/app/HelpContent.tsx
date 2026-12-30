@@ -40,8 +40,8 @@ const sectionsZh: HelpSection[] = [
 				body: "拖入包含网格的 URDF 或 MuJoCo XML（MJCF）文件夹（或点击「打开文件夹」）即可载入机器人；支持一次导入多个模型 并在「当前机器人」中切换。仅拖入机器人动作默认加载内置 Unitree G1；拖入人体动作（AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH）会自动切换内置人体模型。",
 			},
 			{
-				lead: "地形、物体与限位配置",
-				body: "支持导入 OBJ / GLTF / GLB / DAE / STL 静态物体、SDF 场景及高度场 .npy 地形。拖入或点击机器人面板的「.py」按钮，可加载 Isaac Lab 机器人配置，自动提取关节位置与速度限位。",
+				lead: "地形、物体与机器人配置",
+				body: "支持导入 OBJ / GLTF / GLB / DAE / STL 静态物体、SDF 场景及高度场 .npy 地形。拖入或点击机器人面板的「.py」按钮，可加载 Isaac Lab 机器人配置，自动提取关节位置与速度限位。如果配置中有完整匹配的关节名称列表，新导入的无关节名动作会按该顺序排列。",
 			},
 			{
 				lead: "动作设置与字段映射",
@@ -128,8 +128,8 @@ const sectionsEn: HelpSection[] = [
 				body: "Drop a URDF or MuJoCo XML (MJCF) folder with meshes (or click Open folder) to load one or multiple robots and switch via Current robot. Dropping a robot motion alone loads Unitree G1; human motions (AMASS / SMPL / SMPL-H / SMPL-X / SONIC / LAFAN1 BVH) automatically load the built-in human rig.",
 			},
 			{
-				lead: "Terrain, objects & limit configs",
-				body: "Import OBJ / GLTF / GLB / DAE / STL meshes, SDF scenes, or heightfield .npy grids. Drop an Isaac Lab .py config (or click .py in the Robot tab) to apply joint position and velocity limits.",
+				lead: "Terrain, objects & robot configs",
+				body: "Import OBJ / GLTF / GLB / DAE / STL meshes, SDF scenes, or heightfield .npy grids. Drop an Isaac Lab .py config (or click .py in the Robot tab) to apply joint position and velocity limits. A complete matching joint list sets the order for new motions without joint names.",
 			},
 			{
 				lead: "Motion settings & field mapping",

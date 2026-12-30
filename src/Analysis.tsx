@@ -1250,7 +1250,7 @@ export function Analysis({
 					{large && loadLimits && (
 						<button
 							type="button"
-							title={t("Load Isaac Lab .py limit config")}
+							title={t("Load .py joint order and limits")}
 							onClick={loadLimits}
 						>
 							<FileCode2 />
@@ -1259,7 +1259,7 @@ export function Analysis({
 					{large && clearLimits && (
 						<button
 							type="button"
-							title={t("Clear .py limits and restore model limits")}
+							title={t("Clear .py joint order and limits")}
 							onClick={clearLimits}
 						>
 							<X />

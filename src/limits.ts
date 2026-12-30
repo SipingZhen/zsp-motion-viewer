@@ -9,6 +9,7 @@ export type JointLimitOverride = {
 };
 
 export type RobotLimitConfig = {
+	jointOrder?: string[];
 	source: string;
 	softJointPosLimitFactor?: number;
 	joints: Map<string, JointLimitOverride>;
@@ -484,7 +485,7 @@ export function parsePythonLimits(
 	sourceName: string,
 	content: string,
 	jointNames: string[],
-): RobotLimitConfig | undefined {
+): (RobotLimitConfig & { orderConflict?: boolean }) | undefined {
 	const clean = stripComments(content);
 	const env = collectEnv(clean);
 	const joints = new Map<string, JointLimitOverride>();
@@ -663,8 +664,87 @@ export function parsePythonLimits(
 		);
 	}
 
-	if (!joints.size && softJointPosLimitFactor === undefined) return undefined;
-	return { source: sourceName, softJointPosLimitFactor, joints };
+	// Isaac Lab configs can contain several robot variants and actuator
+	// selectors. Only a full, literal permutation describes the current rig.
+	const model = new Set(jointNames);
+	const orders = new Map<string, string[]>();
+	for (const [key, value] of env) {
+		if (
+			!/(?:^|_)(?:\d+_?)?(?:dof|joint)s?_?(?:order|names)$|^[a-z]+\d+_names$/i.test(
+				key,
+			) ||
+			!Array.isArray(value) ||
+			!value.length ||
+			value.length !== model.size ||
+			!value.every(
+				(name): name is string => typeof name === "string" && model.has(name),
+			) ||
+			new Set(value).size !== model.size
+		)
+			continue;
+		orders.set(JSON.stringify(value), value);
+	}
+	if (!joints.size && softJointPosLimitFactor === undefined && !orders.size)
+		return undefined;
+	return {
+		source: sourceName,
+		softJointPosLimitFactor,
+		joints,
+		jointOrder: orders.size === 1 ? orders.values().next().value : undefined,
+		orderConflict: orders.size > 1 || undefined,
+	};
+}
+
+export function pythonConfig(
+	configs: Map<string, string>,
+	robot: Robot,
+	previous?: RobotLimitConfig,
+) {
+	const names = robot.joints.map((j) => j.joint);
+	const sources: string[] = [];
+	const joints = new Map<string, JointLimitOverride>();
+	let softJointPosLimitFactor: number | undefined;
+	let jointOrder: string[] | undefined;
+	let orderConflict = false;
+	for (const [path, text] of configs) {
+		const parsed = parsePythonLimits(
+			path.split("/").pop() || path,
+			text,
+			names,
+		);
+		if (!parsed) continue;
+		sources.push(parsed.source);
+		softJointPosLimitFactor =
+			parsed.softJointPosLimitFactor ?? softJointPosLimitFactor;
+		for (const [key, value] of parsed.joints)
+			joints.set(key, { ...joints.get(key), ...value });
+		if (
+			parsed.orderConflict ||
+			(parsed.jointOrder &&
+				jointOrder &&
+				parsed.jointOrder.some((name, i) => jointOrder?.[i] !== name))
+		)
+			orderConflict = true;
+		jointOrder = parsed.jointOrder ?? jointOrder;
+	}
+	if (!sources.length) return;
+	const orderOnly =
+		previous && !joints.size && softJointPosLimitFactor === undefined;
+	if (
+		orderOnly &&
+		(previous.joints.size || previous.softJointPosLimitFactor !== undefined)
+	)
+		sources.unshift(previous.source);
+	const result: RobotLimitConfig = {
+		source: sources.join(", "),
+		joints: orderOnly ? previous.joints : joints,
+		softJointPosLimitFactor: orderOnly
+			? previous.softJointPosLimitFactor
+			: softJointPosLimitFactor,
+		jointOrder: orderConflict ? undefined : jointOrder,
+	};
+	validateBounds(robot, result);
+	return { ...result, orderConflict };
 }
 
 export function effectiveJointLimits(

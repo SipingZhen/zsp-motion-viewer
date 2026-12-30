@@ -17,7 +17,7 @@ import { useLang } from "../i18n";
 import { diagnostic } from "../i18n/diagnostics";
 import {
 	jointBounds,
-	parsePythonLimits,
+	pythonConfig,
 	type RobotLimitConfig,
 	validateBounds,
 } from "../limits";
@@ -477,6 +477,7 @@ export function App() {
 			robot,
 			options: input?.applied ?? sourceOptions(name, d, robot, folders),
 			initialMap: input && sourceMap(input, robot),
+			configuredOrder: limitConfig?.jointOrder,
 			done: (manual) => {
 				if (manual) {
 					const result = prepare(name, d, robot, folders, manual);
@@ -977,6 +978,42 @@ export function App() {
 					),
 			);
 			const pyConfigs = paths.filter((n) => /\.py$/i.test(n));
+			const configs = new Map<string, string>();
+			for (const name of pyConfigs) {
+				signal.throwIfAborted();
+				const file = files.get(name);
+				if (file) configs.set(name, await file.text());
+				signal.throwIfAborted();
+			}
+			signal.throwIfAborted();
+			// Apply the model's configuration before decoding any sibling motions.
+			const configured = new Map<Robot, ReturnType<typeof pythonConfig>>();
+			function configure(model: Robot) {
+				if (!configs.size || configured.has(model)) return;
+				const key = modelKey(model);
+				const group = groups.get(key);
+				if (!group) return;
+				const local =
+					candidates.length > 1
+						? new Map(
+								[...configs].filter(
+									([path]) =>
+										!path.includes("/") || !!robotForMotion(path, [model]),
+								),
+							)
+						: configs;
+				try {
+					const applied = pythonConfig(local, model, group.limits);
+					configured.set(model, applied);
+					if (applied) groups.set(key, { ...group, limits: applied });
+				} catch (e) {
+					configured.set(model, undefined);
+					errors.push(String(e));
+				}
+			}
+			if (imported.length) {
+				for (const model of imported) configure(model);
+			} else if (bot) configure(bot);
 			const sdfs = paths.filter((n) => /\.sdf$/i.test(n));
 			const usedMeshes = new Set<string>([
 				...imported.flatMap((m) => [...(m.usedMeshes ?? [])]),
@@ -1147,8 +1184,17 @@ export function App() {
 								// An existing compatible robot can have a different traversal order.
 								robotModel = register(robotModel).robot;
 							}
-							const group = register(target ?? robotModel);
-							const result = prepare(name, d, group.robot, folders);
+							const model = target ?? robotModel;
+							configure(model);
+							const group = register(model);
+							const result = prepare(
+								name,
+								d,
+								group.robot,
+								folders,
+								undefined,
+								group.limits?.jointOrder,
+							);
 							await append(group, take(result.clip, result.input));
 							if (result.input.unused.length)
 								unusedColumns.push(
@@ -1165,13 +1211,6 @@ export function App() {
 						});
 					}
 				}
-			}
-			const configs = new Map<string, string>();
-			for (const name of pyConfigs) {
-				signal.throwIfAborted();
-				const file = files.get(name);
-				if (file) configs.set(name, await file.text());
-				signal.throwIfAborted();
 			}
 			signal.throwIfAborted();
 			const selectedKey =
@@ -1245,51 +1284,30 @@ export function App() {
 				if (!bot) {
 					if (!robots.length && !assets.length && !motionCount)
 						errors.push(
-							"Load a robot model first, then open an Isaac Lab .py config file to apply joint limits.",
+							"Load a robot model first, then open an Isaac Lab .py config file to apply joint order and limits.",
 						);
 				} else {
-					const jointNames = bot.joints.map((j) => j.joint);
-					const merged = new Map<
-						string,
-						import("../limits").JointLimitOverride
-					>();
-					let softFactor: number | undefined;
-					const matchedSources: string[] = [];
-					for (const [name, text] of configs) {
-						const parsed = parsePythonLimits(
-							name.split("/").pop() || name,
-							text,
-							jointNames,
-						);
-						if (!parsed) continue;
-						matchedSources.push(parsed.source);
-						if (parsed.softJointPosLimitFactor !== undefined)
-							softFactor = parsed.softJointPosLimitFactor;
-						for (const [k, v] of parsed.joints) {
-							merged.set(k, { ...merged.get(k), ...v });
-						}
-					}
-					if (token !== job.current) return;
-					if (matchedSources.length) {
-						const applied: RobotLimitConfig = {
-							source: matchedSources.join(", "),
-							softJointPosLimitFactor: softFactor,
-							joints: merged,
-						};
-						validateBounds(bot, applied);
+					const applied = configured.get(bot);
+					if (applied) {
 						setLimitConfig(applied);
 						if (!failed.length) {
 							const detail = [
-								merged.size ? `${merged.size} joints` : "",
-								softFactor !== undefined ? `soft factor ${softFactor}` : "",
+								applied.jointOrder ? t("Joint order") : "",
+								applied.orderConflict
+									? t("Conflicting joint orders ignored")
+									: "",
+								applied.joints.size ? `${applied.joints.size} joints` : "",
+								applied.softJointPosLimitFactor !== undefined
+									? `soft factor ${applied.softJointPosLimitFactor}`
+									: "",
 							]
 								.filter(Boolean)
 								.join(" · ");
-							message(`Applied limits from ${applied.source} (${detail})`);
+							message(`Applied config from ${applied.source} (${detail})`);
 						}
 					} else if (!robots.length && !assets.length && !motionCount) {
 						message(
-							`No matching joint position/velocity limits found in ${pyConfigs[0].split("/").pop()}.`,
+							`No matching joint order or limits found in ${pyConfigs[0].split("/").pop()}.`,
 						);
 					}
 				}
@@ -1669,6 +1687,7 @@ export function App() {
 				d: input.data,
 				robot: target.robot,
 				options: sourceOptions(input.name, input.data, target.robot, folders),
+				configuredOrder: target.limits?.jointOrder,
 				done: (manual) => {
 					if (manual) {
 						const result = prepare(

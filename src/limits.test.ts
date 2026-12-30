@@ -3,6 +3,7 @@ import {
 	effectiveJointLimits,
 	jointBounds,
 	parsePythonLimits,
+	pythonConfig,
 	validateBounds,
 } from "./limits";
 import type { Robot } from "./robot";
@@ -171,4 +172,54 @@ joint_pos_limits = {
 		velMax: 12,
 		effortLimit: 80,
 	});
+});
+
+it("reads the matching DOF list without treating actuator selectors or partial lists as joint orders", () => {
+	const config = `
+# joint_names = ['a', 'b']
+joint_names_expr=['a','b']
+ROBOT_1DOF_JOINT_NAMES=['b']
+ROBOT_2DOF_NAMES: list[str] = [
+	'b', # first column
+	'a',
+]
+`;
+	expect(parsePythonLimits("robot.py", config, ["a", "b"])?.jointOrder).toEqual(
+		["b", "a"],
+	);
+	expect(parsePythonLimits("robot.py", config, ["b"])?.jointOrder).toEqual([
+		"b",
+	]);
+	for (const value of [
+		"['b','b']",
+		"['b','c']",
+		"['b']",
+		"get_joint_names()",
+	]) {
+		expect(
+			parsePythonLimits("robot.py", `JOINT_NAMES=${value}`, ["a", "b"]),
+		).toBeUndefined();
+	}
+});
+
+it("merges identical declarations and skips ambiguous orders without discarding limits", () => {
+	const robot = {
+		joints: [
+			{ joint: "a", min: -1, max: 1 },
+			{ joint: "b", min: -1, max: 1 },
+		],
+	} as Robot;
+	const configs = new Map([
+		["walk.py", "joint_order = ('b','a')"],
+		[
+			"boxing.py",
+			"DOF_NAMES = ['b','a']\njoint_pos_limits = {'b': [-0.5,0.5]}",
+		],
+	]);
+	expect(pythonConfig(configs, robot)?.jointOrder).toEqual(["b", "a"]);
+	configs.set("other.py", "joint_names = ['a','b']");
+	const parsed = pythonConfig(configs, robot);
+	expect(parsed?.jointOrder).toBeUndefined();
+	expect(parsed?.orderConflict).toBe(true);
+	expect(parsed?.joints.get("b")).toMatchObject({ min: -0.5, max: 0.5 });
 });

@@ -253,14 +253,14 @@ export function AppSidebar({
 								</small>
 								<div className="row">
 									<button
-										title={t("Load Isaac Lab .py limit config")}
+										title={t("Load .py joint order and limits")}
 										onClick={onLoadLimits}
 									>
 										.py
 									</button>
 									{limitConfig && (
 										<button
-											title={t("Clear .py limits and restore model limits")}
+											title={t("Clear .py joint order and limits")}
 											onClick={onClearLimits}
 										>
 											<X />

@@ -5,6 +5,7 @@ import type { Options } from "./index";
 
 export type JointOrder = {
 	name:
+		| "Python config"
 		| "Model order"
 		| "Breadth first"
 		| "Left then right"
@@ -235,19 +236,38 @@ export function jointOrder(
 	opt: Options,
 	d: Fields,
 	columns: number,
+	configuredOrder?: string[],
 ) {
 	const joints = robot.joints;
 	const choices = presets(robot, columns);
 	const fallback = { choices, selected: choices[0] };
 	if (
-		joints.length < 2 ||
-		joints.length > 96 ||
 		!rows.length ||
-		joints.some((j) => j.mimic || j.eulerAxis) ||
 		(opt.joint === "qpos" && robot.format === "mjcf") ||
 		(Array.isArray(d.__derived) &&
 			d.__derived.includes(opt.joint) &&
 			d.pose_aa !== undefined)
+	)
+		return fallback;
+	if (configuredOrder?.length === columns && columns === joints.length) {
+		const selected: JointOrder = {
+			name: "Python config",
+			map: joints.map((j) => configuredOrder.indexOf(j.joint)),
+		};
+		if (!selected.map.includes(-1)) {
+			if (
+				!choices.some((choice) =>
+					choice.map.every((v, i) => v === selected.map[i]),
+				)
+			)
+				choices.unshift(selected);
+			return { choices, selected };
+		}
+	}
+	if (
+		joints.length < 2 ||
+		joints.length > 96 ||
+		joints.some((j) => j.mimic || j.eulerAxis)
 	)
 		return fallback;
 	const count = Math.min(48, rows.length);

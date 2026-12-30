@@ -128,3 +128,30 @@ it("recognizes extra AMP channels on a reduced rig only with corroborating veloc
 			.ampCount,
 	).toBe(2);
 });
+
+it("prefers a configured order to heuristics but keeps named and manually mapped columns", () => {
+	const robot = rig("waist", "left", "right");
+	const config = ["left", "right", "waist"];
+	const data = { joint_pos: [[1, 2, 0]], joint_vel: [[3, 4, 5]] };
+	const auto = prepare("test", data, robot, new Map(), undefined, config);
+	expect(auto.clip.rows[0].slice(7)).toEqual([0, 1, 2]);
+	expect(auto.clip.velocity?.[0]).toEqual([5, 3, 4]);
+	const named = prepare(
+		"test",
+		jsonData({ ...data, JointNames: ["right", "left", "waist"] }),
+		robot,
+		new Map(),
+		undefined,
+		config,
+	);
+	expect(named.clip.rows[0].slice(7)).toEqual([0, 2, 1]);
+	const manual = prepare(
+		"test",
+		data,
+		robot,
+		new Map(),
+		{ options: auto.input.applied, map: [0, 1, 2] },
+		config,
+	);
+	expect(manual.clip.rows[0].slice(7)).toEqual([1, 2, 0]);
+});
