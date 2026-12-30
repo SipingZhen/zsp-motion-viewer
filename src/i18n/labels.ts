@@ -319,8 +319,22 @@ const zhDict = {
 	"joints mapped": "个关节已映射",
 	"unused columns": "列未使用",
 	Rest: "保持初始值",
-	"Check the units and order before loading. Unnamed columns use robot tree order only when counts match. Unmapped joints stay at rest.":
-		"加载前请确认单位与顺序。无列名的文件仅在列数一致时按机器人结构顺序匹配；未映射关节保持初始姿态。",
+	"Joint order": "关节顺序",
+	Automatic: "自动识别",
+	"Model order": "模型原始顺序",
+	"Breadth first": "按层级排列（广度优先）",
+	"Left then right": "先左侧，后右侧",
+	"Paired limbs": "左右肢体成对排列",
+	"Joint limits": "按关节限位匹配",
+	"Trailing joints": "使用末尾关节列",
+	"Last joints per side": "左右两侧各取末尾关节列",
+	"Custom order": "自定义顺序",
+	"Reorder joints": "拖动调整关节顺序",
+	Unused: "未使用",
+	"Columns stay fixed. Drag a joint or use ↑ / ↓ to move it.":
+		"左侧为关节数据列号。拖动关节名，或用 ↑ / ↓ 调整顺序。",
+	"Check units and order. If several orders fit, the model order is used. Unmapped joints stay at rest.":
+		"请确认单位和顺序。无关节名且多种排列都符合时，沿用模型原始顺序。未映射关节保持初始姿态。",
 	Cancel: "取消",
 	"Add as new clip": "添加为新动作片段",
 

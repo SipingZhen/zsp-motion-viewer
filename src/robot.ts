@@ -309,7 +309,7 @@ export function mimicDependents(
 	}
 	return [...derived.values()];
 }
-export function pose(robot: Robot, row: number[]) {
+export function pose(robot: Pick<Robot, "root" | "joints">, row: number[]) {
 	robot.root.position.fromArray(row);
 	robot.root.quaternion.fromArray(row, 3);
 	for (const j of robot.joints) {

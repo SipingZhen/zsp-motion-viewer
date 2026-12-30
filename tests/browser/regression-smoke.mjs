@@ -63,6 +63,38 @@ const content = (name, buffer) => ({
 
 try {
 	await start();
+	// Dragging reassigns the fixed source columns and creates a separate clip.
+	const rig = (await readFile(sample("wheel.urdf"), "utf8")).replace(
+		"</robot>",
+		'<link name="hub"/><joint name="tilt" type="continuous"><parent link="wheel"/><child link="hub"/></joint></robot>',
+	);
+	await load(
+		[
+			content("rig.urdf", Buffer.from(rig)),
+			content("order.json", Buffer.from('{"joint_pos":[[0.1,0.3],[0.2,0.4]]}')),
+		],
+		"order.json",
+	);
+	await btn("Field mapping…").click();
+	await p.locator(".joint-order summary").click();
+	const rows = p.locator(".joint-order-list button");
+	const names = p.locator(".joint-order-list strong");
+	assert.deepEqual(await names.allTextContents(), ["spin", "tilt"]);
+	await rows.first().dragTo(rows.last());
+	assert.deepEqual(await names.allTextContents(), ["tilt", "spin"]);
+	await rows.last().press("ArrowUp");
+	assert.deepEqual(await names.allTextContents(), ["spin", "tilt"]);
+	await rows.first().press("ArrowDown");
+	await p.locator(".joint-order select").selectOption("Model order");
+	assert.deepEqual(await names.allTextContents(), ["spin", "tilt"]);
+	await rows.first().dragTo(rows.last());
+	await btn("Add as new clip").click();
+	await idle();
+	assert.deepEqual((await exported()).joint_pos[0], [0.3, 0.1]);
+	await title("order.json").click();
+	assert.deepEqual((await exported()).joint_pos[0], [0.1, 0.3]);
+	await reset();
+
 	// A damaged field must not become a second, apparently valid rest clip.
 	const broken = content(
 		"broken.json",

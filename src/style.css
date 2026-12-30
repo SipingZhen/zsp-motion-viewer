@@ -2046,3 +2046,54 @@ aside > .robot-select {
 	background: var(--selected);
 	border-color: #5380a9;
 }
+
+.joint-order {
+	margin: 14px 0;
+	padding: 12px;
+	border: var(--line);
+	border-radius: 8px;
+}
+.joint-order select {
+	max-width: 70%;
+}
+.joint-order details {
+	margin: 8px 0 0;
+}
+.joint-order-list {
+	margin-top: 8px;
+	max-height: min(32vh, 300px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.joint-order-list button {
+	width: 100%;
+	height: 32px;
+	gap: 8px;
+	justify-content: flex-start;
+	border-radius: 4px;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+.joint-order-list button:active {
+	cursor: grabbing;
+}
+.joint-order-list span {
+	width: 3ch;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	color: var(--a);
+}
+.joint-order-list strong {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 400;
+}
+.joint-order-list .moving {
+	opacity: 0.5;
+}
+.joint-order-list .target {
+	background: var(--selected);
+	box-shadow: inset 0 0 0 1px var(--a);
+}

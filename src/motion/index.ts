@@ -8,6 +8,7 @@ import {
 } from "./adapters";
 import { InvalidSeries, isMotionSeries, seriesKeys } from "./fields";
 import { archive, encodeNpy } from "./numpy";
+import { ampColumns, jointOrder } from "./jointOrder";
 import { channels } from "./swap";
 import { viewerUnits } from "./units";
 export type Track = { name: string; index: number };
@@ -251,7 +252,8 @@ export function inspect(d: Fields, robot: Robot) {
 		!pos &&
 		!rot &&
 		!Array.isArray(names);
-	if (ampPacked && !matchesAmpWidth(d, jointCols, robot.joints.length))
+	const ampCount = ampPacked ? ampColumns(jointRows, robot, d) : undefined;
+	if (ampCount !== undefined && !matchesAmpWidth(d, jointCols, ampCount))
 		throw Error(
 			"AMP frame width does not match this robot. Check the robot or provide JointNames.",
 		);
@@ -333,15 +335,18 @@ export function inspect(d: Fields, robot: Robot) {
 		left: /^left/i.test(String(d.handedness ?? d.coordinates ?? "")),
 		packed,
 		packedOrder,
+		ampCount,
 	};
 }
 export type Options = ReturnType<typeof inspect>;
 export function mapping(d: Fields, robot: Robot, opt: Options) {
 	const src = d.joint_names ?? d.dof_names ?? d.jointNames;
-	const rawCols = matrix(d[opt.joint])[0]?.length || 0;
+	const rows = matrix(d[opt.joint]);
+	const rawCols = rows[0]?.length || 0;
 	const rootW = opt.packed ? packedRootWidth(opt.order) : 0;
 	const ampPacked =
 		Boolean(d.__ampFrames) &&
+		opt.joint === "motion" &&
 		opt.packed &&
 		rootW === 7 &&
 		rawCols >= robot.joints.length + 7;
@@ -354,12 +359,20 @@ export function mapping(d: Fields, robot: Robot, opt: Options) {
 			? rawCols - robot.joints.length - 7
 			: 0;
 	const count = ampPacked
-		? robot.joints.length
+		? (opt.ampCount ?? robot.joints.length)
 		: rawCols - (opt.packed ? rootW + extraObjCols : 0);
 	const labels = Array.from(
 		{ length: Math.min(1024, Math.max(0, count)) },
 		(_, i) => (Array.isArray(src) ? String(src[i]) : `Column ${i + 1}`),
 	);
+	if (
+		!Array.isArray(src) &&
+		(count === robot.joints.length || ampPacked) &&
+		count > 1
+	) {
+		const order = jointOrder(robot, rows, rootW, opt, d, count);
+		return { map: order.selected.map, labels, duplicate: undefined, order };
+	}
 	const normalize = (v: string) => {
 		const s = v
 			.toLowerCase()
@@ -425,6 +438,7 @@ export function convert(
 		throw Error("At most 1024 joint columns are supported");
 	const ampPacked =
 		Boolean(d.__ampFrames) &&
+		o.joint === "motion" &&
 		o.packed &&
 		rootW === 7 &&
 		joint.length > 0 &&
@@ -439,7 +453,7 @@ export function convert(
 			? (joint[0].length - robot.joints.length - 7) / 7
 			: 0;
 	const packedJointCols = ampPacked
-		? robot.joints.length
+		? (o.ampCount ?? robot.joints.length)
 		: joint[0]?.length - (o.packed ? rootW + packedObjCount * 7 : 0);
 	const sourceNames = d.joint_names ?? d.dof_names ?? d.jointNames;
 	if (

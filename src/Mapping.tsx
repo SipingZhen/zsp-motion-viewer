@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLang } from "./i18n";
 import { diagnostic } from "./i18n/diagnostics";
+import { JointOrderEditor } from "./JointOrderEditor";
 import { mapping, type Options } from "./motion";
 import type { Fields } from "./motion/adapters";
 import type { Robot } from "./robot";
@@ -17,12 +18,16 @@ export function Mapping({ request }: { request: Request }) {
 	const { name, d, robot, done } = request;
 	const [opt, set] = useState(request.options),
 		[error, fail] = useState("");
-	const { joint, packed, order } = opt;
-	const { map, labels } = useMemo(
-		() => mapping(d, robot, { joint, packed, order } as Options),
-		[d, robot, joint, packed, order],
+	const { joint, packed } = opt;
+	const { map, labels, order } = useMemo(
+		() => mapping(d, robot, opt),
+		[d, robot, opt],
 	);
-	const [custom, change] = useState<number[] | undefined>(request.initialMap);
+	const [custom, change] = useState<number[] | undefined>(() =>
+		order && request.initialMap?.every((v, i) => v === map[i])
+			? undefined
+			: request.initialMap,
+	);
 	const actual = custom || map;
 	const columns = useMemo(
 		() =>
@@ -164,6 +169,15 @@ export function Mapping({ request }: { request: Request }) {
 				/>
 				{t("First 7 columns are root XYZ + quaternion")}
 			</label>
+			{order && (
+				<JointOrderEditor
+					robot={robot}
+					actual={actual}
+					change={change}
+					columns={labels.length}
+					order={order}
+				/>
+			)}
 			{joint && (
 				<details
 					open={matched !== robot.joints.length || matched !== labels.length}
@@ -196,7 +210,7 @@ export function Mapping({ request }: { request: Request }) {
 			)}
 			<small>
 				{t(
-					"Check the units and order before loading. Unnamed columns use robot tree order only when counts match. Unmapped joints stay at rest.",
+					"Check units and order. If several orders fit, the model order is used. Unmapped joints stay at rest.",
 				)}
 			</small>
 			{error && <p className="warning">{diagnostic(error, lang)}</p>}
