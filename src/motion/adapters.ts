@@ -30,7 +30,9 @@ const quatPrefixes = [
 	"q",
 	"base_q",
 	"base_quat_",
+	"base_rot_",
 	"root_quat_",
+	"root_rot_",
 	"root_orientation_",
 	"pelvis_q",
 ];
@@ -319,10 +321,16 @@ export function normalizeFields(raw: unknown): Fields {
 	}
 
 	const original = new Set(Object.keys(d));
-	// Normalize DeepMimic / AMP capitalized "Frames" key.
+	// Normalize DeepMimic / AMP capitalized metadata and "Frames" key.
 	if (d.FrameDuration !== undefined && d.dt === undefined)
 		d.dt = d.FrameDuration;
-	if (Array.isArray(d.Frames) && !d.frames) {
+	if (!d.joint_names && Array.isArray(d.JointNames))
+		d.joint_names = d.JointNames;
+	if (!d.joint_names && Array.isArray(d.DofNames)) d.joint_names = d.DofNames;
+	if (!d.quat_order && typeof d.QuaternionOrder === "string")
+		d.quat_order = d.QuaternionOrder;
+	const hasAmpFrames = Array.isArray(d.Frames) && !d.frames;
+	if (hasAmpFrames) {
 		d.frames = d.Frames;
 		delete d.Frames;
 	}
@@ -347,6 +355,49 @@ export function normalizeFields(raw: unknown): Fields {
 			});
 			d.motion = rows.map((r) => r.slice(1));
 			delete d.frames;
+		}
+	}
+	// Unpack AMP / DeepMimic Frames: [root_pos(3), root_quat(4), joint_pos(N), key_pos(3*K), root_vel(6), joint_vel(N), ...].
+	if (
+		hasAmpFrames &&
+		Array.isArray(d.frames) &&
+		d.frames.length > 0 &&
+		isNumericRow(d.frames[0]) &&
+		!seriesKeys.pos.some((k) => d[k]) &&
+		!seriesKeys.rot.some((k) => d[k]) &&
+		!d.joint_pos
+	) {
+		const rows = d.frames as number[][];
+		const width = rows[0].length;
+		const jointNames = Array.isArray(d.joint_names) ? d.joint_names : undefined;
+		if (
+			jointNames?.length &&
+			width >= 7 + jointNames.length &&
+			rows.every((r) => isNumericRow(r) && r.length === width) &&
+			isUnitNorm4(rows, 3)
+		) {
+			const n = jointNames.length;
+			d.root_pos = rows.map((r) => r.slice(0, 3));
+			d.root_quat = rows.map((r) => r.slice(3, 7));
+			d.joint_pos = rows.map((r) => r.slice(7, 7 + n));
+			if (Array.isArray(d.KeyPosNames)) {
+				const velStart = 7 + n + d.KeyPosNames.length * 3 + 6;
+				if (!d.joint_vel && width >= velStart + n)
+					d.joint_vel = rows.map((r) => r.slice(velStart, velStart + n));
+			}
+			delete d.frames;
+		} else if (
+			!jointNames &&
+			width > 7 &&
+			("FrameDuration" in d ||
+				"LoopMode" in d ||
+				"MotionWeight" in d ||
+				"EnableCycleOffsetPosition" in d ||
+				"KeyPositionFrame" in d) &&
+			rows.every((r) => isNumericRow(r) && r.length === width) &&
+			isUnitNorm4(rows, 3)
+		) {
+			d.__ampFrames = true;
 		}
 	}
 

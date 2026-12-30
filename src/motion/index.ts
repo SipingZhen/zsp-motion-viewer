@@ -243,7 +243,18 @@ export function inspect(d: Fields, robot: Robot) {
 		!Array.isArray(names) &&
 		jointCols === robot.joints.length + 6 &&
 		isCompactRot3(jointRows, 3, unit === "deg");
-	const packed = packed7 || packed6;
+	// Unnamed AMP / DeepMimic Frames pack [root_pos(3), root_quat(4), dof(D), key_pos..., vel...].
+	const ampPacked =
+		!packed7 &&
+		!packed6 &&
+		Boolean(d.__ampFrames) &&
+		joint === "motion" &&
+		!pos &&
+		!rot &&
+		!Array.isArray(names) &&
+		jointCols >= robot.joints.length + 7 &&
+		unitQuatScore(jointRows, 3).valid;
+	const packed = packed7 || packed6 || ampPacked;
 	// Some OmniRetarget positions also have near-unit length. Compare
 	// residuals across frames, retaining position-first for genuine ties.
 	let quatFirst = false;
@@ -310,24 +321,36 @@ export function mapping(d: Fields, robot: Robot, opt: Options) {
 	const src = d.joint_names ?? d.dof_names ?? d.jointNames;
 	const rawCols = matrix(d[opt.joint])[0]?.length || 0;
 	const rootW = opt.packed ? packedRootWidth(opt.order) : 0;
+	const ampPacked =
+		Boolean(d.__ampFrames) &&
+		opt.packed &&
+		rootW === 7 &&
+		rawCols >= robot.joints.length + 7;
 	const extraObjCols =
+		!ampPacked &&
 		opt.packed &&
 		rootW === 7 &&
 		rawCols >= robot.joints.length + 7 &&
 		(rawCols - robot.joints.length - 7) % 7 === 0
 			? rawCols - robot.joints.length - 7
 			: 0;
-	const count = rawCols - (opt.packed ? rootW + extraObjCols : 0);
+	const count = ampPacked
+		? robot.joints.length
+		: rawCols - (opt.packed ? rootW + extraObjCols : 0);
 	const labels = Array.from(
 		{ length: Math.min(1024, Math.max(0, count)) },
 		(_, i) => (Array.isArray(src) ? String(src[i]) : `Column ${i + 1}`),
 	);
-	const normalize = (v: string) =>
-		v
+	const normalize = (v: string) => {
+		const s = v
 			.toLowerCase()
 			.replace(/^.*[:/]/, "")
+			.replace(/\./g, "_")
 			.replace(/_dof$/, "")
 			.replace(/_joint$/, "");
+		const side = s.match(/^(.+)_(l|r)$/);
+		return side ? `${side[2]}_${side[1]}` : s;
+	};
 	const map = robot.joints.map((j, i) => {
 		if (!Array.isArray(src)) return count === robot.joints.length ? i : -1;
 		const exact = labels.indexOf(j.joint);
@@ -381,7 +404,14 @@ export function convert(
 		throw Error("Check root rotation size and quaternion order");
 	if (joint[0]?.length > 1024)
 		throw Error("At most 1024 joint columns are supported");
+	const ampPacked =
+		Boolean(d.__ampFrames) &&
+		o.packed &&
+		rootW === 7 &&
+		joint.length > 0 &&
+		joint[0].length >= robot.joints.length + 7;
 	const packedObjCount =
+		!ampPacked &&
 		o.packed &&
 		rootW === 7 &&
 		joint.length &&
@@ -389,8 +419,9 @@ export function convert(
 		(joint[0].length - robot.joints.length - 7) % 7 === 0
 			? (joint[0].length - robot.joints.length - 7) / 7
 			: 0;
-	const packedJointCols =
-		joint[0]?.length - (o.packed ? rootW + packedObjCount * 7 : 0);
+	const packedJointCols = ampPacked
+		? robot.joints.length
+		: joint[0]?.length - (o.packed ? rootW + packedObjCount * 7 : 0);
 	const sourceNames = d.joint_names ?? d.dof_names ?? d.jointNames;
 	if (
 		Array.isArray(sourceNames) &&

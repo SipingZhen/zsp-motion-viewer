@@ -3,7 +3,13 @@ import { Vector3 } from "three";
 import { expect, it } from "vitest";
 import { buildSmplHuman, convertSmplMotion, isSmplHumanData } from "../human";
 import type { Robot } from "../robot";
-import { decode, jsonData, motionEntries, normalizeFields } from "./adapters";
+import {
+	csvData,
+	decode,
+	jsonData,
+	motionEntries,
+	normalizeFields,
+} from "./adapters";
 import { convert, inspect, mapping } from "./index";
 import { archive, decodeTypedArray, encodeNpy, numpy } from "./numpy";
 import { decodeTorchZip, unpickle } from "./pickle";
@@ -674,4 +680,116 @@ it("unwraps 0-d object npy dicts cleanly, keeps named +7 clips unpacked, and han
 	});
 	expect(multiRot.rows[0][5]).toBeCloseTo(Math.SQRT1_2, 5);
 	expect(multiRot.rows[0][6]).toBeCloseTo(Math.SQRT1_2, 5);
+});
+
+it("unpacks AMP JSON with JointNames/KeyPosNames, unnamed AMP wide Frames, and CSV root_rot + dot-side aliases", () => {
+	// 1. AMP JSON with JointNames in reversed order vs robot, KeyPosNames, joint_vel, and tail columns
+	const ampNamed = read(
+		jsonData({
+			FrameDuration: 0.02,
+			JointNames: ["b", "a"],
+			KeyPosNames: ["base_link", "foot_link"],
+			MotionWeight: 0.5,
+			Frames: [
+				[
+					0.1, 0.2, 0.53, 0, 0, 0, 1, -0.4, 0.25, 0, 0, 0, 0, 0.1, -0.5, 0.5, 0,
+					0, 0, 0, 0, 1.2, -0.8, 0, 0,
+				],
+				[
+					0.15,
+					0.2,
+					0.54,
+					0,
+					0,
+					Math.SQRT1_2,
+					Math.SQRT1_2,
+					-0.3,
+					0.35,
+					0,
+					0,
+					0,
+					0,
+					0.1,
+					-0.5,
+					0.5,
+					0,
+					0,
+					0,
+					0,
+					0,
+					1.5,
+					-0.6,
+					0,
+					0,
+				],
+			],
+		}),
+	);
+	expect(ampNamed.fps).toBe(50);
+	expect(ampNamed.tracks).toEqual([]);
+	expect(ampNamed.rows[0].slice(0, 3)).toEqual([0.1, 0.2, 0.53]);
+	expect(ampNamed.rows[0].slice(3, 7)).toEqual([0, 0, 0, 1]);
+	// JointNames ["b", "a"] must map to robot joints ["a", "b"]
+	expect(ampNamed.rows[0].slice(7, 9)).toEqual([0.25, -0.4]);
+	expect(ampNamed.rows[1].slice(7, 9)).toEqual([0.35, -0.3]);
+	expect(ampNamed.velocity?.[0]).toEqual([-0.8, 1.2]);
+	expect(ampNamed.velocity?.[1]).toEqual([-0.6, 1.5]);
+
+	// 2. Unnamed AMP wide Frames (like N2 50Hz .txt with trailing key_pos + vel + root_z)
+	const ampUnnamed = read(
+		jsonData({
+			LoopMode: "Wrap",
+			FrameDuration: 0.02,
+			QuaternionOrder: "xyzw",
+			MotionWeight: 0.2,
+			Frames: [
+				[
+					3.0, 0.5, 0.64, 0, 0, 1, 0, 0.11, -0.22, 0, 0, 0, 1.2, 0, 0, 0, 0, 0,
+					0.5, -0.5, 0.64,
+				],
+			],
+		}),
+	);
+	expect(ampUnnamed.fps).toBe(50);
+	expect(ampUnnamed.tracks).toEqual([]);
+	expect(ampUnnamed.rows[0].slice(0, 3)).toEqual([3.0, 0.5, 0.64]);
+	expect(ampUnnamed.rows[0].slice(3, 7)).toEqual([0, 0, 1, 0]);
+	expect(ampUnnamed.rows[0].slice(7, 9)).toEqual([0.11, -0.22]);
+
+	// 3. CSV with root_rot_x..w and dot/side suffix joint names (leg.pitch.l, waist.yaw, elbow.pitch.r)
+	const bumiBot = {
+		rest: [0, 0, 0.5, 0, 0, 0, 1, 0, 0, 0],
+		joints: [
+			{
+				joint: "waist_yaw_joint",
+				index: 7,
+				type: "revolute",
+				axis: new Vector3(0, 0, 1),
+			},
+			{
+				joint: "l_leg_pitch_joint",
+				index: 8,
+				type: "revolute",
+				axis: new Vector3(0, 1, 0),
+			},
+			{
+				joint: "r_elbow_pitch_joint",
+				index: 9,
+				type: "revolute",
+				axis: new Vector3(0, 1, 0),
+			},
+		],
+	} as unknown as Robot;
+	const csv = csvData(
+		"root_pos_x,root_pos_y,root_pos_z,root_rot_x,root_rot_y,root_rot_z,root_rot_w,leg.pitch.l,waist.yaw,elbow.pitch.r\n" +
+			"0.1,0.2,0.46,0,0,0.7071068,0.7071068,-0.3,0.4,-1.2\n",
+	);
+	const opt = inspect(csv, bumiBot);
+	const mapped = mapping(csv, bumiBot, opt);
+	expect(opt.pos).toBe("root_pos");
+	expect(opt.rot).toBe("root_quat");
+	expect(mapped.map).toEqual([1, 0, 2]);
+	const clip = convert("boxing.csv", csv, bumiBot, opt, mapped.map);
+	expect(clip.rows[0].slice(0, 3)).toEqual([0.1, 0.2, 0.46]);
+	expect(clip.rows[0].slice(7, 10)).toEqual([0.4, -0.3, -1.2]);
 });
