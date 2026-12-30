@@ -124,8 +124,10 @@ function makeHelpers(axis: T.Vector3) {
 	return { frame, arrow };
 }
 
+export const DEFAULT_HUMAN_NAME = "Neutral Human (CC0 · SMPL rig)";
+
 export function buildSmplHuman(
-	name = "SMPL Neutral",
+	name = DEFAULT_HUMAN_NAME,
 	officialSmpl?: Fields,
 ): Robot {
 	const root = new T.Group();
@@ -1239,6 +1241,24 @@ export async function saveSmplNeutral(name: string, bytes: Uint8Array) {
 	}
 }
 
+export async function clearSmplNeutral() {
+	cachedDefaultSmpl = undefined;
+	try {
+		const db = await openSmplDb();
+		if (!db) return;
+		await new Promise<void>((resolve) => {
+			const tx = db.transaction(SMPL_STORE, "readwrite");
+			tx.objectStore(SMPL_STORE).delete(SMPL_KEY);
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => resolve();
+			tx.onabort = () => resolve();
+		});
+		db.close();
+	} catch {
+		// ignore storage errors
+	}
+}
+
 function decodeSmplBytes(name: string, bytes: Uint8Array): Fields | undefined {
 	try {
 		const parsed = normalizeFields(
@@ -1250,13 +1270,17 @@ function decodeSmplBytes(name: string, bytes: Uint8Array): Fields | undefined {
 	}
 }
 
-let cachedDefaultSmpl:
-	| Promise<{ name: string; data: Fields } | undefined>
-	| undefined;
+export type LoadedHumanModel = {
+	name: string;
+	data: Fields;
+	custom: boolean;
+};
+
+let cachedDefaultSmpl: Promise<LoadedHumanModel | undefined> | undefined;
 
 export function loadDefaultSmplNeutral(
 	signal?: AbortSignal,
-): Promise<{ name: string; data: Fields } | undefined> {
+): Promise<LoadedHumanModel | undefined> {
 	if (cachedDefaultSmpl) return cachedDefaultSmpl;
 	const pending = (async () => {
 		const metaEnv = (import.meta as { env?: { BASE_URL?: string } }).env;
@@ -1264,7 +1288,7 @@ export function loadDefaultSmplNeutral(
 		const fetchSmpl = async (
 			relPath: string,
 			displayName?: string,
-		): Promise<{ name: string; data: Fields } | undefined> => {
+		): Promise<LoadedHumanModel | undefined> => {
 			if (typeof fetch === "undefined") return undefined;
 			try {
 				const r = await fetch(`${base}${relPath}`, { signal });
@@ -1272,27 +1296,16 @@ export function loadDefaultSmplNeutral(
 				const ct = r.headers.get("content-type") || "";
 				if (ct.includes("text/html")) return undefined;
 				const bytes = new Uint8Array(await r.arrayBuffer());
-				const fileName = relPath.split("/").pop() || "SMPL_NEUTRAL.npz";
+				const fileName = relPath.split("/").pop() || "neutral_human.npz";
 				const data = decodeSmplBytes(fileName, bytes);
-				if (data) return { name: displayName ?? fileName, data };
+				if (data) return { name: displayName ?? fileName, data, custom: false };
 			} catch {
 				signal?.throwIfAborted();
-				// try next candidate
 			}
 			return undefined;
 		};
 
-		// 1. Check optional user-hosted official SMPL_NEUTRAL.{npz,pkl}
-		for (const rel of [
-			"smpl/SMPL_NEUTRAL.npz",
-			"smpl/SMPL_NEUTRAL.pkl",
-			"smpl/SMPLH_NEUTRAL.npz",
-			"smpl/SMPLX_NEUTRAL.npz",
-		]) {
-			const hit = await fetchSmpl(rel);
-			if (hit) return hit;
-		}
-		// 2. Check locally cached official SMPL_NEUTRAL dropped into browser (IndexedDB)
+		// 1. Check locally cached user-imported SMPL model in this browser's IndexedDB.
 		try {
 			const db = await openSmplDb();
 			if (db) {
@@ -1311,14 +1324,17 @@ export function loadDefaultSmplNeutral(
 				db.close();
 				if (saved?.bytes) {
 					const data = decodeSmplBytes(saved.name, saved.bytes);
-					if (data) return { name: saved.name, data };
+					if (data) return { name: saved.name, data, custom: true };
 				}
 			}
 		} catch {
 			// ignore
 		}
-		// 3. Default bundled CC0 realistic gender-neutral human model (public/human/neutral_human.npz)
-		const bundled = await fetchSmpl("human/neutral_human.npz", "SMPL Neutral");
+		// 2. Default bundled CC0 gender-neutral human model (public/human/neutral_human.npz).
+		const bundled = await fetchSmpl(
+			"human/neutral_human.npz",
+			DEFAULT_HUMAN_NAME,
+		);
 		if (bundled) return bundled;
 		return undefined;
 	})();

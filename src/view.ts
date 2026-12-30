@@ -601,7 +601,26 @@ export function viewer(
 				}
 				return;
 			}
-			const item = hit.object.userData.owner as Item;
+			const rawItem = hit.object.userData.owner as Item;
+			const surfaceItem =
+				hit.object instanceof T.SkinnedMesh && s.robot
+					? (() => {
+							const nearest = s.robot.links.reduce(
+								(best, l) =>
+									l.node
+										.getWorldPosition(new T.Vector3())
+										.distanceToSquared(hit.point) <
+									best.node
+										.getWorldPosition(new T.Vector3())
+										.distanceToSquared(hit.point)
+										? l
+										: best,
+								rawItem.link ?? s.robot.links[0],
+							);
+							return s.items.find((o) => o.link === nearest) ?? rawItem;
+						})()
+					: rawItem;
+			const item = rawItem;
 			// When pose drag is locked during motion inspection, allow click-to-select
 			// while letting drags pass through to OrbitControls without moving the robot.
 			if (
@@ -615,36 +634,22 @@ export function viewer(
 			e.stopImmediatePropagation();
 			if (s.measure === "points") {
 				actions.mark({
-					item,
-					local: item.body.worldToLocal(hit.point.clone()),
+					item: surfaceItem,
+					local: surfaceItem.body.worldToLocal(hit.point.clone()),
 				});
 				return;
 			}
 			if (s.measure === "ray") {
 				actions.placeProbe?.({
-					item,
-					local: item.body.worldToLocal(hit.point.clone()),
+					item: surfaceItem,
+					local: surfaceItem.body.worldToLocal(hit.point.clone()),
 				});
 				return;
 			}
 			actions.select(item);
 			if (s.ik && item.link && s.robot && !e.altKey) {
 				const robot = s.robot;
-				const effector =
-					hit.object instanceof T.SkinnedMesh
-						? robot.links.reduce(
-								(best, l) =>
-									l.node
-										.getWorldPosition(new T.Vector3())
-										.distanceToSquared(hit.point) <
-									best.node
-										.getWorldPosition(new T.Vector3())
-										.distanceToSquared(hit.point)
-										? l
-										: best,
-								item.link,
-							)
-						: item.link;
+				const effector = surfaceItem.link ?? item.link;
 				const chain = chainFor(robot, effector);
 				if (chain.length) {
 					const local = effector.node.worldToLocal(hit.point.clone());

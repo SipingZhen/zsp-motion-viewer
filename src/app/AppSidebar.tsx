@@ -67,6 +67,7 @@ export function AppSidebar({
 	onLoadLimits,
 	onClearLimits,
 	onSwitchBvhMode,
+	onResetCustomHuman,
 	onShowWarnings,
 	onOpenMesh,
 	onOpenFolder,
@@ -120,6 +121,7 @@ export function AppSidebar({
 	onLoadLimits: () => void;
 	onClearLimits: () => void;
 	onSwitchBvhMode: (nextMode: "skeleton" | "skin") => void;
+	onResetCustomHuman?: () => void;
 	onShowWarnings: (warnings: string[]) => void;
 	onOpenMesh: (src: Source) => void;
 	onOpenFolder: () => void;
@@ -286,6 +288,20 @@ export function AppSidebar({
 										</button>
 									</div>
 								</div>
+							)}
+							{onResetCustomHuman && (
+								<button
+									className="secondary"
+									title={
+										lang === "zh"
+											? "清除浏览器本地保存的自定义人体模型并恢复内置 CC0 人体"
+											: "Clear locally cached custom human model and restore bundled CC0 human"
+									}
+									onClick={onResetCustomHuman}
+								>
+									<RefreshCcw />
+									{lang === "zh" ? "恢复默认 CC0 人体" : "Restore CC0 human"}
+								</button>
 							)}
 							{robot.warnings.length > 0 && (
 								<button

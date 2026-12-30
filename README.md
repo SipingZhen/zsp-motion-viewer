@@ -125,7 +125,7 @@ npm run dev
 | 输入 | 验证范围 |
 | --- | --- |
 | MuJoCo MJCF | 支持 include、default / childclass、单浮动基座、铰链、滑动和球关节、显式 inertial、常见几何体、网格和基础材质。球关节展开为 ZYX 三个编辑通道。独立视觉几何按 contype 和 conaffinity 同为 0 识别，其余几何用于碰撞；未单独提供视觉几何的连杆也显示碰撞外形。不进行动力学仿真、闭链约束求解、球关节锥角限制或自动惯量推算。 |
-| URDF + STL / DAE | Chrome 实测 G1、Go1 文件夹、独立 STL、缺失网格。支持相对路径和 package 路径匹配、box、sphere、cylinder、fixed、revolute、continuous、prismatic。未知关节按固定处理并警告。没有 mimic 联动、Xacro 展开或完整材质系统。 |
+| URDF + STL / DAE | Chrome 实测 G1、Go1 文件夹、独立 STL、缺失网格。支持相对路径和 package 路径匹配、box、sphere、cylinder、fixed、revolute、continuous、prismatic 与 mimic 联动。未知关节按固定处理并警告。没有 Xacro 展开或完整材质系统。 |
 | OBJ、GLTF、GLB | 浏览器验证简单静态三角形及 GLTF 外部 BIN。未完整验证纹理、骨骼、压缩扩展。OBJ 不解析外部 MTL。 |
 | SDF / 高度场 NPY | 支持将 SDF 地形/场景网格及高度场二维 `.npy` 网格导入 Scene，用于可视化、射线测距与足端支撑面检测。 |
 | Isaac Lab `.py` | 提取配置中的关节位置限位与速度限位（含软限位系数与正则/通配匹配），在曲线中叠加限位参考线并参与编辑与质检。 |
@@ -133,7 +133,7 @@ npm run dev
 | JSON / JSONL / NDJSON | 支持逐行帧记录、嵌套 root 位姿、按名称匹配的逐帧 objects 和按时间排列的多维数值数组。测试字段数组、关节名、根位置、物体位置和回读。也接受数值二维数组和 frames 对象数组。逐帧 `joints` 字典可省略关节，首次赋值前使用模型静态值，之后沿用最近一次赋值。显式空值会报错。支持[按名称组织多个片段](tests/fixtures/review-cases/two_in_one.json)以及 clips、motions 或 sequences 集合，每个片段可单独选择。 |
 | NPY / NPZ | 实测 NumPy 生成的矩阵、压缩归档和导出回读。以 float32/64、常见整数和固定长度名字数组为主。部分 object 数组使用受限的 pickle 解码器。不支持任意嵌套结构。高维数组按第 0 维作为时间轴展平，body_pos_w 和 body_quat_w 取首个刚体。 |
 | BVH | 支持骨架浏览、切换 SMPL 蒙皮、编辑和导出。LAFAN1 和 SOMA Uniform 的局部骨轴按骨架结构识别。SOMA 的 Root 和 Hips 合成为一个浮动基座。 |
-| 其他 | 暂未实现 MJCF、USD、FBX、HDF5 和 ROS Bag。 |
+| 其他 | 暂未实现 USD、FBX、HDF5 和 ROS Bag。 |
 
 同批同名文件按顺序添加编号，保留所有输入。机器人动作也识别 root_state、root_states、base_state、root_pose 和 base_pose 的 7 或 13 列记录，读取前 7 列 XYZ 与四元数。若文件未指定四元数顺序，请核对动作设置。
 
@@ -158,7 +158,7 @@ Export 下载新文件。JSON 和 NPZ 保留转换后的时间、根姿态、关
 ## 隐私与静态部署
 
 - 用户导入的模型和动作在浏览器本地处理。网页会请求应用资源和内置模型。界面语言保存在本地，手动导入的默认 SMPL 模型可能保存在 IndexedDB 中。共用设备上请先导出项目，再清除此站点的数据。
-- 内置人体使用 [MakeHuman 衍生的 CC0 资源](public/human/LICENSE-CC0.txt)。仓库不附带官方 SMPL 模型或 LAFAN1 原始 CSV。受限模型请通过浏览器导入，不要放进 `public/`。Git 忽略规则无法阻止 Vite 提供或复制静态文件。
+- 内置人体使用 [MakeHuman 衍生的 CC0 资源](public/human/LICENSE-CC0.txt)（仅兼容 SMPL 动作骨架，不含官方 SMPL 模型）。仓库不附带官方 SMPL 模型或 LAFAN1 原始 CSV。受限模型仅限用户本地拖入浏览器并在各自许可范围内使用，不要放进 `public/`，且在机器人面板中可随时点击「恢复默认 CC0 人体」清除本地缓存。Git 忽略规则无法阻止 Vite 提供或复制静态文件。
 - 发布前执行 `npm run check:release`。该命令检查类型和静态资源，构建后核对许可文件。仅在检查通过后部署完整的 `dist/`，无需应用服务器。普通 `npm run build` 只做类型检查和构建。
 - 分享问题时，优先使用内置示例。导出的 `.zspmotion` 可能包含自定义模型、动作和编辑记录。
 

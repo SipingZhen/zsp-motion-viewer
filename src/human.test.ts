@@ -3,8 +3,11 @@ import { expect, it } from "vitest";
 import {
 	buildSmplDemoClip,
 	buildSmplHuman,
+	clearSmplNeutral,
 	convertSmplMotion,
+	DEFAULT_HUMAN_NAME,
 	isSmplHumanData,
+	loadDefaultSmplNeutral,
 } from "./human";
 import { isOfficialSmplModelFile } from "./humanMesh";
 import { normalizeFields } from "./motion/adapters";
@@ -288,7 +291,8 @@ it("loads bundled CC0 public/human/neutral_human.npz as upright SMPL T-pose Skin
 	const raw = await readFile("public/human/neutral_human.npz");
 	const fields = normalizeFields(numpy(new Uint8Array(raw), true));
 	expect(isOfficialSmplModelFile(fields)).toBe(true);
-	const human = buildSmplHuman("SMPL Neutral", fields);
+	const human = buildSmplHuman(DEFAULT_HUMAN_NAME, fields);
+	expect(human.name).toContain("CC0");
 	expect(human.joints.length).toBe(23 * 3);
 	expect(human.rest[2]).toBeGreaterThan(0.8);
 	expect(human.rest[2]).toBeLessThan(1.05);
@@ -453,4 +457,34 @@ it("builds a valid default BVH walking demo that plays in both skeleton and skin
 			?.node.getWorldPosition(new T.Vector3()).y ?? 0;
 	expect(lAnkleY).toBeLessThan(pY - 0.1);
 	expect(lWristY).toBeGreaterThan(pY);
+});
+
+it("loads only the bundled CC0 human over HTTP without probing public smpl/ paths", async () => {
+	const fsMod = "node:fs/promises";
+	const { readFile } = (await import(fsMod)) as {
+		readFile: (p: string) => Promise<Uint8Array>;
+	};
+	const raw = await readFile("public/human/neutral_human.npz");
+	const requested: string[] = [];
+	const origFetch = globalThis.fetch;
+	await clearSmplNeutral();
+	globalThis.fetch = (async (input: RequestInfo | URL) => {
+		const url = String(input);
+		requested.push(url);
+		if (url.endsWith("human/neutral_human.npz"))
+			return new Response(new Uint8Array(raw), {
+				status: 200,
+				headers: { "content-type": "application/octet-stream" },
+			});
+		return new Response(null, { status: 404 });
+	}) as typeof fetch;
+	try {
+		const loaded = await loadDefaultSmplNeutral();
+		expect(requested).toEqual(["/human/neutral_human.npz"]);
+		expect(loaded?.name).toBe(DEFAULT_HUMAN_NAME);
+		expect(loaded?.custom).toBe(false);
+	} finally {
+		globalThis.fetch = origFetch;
+		await clearSmplNeutral();
+	}
 });

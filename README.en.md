@@ -143,7 +143,7 @@ Folder settings use browser-provided relative paths and persist for the session.
 | Input | Support and limitations |
 | --- | --- |
 | MuJoCo MJCF | Supports include, default / childclass, one free base, hinges, slides, ball joints, explicit inertials, common primitives, meshes and basic materials. Ball joints use three ZYX editing channels. Geoms with both contact masks set to zero supply the visual layer. Other geoms supply collisions and double as visuals on bodies without separate visuals. No dynamics, loop constraint solving, cone limits or inferred inertia. |
-| URDF + STL / DAE | Relative and package paths, boxes, spheres, cylinders, and fixed, revolute, continuous, and prismatic joints. Unknown joint types become fixed with a warning. No mimic coupling, Xacro expansion, or full material system. |
+| URDF + STL / DAE | Relative and package paths, boxes, spheres, cylinders, fixed, revolute, continuous, prismatic joints, and mimic coupling. Unknown joint types become fixed with a warning. No Xacro expansion or full material system. |
 | OBJ, GLTF, GLB | Tested with simple static triangles and external GLTF BIN files. Texture, skinning, and compression support has limited testing. OBJ ignores external MTL files. |
 | SDF / Heightfield NPY | Loads SDF scenes/terrains and 2D heightfield `.npy` grids into Scene for visualization, ray probing, and foot support surface detection. |
 | Isaac Lab `.py` | Extracts joint position and velocity limits (including soft limit factors and pattern rules) for plot overlays, editing, IK, and quality checks. |
@@ -151,7 +151,7 @@ Folder settings use browser-provided relative paths and persist for the session.
 | JSON / JSONL / NDJSON | Frame records, nested root poses, named objects, arrays, and [multiple named clips](tests/fixtures/review-cases/two_in_one.json). Collections may use `clips`, `motions`, or `sequences`. Omitted joint keys retain their last value or the rest value before first assignment. Explicit nulls are invalid. |
 | NPY / NPZ | Float32/64, common integer types, and fixed-width names. A restricted pickle decoder handles some object arrays. Arbitrary nesting is unsupported. Higher-dimensional arrays use axis 0 for time. `body_pos_w` and `body_quat_w` use the first rigid body. |
 | BVH | Skeleton playback, SMPL skin preview, editing, and export. LAFAN1 and SOMA Uniform bone axes are inferred from the hierarchy. SOMA Root and Hips combine into a floating base. |
-| Other | MJCF, USD, FBX, HDF5, and ROS Bag are currently unsupported. |
+| Other | USD, FBX, HDF5, and ROS Bag are currently unsupported. |
 
 ### Fields and coordinate conventions
 

@@ -136,11 +136,13 @@ export function App() {
 	const [preload] = useState(() => createPreload(buildDefaultHuman));
 	useEffect(() => preload.clear, [preload]);
 	const [downloads] = useState(() => new PlainExports());
-	const smplMeshModel = useRef<{ name: string; data: Fields } | undefined>(
-		undefined,
-	);
+	const [customHuman, setCustomHuman] = useState(false);
+	const smplMeshModel = useRef<
+		{ name: string; data: Fields; custom?: boolean } | undefined
+	>(undefined);
 	async function buildDefaultHuman(signal: AbortSignal) {
-		const { loadDefaultSmplNeutral, buildSmplHuman } = await import("../human");
+		const { loadDefaultSmplNeutral, buildSmplHuman, DEFAULT_HUMAN_NAME } =
+			await import("../human");
 		let model = smplMeshModel.current;
 		if (!model) {
 			model = await loadDefaultSmplNeutral(signal);
@@ -148,12 +150,59 @@ export function App() {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			signal.throwIfAborted();
 			smplMeshModel.current = model;
+			setCustomHuman(!!model?.custom);
 		}
 		signal.throwIfAborted();
-		return buildSmplHuman(model?.name ?? "SMPL Neutral", model?.data);
+		return buildSmplHuman(model?.name ?? DEFAULT_HUMAN_NAME, model?.data);
 	}
 	function createDefaultHuman(signal: AbortSignal) {
 		return preload.smpl.takeModel(signal, () => {});
+	}
+	async function resetCustomHuman() {
+		if (busy) return;
+		const { token, signal } = beginJob();
+		loading("Loading Human Model");
+		try {
+			const {
+				clearSmplNeutral,
+				buildSmplHuman,
+				loadDefaultSmplNeutral,
+				DEFAULT_HUMAN_NAME,
+			} = await import("../human");
+			await clearSmplNeutral();
+			signal.throwIfAborted();
+			preload.smpl.clear();
+			smplMeshModel.current = undefined;
+			setCustomHuman(false);
+			const model = await loadDefaultSmplNeutral(signal);
+			signal.throwIfAborted();
+			smplMeshModel.current = model;
+			const makeFresh = () =>
+				buildSmplHuman(model?.name ?? DEFAULT_HUMAN_NAME, model?.data);
+			const groups = sessionGroups();
+			const next = new Map<string, Library>();
+			for (const [k, g] of groups) {
+				if (g.robot.path === "builtin://smpl-human") {
+					const fresh = makeFresh();
+					next.set(
+						k,
+						g.skeleton ? { ...g, robot: fresh } : bindRobot(fresh, g, folders),
+					);
+				} else next.set(k, g);
+			}
+			const activeGroup = activeKey ? next.get(activeKey) : undefined;
+			if (activeGroup) openGroup(next, activeGroup, tab === "Motion");
+			else setLibraries(next);
+			message(
+				lang === "zh"
+					? "已清除本地自定义人体模型并恢复默认 CC0 人体"
+					: "Cleared cached custom human model and restored default CC0 human",
+			);
+		} catch (e) {
+			if (token === job.current) show(String(e));
+		} finally {
+			if (token === job.current) loading("");
+		}
 	}
 	const [ghosts, setGhosts] = useState(initialGhosts);
 	const [leftWidth, setLeftWidth] = useState<number>();
@@ -1193,10 +1242,11 @@ export function App() {
 			if (pendingModel) {
 				const { name, data, bytes } = pendingModel;
 				preload.smpl.clear();
-				smplMeshModel.current = { name, data };
+				smplMeshModel.current = { name, data, custom: true };
+				setCustomHuman(true);
 				void import("../human").then((m) => m.saveSmplNeutral(name, bytes));
 				message(
-					`${lang === "zh" ? "已设为默认 SMPL 无性别模型" : "Saved as default neutral SMPL model"} · ${name}`,
+					`${lang === "zh" ? "已仅保存在当前浏览器本地（请遵守该模型许可条款）" : "Saved locally in this browser only (follow its upstream license)"} · ${name}`,
 				);
 			}
 			if (objects.length) {
@@ -1830,6 +1880,11 @@ export function App() {
 						onLoadLimits={() => pyFile.current?.click()}
 						onClearLimits={() => setLimitConfig(undefined)}
 						onSwitchBvhMode={(nextMode) => void switchBvhMode(nextMode)}
+						onResetCustomHuman={
+							customHuman && robot?.path === "builtin://smpl-human"
+								? () => void resetCustomHuman()
+								: undefined
+						}
 						onShowWarnings={(list) => {
 							warn(list);
 							show("Import report");
