@@ -8,7 +8,8 @@ import {
 	Vector3,
 } from "three";
 import { expect, it } from "vitest";
-import { convert, inspect } from "./motion";
+import { convert, inspect, still } from "./motion";
+import { edit } from "./motion/editor";
 import { prepare } from "./motion/settings";
 import {
 	applyMimicRow,
@@ -133,6 +134,25 @@ it("evaluates URDF mimic joints in rest pose, edits, IK, and unmapped motion cli
 		["mid", 1.5],
 		["tip", 1.7],
 	]);
+
+	// Only the center frame reaches the intermediate joint's limit.
+	const base = still(robot);
+	base.rows = Array.from({ length: 5 }, () => robot.rest.slice());
+	const blended = edit(
+		base,
+		2,
+		[{ index: 7, value: 1 }],
+		{ before: 1, after: 1, mode: "Linear" },
+		robot,
+	);
+	for (const i of [1, 3]) {
+		expect(blended.rows[i][7]).toBeCloseTo(0.5);
+		expect(blended.rows[i][8]).toBeCloseTo(0.9);
+		expect(blended.rows[i][9]).toBeCloseTo(1.1);
+	}
+	expect(blended.rows[2][8]).toBeCloseTo(1.5);
+	expect(blended.rows[2][9]).toBeCloseTo(1.7);
+	expect(base.rows[2]).toEqual(robot.rest);
 
 	// IK drives only independent master joints and preserves mimic constraints.
 	expect(chainFor(robot, joints[2]).map((j) => j.joint)).toEqual(["master"]);

@@ -1,4 +1,6 @@
 import { Quaternion } from "three";
+import { jointBounds, type RobotLimitConfig } from "../limits";
+import { mimicDependents, type Robot } from "../robot";
 import type { Clip } from "./index";
 export type Change = {
 	index: number;
@@ -35,8 +37,13 @@ export function edit(
 	frame: number,
 	ops: Change[],
 	blend: Blend,
+	robot?: Robot,
+	limits?: RobotLimitConfig,
 ): Clip {
 	const rows = c.rows.slice();
+	const edited = robot?.joints.some((j) => j.mimic)
+		? ops.filter((op) => op.index >= 7 && typeof op.value === "number")
+		: [];
 	const { start, end, stop } = transitionRange(rows.length, frame, blend);
 	// The untouched boundary samples anchor both fades, even for short clips.
 	const at = (i: number) => (c.times.length === rows.length ? c.times[i] : i);
@@ -93,6 +100,14 @@ export function edit(
 				const original = new Quaternion().fromArray(r, k);
 				original.slerp(delta.multiply(original), w).normalize().toArray(r, k);
 			}
+		}
+		// Derive followers from this frame's blended, clamped master values.
+		if (robot && edited.length) {
+			const values = new Map(edited.map(({ index }) => [index, r[index]]));
+			const derived = mimicDependents(robot, values, (j) =>
+				jointBounds(robot, j, limits),
+			);
+			for (const { joint, value } of derived) r[joint.index] = value;
 		}
 		rows[i] = r;
 	}

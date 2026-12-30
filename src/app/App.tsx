@@ -67,13 +67,7 @@ import { createPreload, type Demo, warmTools, whenIdle } from "../preload";
 import type { Probe } from "../probe";
 import { ResizeHandle } from "../ResizeHandle";
 import { defaults, JointPanel, MeshPreview, type Source } from "../RobotTools";
-import {
-	dispose,
-	loadRobot,
-	mesh,
-	mimicDependents,
-	type Robot,
-} from "../robot";
+import { dispose, loadRobot, mesh, type Robot } from "../robot";
 import {
 	apply,
 	type Item,
@@ -405,31 +399,7 @@ export function App() {
 					? { ...op, continuous: true, periodic: !!o.link?.eulerAxis }
 					: op,
 			);
-		if (robot) {
-			const edited = new Map<number, number>();
-			for (const op of ops) {
-				if (typeof op.value === "number" && op.index >= 7) {
-					const min = op.min ?? -Infinity;
-					const max = op.max ?? Infinity;
-					edited.set(op.index, Math.min(max, Math.max(min, op.value)));
-				}
-			}
-			const derived = mimicDependents(robot, edited, (j) =>
-				jointBounds(robot, j, limitConfig),
-			);
-			if (derived.length) {
-				ops = [
-					...ops,
-					...derived.map(({ joint, value }) => ({
-						index: joint.index,
-						value,
-						...jointBounds(robot, joint, limitConfig),
-						continuous: joint.type === "continuous",
-					})),
-				];
-			}
-		}
-		const next = edit(active.clip, p.frame, ops, blend);
+		const next = edit(active.clip, p.frame, ops, blend, robot, limitConfig);
 		if (finish) {
 			previewClip(undefined);
 			if (
@@ -2078,7 +2048,11 @@ export function App() {
 										? () => {
 												p.play(false);
 												const { base, ops } = previousEdit;
-												commit(edit(base, p.frame, ops, blend), ops, base);
+												commit(
+													edit(base, p.frame, ops, blend, robot, limitConfig),
+													ops,
+													base,
+												);
 											}
 										: undefined
 								}
