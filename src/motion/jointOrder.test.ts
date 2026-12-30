@@ -155,3 +155,25 @@ it("prefers a configured order to heuristics but keeps named and manually mapped
 	);
 	expect(manual.clip.rows[0].slice(7)).toEqual([1, 2, 0]);
 });
+
+it("compares Python and model orders before trying other permutations", () => {
+	const robot = rig("hip", "knee", "shoulder");
+	robot.joints[1].depth = 2;
+	robot.joints[1].min = 0;
+	robot.joints[2].max = 0.5;
+	const config = ["knee", "hip", "shoulder"];
+	const order = (row: number[]) =>
+		sourceMap(
+			prepare("test", { joint_pos: [row] }, robot, new Map(), undefined, config)
+				.input,
+			robot,
+		);
+	expect(order([0.1, 0.2, 0.3])).toEqual([1, 0, 2]); // both fit
+	expect(order([1, -1, 0])).toEqual([1, 0, 2]); // only Python fits
+	expect(order([-1, 1, 0])).toEqual([0, 1, 2]); // only model fits
+	expect(order([0, -1, 1])).toEqual([0, 2, 1]); // only breadth first fits
+	expect(order([-1, -1, -1])).toEqual([0, 1, 2]); // no clear winner
+	robot.joints[1].depth = 1;
+	expect(order([1, -1, 0.55])).toEqual([1, 0, 2]); // small outlier vs large violations
+	expect(order([-0.8, -1, 0])).toEqual([0, 1, 2]); // similarly poor fits
+});
