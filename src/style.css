@@ -1782,6 +1782,7 @@ article {
 .contact-counts {
 	display: contents;
 }
+.contact-distance,
 .near-distance {
 	display: inline-flex;
 	align-items: center;
@@ -1789,6 +1790,10 @@ article {
 	pointer-events: auto;
 	color: #d4b7ff;
 }
+.contact-distance {
+	color: #b6ebcf;
+}
+.contact-distance input,
 .near-distance input {
 	width: 52px;
 	padding: 2px;
@@ -1797,6 +1802,7 @@ article {
 	appearance: textfield;
 	user-select: text;
 }
+.contact-distance input::-webkit-inner-spin-button,
 .near-distance input::-webkit-inner-spin-button {
 	appearance: none;
 }

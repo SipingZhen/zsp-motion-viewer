@@ -1,6 +1,6 @@
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { DEFAULT_NEAR_MM } from "./contact";
+import { DEFAULT_CONTACT_MM, DEFAULT_NEAR_MM } from "./contactThresholds";
 import { jointBounds } from "./limits";
 import { modelLayers, type Proximity } from "./modelLayers";
 import type { Change } from "./motion/editor";
@@ -120,11 +120,11 @@ export function viewer(
 	contactLegend.hidden = true;
 	const counts = document.createElement("span");
 	counts.className = "contact-counts";
-	const threshold = document.createElement("input");
-	threshold.type = "number";
-	threshold.min = "0";
-	threshold.step = "any";
-	const single = { nearMm: DEFAULT_NEAR_MM, ignoreAssembly: true };
+	const single: Proximity = {
+		contactMm: DEFAULT_CONTACT_MM,
+		nearMm: DEFAULT_NEAR_MM,
+		ignoreAssembly: true,
+	};
 	let activeOptions = single;
 	let pairOptions = new WeakMap<Robot, Proximity>();
 	function optionsFor(robot?: Robot) {
@@ -136,24 +136,36 @@ export function viewer(
 		}
 		return options;
 	}
-	threshold.value = String(activeOptions.nearMm);
-	threshold.oninput = () => {
-		const value = threshold.valueAsNumber;
-		if (!Number.isFinite(value) || value < 0) return;
-		activeOptions.nearMm = value;
-		if (state) update(state);
-	};
-	threshold.onblur = () => {
-		threshold.value = String(activeOptions.nearMm);
-	};
-	const unit = document.createElement("label");
-	unit.className = "near-distance";
-	unit.append("≤", threshold, "mm");
-	contactLegend.append(counts, unit);
+	function distanceControl(key: "contactMm" | "nearMm", className: string) {
+		const input = document.createElement("input");
+		input.type = "number";
+		input.min = "0";
+		input.step = "any";
+		const sync = () => {
+			input.value = String(activeOptions[key]);
+		};
+		sync();
+		input.oninput = () => {
+			const value = input.valueAsNumber;
+			if (!Number.isFinite(value) || value < 0) return;
+			activeOptions[key] = value;
+			if (state) update(state);
+		};
+		input.onblur = sync;
+		const label = document.createElement("label");
+		label.className = className;
+		const caption = document.createElement("span");
+		label.append(caption, input, "mm");
+		return { label, input, caption, sync };
+	}
+	const contact = distanceControl("contactMm", "contact-distance");
+	const near = distanceControl("nearMm", "near-distance");
+	contactLegend.append(counts, contact.label, near.label);
 	el.append(contactLegend);
 	function showOptions(options: Proximity) {
 		activeOptions = options;
-		threshold.value = String(activeOptions.nearMm);
+		contact.sync();
+		near.sync();
 	}
 
 	// Spatial dashed coordinate frame + interactive 3D rotation rings + active ray
@@ -1080,11 +1092,20 @@ export function viewer(
 		if (summary) {
 			const zh = s.lang === "zh";
 			contactLegend.hidden = false;
-			threshold.setAttribute(
+			contact.caption.textContent = zh ? "接触 ≤" : "Contact ≤";
+			contact.input.setAttribute(
+				"aria-label",
+				zh ? "接触阈值 (mm)" : "Contact threshold (mm)",
+			);
+			contact.label.title = zh
+				? "地面和物体实时接触距离 (mm)"
+				: "Live ground and object contact distance in mm";
+			near.caption.textContent = zh ? "过近 ≤" : "Near ≤";
+			near.input.setAttribute(
 				"aria-label",
 				zh ? "过近阈值 (mm)" : "Proximity threshold (mm)",
 			);
-			unit.title = zh
+			near.label.title = zh
 				? "紫色预警距离 (mm)，自动忽略正常装配间隙；设为 0 关闭"
 				: "Purple warning distance in mm (normal assembly gaps are ignored automatically). Set to 0 to disable.";
 			const side = s.displayRight ? (zh ? "右" : "R") : zh ? "左" : "L";
@@ -1115,6 +1136,7 @@ export function viewer(
 			return { ...single };
 		},
 		setProximity(options?: Proximity) {
+			single.contactMm = options?.contactMm ?? DEFAULT_CONTACT_MM;
 			single.nearMm = options?.nearMm ?? DEFAULT_NEAR_MM;
 			single.ignoreAssembly = true;
 			if (activeOptions === single) showOptions(single);

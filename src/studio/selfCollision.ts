@@ -15,9 +15,10 @@ import { type Link, pose, type Robot } from "../robot";
 
 export function contactMeshes(robot: Robot, link: Link) {
 	// Skeletons use generated proxies. Robot visuals never imply a collider.
-	const group = robot.bvhHierarchy || robot.path === "builtin://smpl-human"
-		? link.visual
-		: link.collision;
+	const group =
+		robot.bvhHierarchy || robot.path === "builtin://smpl-human"
+			? link.visual
+			: link.collision;
 	const meshes: Mesh[] = [];
 	group.traverse((o) => {
 		if (

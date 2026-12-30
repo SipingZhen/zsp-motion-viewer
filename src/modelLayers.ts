@@ -4,7 +4,11 @@ import { centerOfMass, marker } from "./inertia";
 import { pose } from "./robot";
 import { apply, type ModelView } from "./scene";
 
-export type Proximity = { nearMm: number; ignoreAssembly: boolean };
+export type Proximity = {
+	contactMm: number;
+	nearMm: number;
+	ignoreAssembly: boolean;
+};
 
 // Each viewport owns its helpers. Robot meshes belong to the model library
 // and can move between groups without cloning or replacing their materials.
@@ -55,6 +59,9 @@ export function modelLayers() {
 						if (l.inertial.shape) l.inertial.shape.visible = has("Inertia");
 					}
 				}
+				// Only blend collisions when this link also has a visible surface.
+				const overlay =
+					l?.visual.children.some((part) => part.visible) ?? false;
 				for (const obj of [item.geometry, l?.collision])
 					obj?.traverse((o) => {
 						if (o instanceof T.Mesh) {
@@ -62,8 +69,15 @@ export function modelLayers() {
 							for (const m of [o.material].flat()) {
 								// Keep model colors stable as the grid fades into the distance.
 								m.fog = false;
-								if (obj !== item.geometry) continue;
 								m.wireframe = has("Wire");
+								if (obj !== item.geometry) {
+									if (m.transparent !== overlay) m.needsUpdate = true;
+									m.transparent = overlay;
+									m.opacity = overlay ? 0.68 : 1;
+									m.depthWrite = !overlay;
+									m.polygonOffset = overlay;
+									continue;
+								}
 								if (m.emissive)
 									m.emissive.setHex(item === s.selected ? 0x163962 : 0);
 							}
@@ -108,6 +122,7 @@ export function modelLayers() {
 				s.row,
 				options.nearMm / 1000,
 				options.ignoreAssembly,
+				options.contactMm / 1000,
 			);
 			applyContactVisuals(
 				s.robot,

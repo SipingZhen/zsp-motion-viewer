@@ -66,14 +66,42 @@ function motion(r: Robot, times = [0, 0.1, 0.25]): Clip {
 }
 const signal = () => new AbortController().signal;
 
-it("estimates contact up to 1 cm and flags slip strictly above 0.10 m/s during stance", async () => {
+it("applies the live contact threshold to both ground and objects independently of proximity", () => {
+	const r = rig();
+	const box = object("Box", new T.Mesh(new T.BoxGeometry(0.1, 0.1, 0.1)));
+	const items = [...links(r), box];
+	const check = (gap: number, margin?: number) => {
+		const row = r.rest.slice();
+		row[2] = 0.05 + gap;
+		box.body.position.set(0.1 + gap, 0, row[2]);
+		pose(r, row);
+		return detectContacts(r, items, row, 0.02, true, margin);
+	};
+	expect(check(0.005)).toMatchObject({ ground: 1, object: 1 });
+	expect(check(0.006)).toMatchObject({ ground: 0, object: 0 });
+	expect(check(0.006, 0.007)).toMatchObject({ ground: 1, object: 1 });
+	expect(check(0.001, 0)).toMatchObject({ ground: 0, object: 0 });
+});
+
+it("flags ground penetration beyond the default 5 mm allowance", async () => {
+	const r = rig();
+	const c = motion(r, [0, 1]);
+	c.rows[0][2] = 0.046;
+	c.rows[1][2] = 0.044;
+	const { events } = await scan(c, r, undefined, thresholds, signal());
+	expect(events.filter((e) => e.kind === "ground")).toMatchObject([
+		{ frame: 1 },
+	]);
+});
+
+it("estimates contact up to 5 mm and flags slip strictly above 0.10 m/s during stance", async () => {
 	const r = rig();
 	const c = motion(r, [0, 1, 2, 3]);
 	// The test foot extends 5 cm below its origin.
-	for (const row of c.rows) row[2] = 0.06;
+	for (const row of c.rows) row[2] = 0.055;
 	c.rows[1][0] = 0.1;
 	c.rows[2][0] = 0.21;
-	c.rows[3][2] = 0.061;
+	c.rows[3][2] = 0.056;
 	const { feet, events } = await scan(c, r, undefined, thresholds, signal());
 	expect([...feet[0].contact]).toEqual([1, 1, 1, 0]);
 	expect(events.filter((e) => e.kind === "slide")).toMatchObject([
@@ -726,7 +754,7 @@ async function projectFixture(extras: ReturnType<typeof object>[] = []) {
 	group.takes.push(take(motion.clip, motion.input));
 	const blob = await pack(
 		{
-			proximity: { nearMm: 35, ignoreAssembly: false },
+			proximity: { contactMm: 7, nearMm: 35, ignoreAssembly: false },
 			selected: -1,
 			probes: [],
 			groups: new Map([["g1", group]]),
@@ -768,11 +796,19 @@ async function projectFixture(extras: ReturnType<typeof object>[] = []) {
 it("saves proximity in mm and upgrades legacy nearCm project files", async () => {
 	const { project, restore, reload } = await projectFixture();
 	const modern = await restore();
-	expect(modern.proximity).toEqual({ nearMm: 35, ignoreAssembly: false });
+	expect(modern.proximity).toEqual({
+		contactMm: 7,
+		nearMm: 35,
+		ignoreAssembly: false,
+	});
 
 	project.proximity = { nearCm: 3.5, ignoreAssembly: true };
 	const legacy = await reload();
-	expect(legacy.proximity).toEqual({ nearMm: 35, ignoreAssembly: true });
+	expect(legacy.proximity).toEqual({
+		contactMm: 5,
+		nearMm: 35,
+		ignoreAssembly: true,
+	});
 });
 
 it("rejects broken project settings and auxiliary channels before replacing the session", async () => {

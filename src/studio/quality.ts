@@ -1,5 +1,6 @@
 import { Box3, Euler, Matrix4, Mesh, Quaternion, Vector3 } from "three";
 import { ConvexHull } from "three/examples/jsm/math/ConvexHull.js";
+import { DEFAULT_CONTACT_MM } from "../contactThresholds";
 import { effectiveJointLimits, type RobotLimitConfig } from "../limits";
 import type { Clip } from "../motion";
 import { delta } from "../motion/resample";
@@ -12,8 +13,8 @@ export const thresholds = {
 	contactSource: "auto" as "auto" | "geometry" | "recorded",
 	angle: 40,
 	distance: 0.15,
-	ground: 0.01,
-	height: 0.01,
+	ground: DEFAULT_CONTACT_MM / 1000,
+	height: DEFAULT_CONTACT_MM / 1000,
 	speed: 0.1,
 	slipDistance: 0.02,
 	slipTime: 0.1,

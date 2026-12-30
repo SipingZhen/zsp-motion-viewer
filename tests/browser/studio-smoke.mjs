@@ -125,10 +125,14 @@ try {
 	await label("Curve 1 source").selectOption("Joint");
 	await label("Curve 1 name").selectOption("left_knee_joint");
 	await btn("Contact").click();
+	const contact = p.locator(".contact-distance input");
+	assert.equal(await contact.inputValue(), "5");
+	await contact.fill("7.5");
 	const near = p.locator(".near-distance input");
 	await near.fill("70");
 	await tools();
 	const file = await save();
+	await contact.fill("0");
 	await near.fill("20");
 	assert.match(file.name, /\.zspmotion$/);
 	await tab(7);
@@ -139,6 +143,7 @@ try {
 	assert.match(video.name, /\.(webm|mp4)$/);
 	await title("Pause").click();
 	await restore(file);
+	assert.equal(await contact.inputValue(), "7.5");
 	assert.equal(await near.inputValue(), "70");
 	await btn("Contact").click();
 	assert.equal(await label("Curve 1 name").inputValue(), "left_knee_joint");
@@ -259,8 +264,13 @@ try {
 	await tab(0);
 	const summary = sheet.getByTestId("self-summary");
 	await summary.waitFor();
-	assert.match(await summary.innerText(), /2 (帧|frames) · 3 (对部件|pairs)/);
+	// The pelvis has no collision geometry, so its visual surface is excluded.
+	assert.match(await summary.innerText(), /2 (帧|frames) · 2 (对部件|pairs)/);
 	await sheet.getByLabel(/异常类别|Issue type/).selectOption("self");
+	await sheet
+		.locator(".finding")
+		.filter({ hasText: "left_ankle_pitch_link ↔ right_knee_link" })
+		.waitFor();
 	const knee = sheet
 		.locator(".finding")
 		.filter({ hasText: "left_knee_link ↔ right_knee_link" });

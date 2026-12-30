@@ -1,6 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import * as T from "three";
 import type { CurvePreset } from "../Analysis";
+import { DEFAULT_CONTACT_MM } from "../contactThresholds";
 import type { Files } from "../files";
 import { type RobotLimitConfig, validateBounds } from "../limits";
 import type { Proximity } from "../modelLayers";
@@ -23,7 +24,13 @@ import { type Thresholds, thresholds } from "./quality";
 function parseProximity(raw: unknown): Proximity | undefined {
 	if (raw === undefined) return undefined;
 	if (!raw || typeof raw !== "object") throw Error("Invalid project");
-	const { nearMm, nearCm, ignoreAssembly } = raw as {
+	const {
+		contactMm = DEFAULT_CONTACT_MM,
+		nearMm,
+		nearCm,
+		ignoreAssembly,
+	} = raw as {
+		contactMm?: unknown;
 		nearMm?: unknown;
 		nearCm?: unknown;
 		ignoreAssembly?: unknown;
@@ -35,13 +42,16 @@ function parseProximity(raw: unknown): Proximity | undefined {
 				? nearCm * 10
 				: undefined;
 	if (
+		typeof contactMm !== "number" ||
+		!Number.isFinite(contactMm) ||
+		contactMm < 0 ||
 		typeof distance !== "number" ||
 		!Number.isFinite(distance) ||
 		distance < 0 ||
 		typeof ignoreAssembly !== "boolean"
 	)
 		throw Error("Invalid project");
-	return { nearMm: distance, ignoreAssembly };
+	return { contactMm, nearMm: distance, ignoreAssembly };
 }
 
 type SavedProbe = Omit<Probe, "origin" | "id"> & {

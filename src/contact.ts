@@ -1,4 +1,5 @@
 import * as T from "three";
+import { DEFAULT_CONTACT_MM, DEFAULT_NEAR_MM } from "./contactThresholds";
 import { type Link, pose, type Robot } from "./robot";
 import { contactMeshes, rigidChecker } from "./studio/selfCollision";
 import type { Item } from "./view";
@@ -146,7 +147,10 @@ function getMeshCache(m: T.Mesh): MeshObbCache {
 	return entry;
 }
 
-function collectLinkLocalPoints(robot: Robot, link: Link): {
+function collectLinkLocalPoints(
+	robot: Robot,
+	link: Link,
+): {
 	localBox: T.Box3;
 	samples: T.Vector3[];
 } | null {
@@ -550,14 +554,13 @@ function sampleHeightfieldContact(
 	return null;
 }
 
-export const DEFAULT_NEAR_MM = 20;
-
 export function detectContacts(
 	robot: Robot | undefined,
 	items: Item[],
 	currentRow: number[],
 	selfMargin = DEFAULT_NEAR_MM / 1000,
 	ignoreAssembly = true,
+	contactMargin = DEFAULT_CONTACT_MM / 1000,
 ): ContactSummary {
 	const byItem = new Map<Item, ContactKind>();
 	const byMesh = new Map<T.Mesh, ContactKind>();
@@ -627,26 +630,23 @@ export function detectContacts(
 		}
 	};
 
-	const GROUND_Z = 0.018;
-	const OBJECT_MARGIN = 0.014;
-
-	// 1. Ground contact (Z <= GROUND_Z)
+	// 1. Ground contact (Z <= contactMargin)
 	for (let i = 0; i < cache.parts.length; i++) {
 		const obb = obbs[i];
-		if (obb.worldBox.min.z > GROUND_Z) continue;
+		if (obb.worldBox.min.z > contactMargin) continue;
 		let minZ = Infinity;
 		let sumX = 0,
 			sumY = 0,
 			cnt = 0;
 		for (const wp of obb.worldSamples) {
 			if (wp.z < minZ) minZ = wp.z;
-			if (wp.z <= GROUND_Z) {
+			if (wp.z <= contactMargin) {
 				sumX += wp.x;
 				sumY += wp.y;
 				cnt++;
 			}
 		}
-		if (cnt > 0 && minZ <= GROUND_Z) {
+		if (cnt > 0 && minZ <= contactMargin) {
 			const part = cache.parts[i];
 			markPart(part, "ground");
 			groundCount++;
@@ -669,9 +669,9 @@ export function detectContacts(
 						pObb.worldSamples,
 						obj.mesh,
 						obj.hf,
-						OBJECT_MARGIN,
+						contactMargin,
 					)
-				: findObbContactPoint(pObb, obj.obb, OBJECT_MARGIN, false);
+				: findObbContactPoint(pObb, obj.obb, contactMargin, false);
 			if (pt) {
 				markPart(part, "object");
 				mergeKind(byItem as Map<unknown, ContactKind>, obj.item, "object");

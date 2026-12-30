@@ -17,12 +17,9 @@ export function dispose(o: T.Object3D) {
 }
 export const collisionMaterial = () =>
 	new T.MeshLambertMaterial({
-		color: 0xb3996b,
-		transparent: true,
-		opacity: 0.42,
-		depthTest: false,
-		depthWrite: false,
-		wireframe: true,
+		color: 0x847458,
+		polygonOffsetFactor: -1,
+		polygonOffsetUnits: -1,
 	});
 const material = (
 	color: T.ColorRepresentation = 0xc3c4c5,
