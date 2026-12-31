@@ -264,7 +264,9 @@ export function App() {
 		if (empty) preload.schedule();
 		else if (!loadingFiles) return warmTools(motionWorkspace);
 	}, [empty, loadingFiles, motionWorkspace, preload]);
+	const activeKey = robot ? modelKey(skeleton ?? robot) : "";
 	const curves = useRef(new Map<number, CurvePreset>());
+	const robotCurves = useRef(new Map<string, CurvePreset>());
 	const proximity = useRef<
 		ReturnType<ReturnType<typeof viewer>["getProximity"]> | undefined
 	>(undefined);
@@ -278,13 +280,17 @@ export function App() {
 	const curveState = useMemo(
 		() => ({
 			get preset() {
-				return curves.current.get(active.id);
+				return (
+					(activeKey ? robotCurves.current.get(activeKey) : undefined) ??
+					curves.current.get(active.id)
+				);
 			},
 			change: (preset: CurvePreset) => {
 				curves.current.set(active.id, preset);
+				if (activeKey) robotCurves.current.set(activeKey, preset);
 			},
 		}),
-		[active.id],
+		[active.id, activeKey],
 	);
 	// The robot-only orbit toggle must not swallow an explicitly enabled motion drag.
 	const displayFlags = useMemo(
@@ -667,6 +673,7 @@ export function App() {
 		setGhosts(initialGhosts);
 		studio.close();
 		curves.current.clear();
+		robotCurves.current.clear();
 		view.current?.stopRecording();
 		downloads.clear();
 		for (const library of sessionGroups().values())
@@ -1559,7 +1566,6 @@ export function App() {
 			message(String(e));
 		}
 	}
-	const activeKey = robot ? modelKey(skeleton ?? robot) : "";
 	const groups = sessionGroups();
 	const models = modelOptions(groups);
 	const urdfChoices = new Map(
@@ -2038,7 +2044,7 @@ export function App() {
 							/>
 						) : (
 							<Inspector
-								key={active.id}
+								key={activeKey || active.id}
 								width={compact ? undefined : rightWidth}
 								limitConfig={limitConfig}
 								loadLimits={() => pyFile.current?.click()}

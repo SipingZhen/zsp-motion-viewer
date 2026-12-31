@@ -795,9 +795,21 @@ export function Analysis({
 	const [custom, set] = useState<Spec[] | undefined>(() =>
 		stage.curves?.preset?.specs?.map((s) => ({ ...s, id: ++curveSequence })),
 	);
+	const edited = useRef(false);
+	const prev = useRef({ custom, layout, showLimits });
 	useEffect(() => {
-		stage.curves?.change({ specs: custom, layout, limits: showLimits });
+		const changed =
+			prev.current.custom !== custom ||
+			prev.current.layout !== layout ||
+			prev.current.showLimits !== showLimits;
+		prev.current = { custom, layout, showLimits };
+		if (changed) edited.current = true;
+		if (edited.current)
+			stage.curves?.change({ specs: custom, layout, limits: showLimits });
 	}, [custom, layout, showLimits, stage.curves]);
+	useEffect(() => {
+		if (c) setHover(undefined);
+	}, [c]);
 	const specs = useMemo(
 		() => custom ?? [fromItem(target, c)],
 		[custom, target, c],

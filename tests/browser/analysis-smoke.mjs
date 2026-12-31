@@ -35,6 +35,18 @@ try {
 	await title("Remove curve 3").click();
 	await title("Collapse analysis").click();
 	await p.locator(".analysis").scrollIntoViewIfNeeded();
+	await title("Add new XY axis").click();
+	assert.equal(await p.locator(".plot").count(), 2);
+	assert.equal(await p.locator(".curve-value").count(), 3);
+	await btn("Motion").click();
+	await p.locator(".asset button", { hasText: "Squat" }).click();
+	assert.equal(await p.locator(".plot").count(), 2);
+	assert.equal(await p.locator(".curve-value").count(), 3);
+	await p.locator(".asset button", { hasText: "Rest pose" }).click();
+	await p.locator(".asset button", { hasText: "Walk" }).click();
+	await p.locator(".plot").first().waitFor();
+	assert.equal(await p.locator(".plot").count(), 2);
+	assert.equal(await p.locator(".curve-value").count(), 3);
 	await p.screenshot({ path: "/tmp/zsp-small.png" });
 	await title("Follow viewport selection").click();
 	await frame.fill("80");
