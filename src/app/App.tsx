@@ -91,6 +91,7 @@ import { ViewportDock } from "./ViewportDock";
 import { Welcome } from "./Welcome";
 
 let sequence = 0;
+const initialMotionBatch = 10;
 
 function isNoticeWarning(warning: string) {
 	return (
@@ -123,6 +124,20 @@ export function App() {
 	const [meshFile, previewMesh] = useState<Source>();
 	const [sliders, setSliders] = useState(true);
 	const [notice, message] = useState("");
+	const [bgLoad, setBgLoad] = useState<{
+		done: number;
+		total: number;
+		name: string;
+	}>();
+	const bgController = useRef<AbortController | undefined>(undefined);
+	const bgToken = useRef(0);
+	useEffect(
+		() => () => {
+			bgToken.current++;
+			bgController.current?.abort();
+		},
+		[],
+	);
 	const [skeleton, setSkeleton] = useState<Robot>();
 	const hasBvh = !!(skeleton ?? robot)?.bvhHierarchy;
 	const bvhMode = skeleton ? "skin" : "skeleton";
@@ -265,6 +280,12 @@ export function App() {
 		else if (!loadingFiles) return warmTools(motionWorkspace);
 	}, [empty, loadingFiles, motionWorkspace, preload]);
 	const activeKey = robot ? modelKey(skeleton ?? robot) : "";
+	const activeKeyRef = useRef(activeKey);
+	activeKeyRef.current = activeKey;
+	const foldersRef = useRef(folders);
+	foldersRef.current = folders;
+	const limitConfigRef = useRef(limitConfig);
+	limitConfigRef.current = limitConfig;
 	const curves = useRef(new Map<number, CurvePreset>());
 	const robotCurves = useRef(new Map<string, CurvePreset>());
 	const proximity = useRef<
@@ -608,7 +629,21 @@ export function App() {
 			old.includes(layer) ? old.filter((k) => k !== layer) : [...old, layer],
 		);
 	}
+	function cancelBgLoad(notify = false) {
+		const prev = bgLoad;
+		bgToken.current++;
+		bgController.current?.abort();
+		bgController.current = undefined;
+		setBgLoad(undefined);
+		if (notify && prev)
+			message(
+				lang === "zh"
+					? `已停止后台加载（已载入 ${prev.done} / ${prev.total} 个动作）`
+					: `Stopped background loading (${prev.done} / ${prev.total} motions loaded)`,
+			);
+	}
 	function beginJob() {
+		cancelBgLoad();
 		const token = ++job.current;
 		controller.current.abort();
 		controller.current = new AbortController();
@@ -669,6 +704,7 @@ export function App() {
 		}
 	}
 	function reset() {
+		cancelBgLoad();
 		preload.clear();
 		setGhosts(initialGhosts);
 		studio.close();
@@ -1088,11 +1124,23 @@ export function App() {
 				}
 			}
 			let motionCount = motions.length;
-			for (const [i, path] of motions.entries()) {
-				signal.throwIfAborted();
-				loading(`Motion ${i + 1} / ${motions.length} · ${path}`);
+			let bgQueue:
+				| { remaining: string[]; done: number; total: number }
+				| undefined;
+			async function processMotionFile(
+				path: string,
+				runSignal: AbortSignal,
+				opts: {
+					onTake: (group: Library, motion: Take) => Promise<void>;
+					onFail: (issue: MotionIssue) => void;
+					onObject: (item: Item) => void;
+					onUnused: (text: string) => void;
+					onStatus: (text: string) => void;
+					allowPendingHuman: boolean;
+				},
+			) {
 				const file = files.get(path);
-				if (!file) continue;
+				if (!file) return false;
 				if (
 					(/\.csv$/i.test(path) &&
 						linkTableCsv(await file.slice(0, 4096).text())) ||
@@ -1100,7 +1148,7 @@ export function App() {
 						!isJsonMotionText(await file.slice(0, 4096).text()))
 				) {
 					motionCount--;
-					continue;
+					return false;
 				}
 				// Include failed models in the lookup so their motions never silently
 				// fall through to another robot with similarly named joints.
@@ -1110,7 +1158,7 @@ export function App() {
 					: robotModel;
 				let entries: MotionEntry[];
 				try {
-					entries = await readMotion(file, signal);
+					entries = await readMotion(file, runSignal);
 					if (/\.(csv|npy)$/i.test(path) && (await downloads.matches(file))) {
 						for (const { fields } of entries)
 							Object.assign(fields, viewerUnits);
@@ -1120,17 +1168,18 @@ export function App() {
 					) {
 						motionCount--;
 						const { heightfieldFromGrid } = await import("../terrain");
-						signal.throwIfAborted();
+						runSignal.throwIfAborted();
 						const geo = heightfieldFromGrid(entries[0].fields.motion);
-						objects.push(object(path.split("/").pop() || path, geo, -1));
-						continue;
+						opts.onObject(object(path.split("/").pop() || path, geo, -1));
+						return false;
 					}
 				} catch (e) {
-					failed.push({ id: sequence++, name: path, error: String(e) });
-					continue;
+					opts.onFail({ id: sequence++, name: path, error: String(e) });
+					return false;
 				}
+				let addedAny = false;
 				for (const { fields: d, label, error } of entries) {
-					signal.throwIfAborted();
+					runSignal.throwIfAborted();
 					const name = label
 						? path.replace(
 								/\.[^.]+$/,
@@ -1138,18 +1187,19 @@ export function App() {
 							)
 						: path;
 					if (error) {
-						failed.push({ id: sequence++, name, error });
+						opts.onFail({ id: sequence++, name, error });
 						continue;
 					}
 					try {
 						const { buildSmplHuman, convertSmplMotion, isSmplHumanData } =
 							await import("../human");
 						const { isOfficialSmplModelFile } = await import("../humanMesh");
-						signal.throwIfAborted();
+						runSignal.throwIfAborted();
 						if (isOfficialSmplModelFile(d)) {
+							if (!opts.allowPendingHuman) continue;
 							const modelName = path.split("/").pop() || "SMPL_NEUTRAL";
 							const bytes = new Uint8Array(await file.arrayBuffer());
-							signal.throwIfAborted();
+							runSignal.throwIfAborted();
 							humanModel = buildSmplHuman(modelName, d);
 							register(humanModel, true);
 							pendingModel = { name: modelName, data: d, bytes };
@@ -1164,59 +1214,104 @@ export function App() {
 								structure,
 							);
 							const group = register(native);
-							const result = prepare(name, d, native, folders);
-							await append(group, take(result.clip));
+							const result = prepare(name, d, native, foldersRef.current);
+							await opts.onTake(group, take(result.clip));
+							addedAny = true;
 						} else if (nativeHuman || isSmplHumanData(d)) {
 							if (!humanModel) {
-								loading("Loading Human Model");
-								humanModel = await createDefaultHuman(signal);
+								opts.onStatus("Loading Human Model");
+								humanModel = await createDefaultHuman(runSignal);
 							}
 							const group = register(humanModel);
 							const clip = nativeHuman
-								? prepare(name, d, humanModel, folders).clip
+								? prepare(name, d, humanModel, foldersRef.current).clip
 								: convertSmplMotion(name, d, humanModel);
-							await append(
+							await opts.onTake(
 								group,
 								take({ ...clip, order: channels(humanModel) }),
 							);
+							addedAny = true;
 						} else {
 							if (owner && !target)
 								throw Error(`Could not load robot: ${owner.path}`);
 							if (!robotModel) {
 								robotModel =
 									groups.get("g1")?.robot ??
-									(await preload.g1.takeModel(signal, loading));
+									(await preload.g1.takeModel(runSignal, opts.onStatus));
 								staged.add(robotModel);
-								signal.throwIfAborted();
+								runSignal.throwIfAborted();
 								// An existing compatible robot can have a different traversal order.
 								robotModel = register(robotModel).robot;
 							}
 							const model = target ?? robotModel;
 							configure(model);
 							const group = register(model);
+							const key = modelKey(model);
+							const order =
+								group.limits?.jointOrder ??
+								(key === activeKeyRef.current
+									? limitConfigRef.current?.jointOrder
+									: undefined);
 							const result = prepare(
 								name,
 								d,
 								group.robot,
-								folders,
+								foldersRef.current,
 								undefined,
-								group.limits?.jointOrder,
+								order,
 							);
-							await append(group, take(result.clip, result.input));
+							await opts.onTake(group, take(result.clip, result.input));
+							addedAny = true;
 							if (result.input.unused.length)
-								unusedColumns.push(
+								opts.onUnused(
 									`${name} · ${result.input.unused.length} ${t("unused columns")} · ${result.input.unused.join(", ")}`,
 								);
 						}
 					} catch (e) {
-						const error = String(e);
-						failed.push({
+						const err = String(e);
+						opts.onFail({
 							id: sequence++,
 							name,
 							data: e instanceof InvalidSeries ? undefined : d,
-							error,
+							error: err,
 						});
 					}
+				}
+				return addedAny;
+			}
+
+			let nextMotion = 0;
+			let foregroundLoaded = 0;
+			for (const [i, path] of motions.entries()) {
+				signal.throwIfAborted();
+				loading(`Motion ${i + 1} / ${motions.length} · ${path}`);
+				const ok = await processMotionFile(path, signal, {
+					onTake: async (group, motion) => {
+						await append(group, motion);
+					},
+					onFail: (issue) => failed.push(issue),
+					onObject: (item) => objects.push(item),
+					onUnused: (text) => unusedColumns.push(text),
+					onStatus: loading,
+					allowPendingHuman: true,
+				});
+				nextMotion = i + 1;
+				if (ok) foregroundLoaded++;
+				if (
+					nextMotion >= initialMotionBatch &&
+					nextMotion < motions.length &&
+					(bot ||
+						robotModel ||
+						primary ||
+						foregroundLoaded > 0 ||
+						failed.length)
+				) {
+					bgQueue = {
+						remaining: motions.slice(nextMotion),
+						done: nextMotion,
+						total: motions.length,
+					};
+					break;
 				}
 			}
 			signal.throwIfAborted();
@@ -1331,6 +1426,124 @@ export function App() {
 				errors.push(
 					"Choose a URDF/MJCF XML/SDF folder, STL, DAE, OBJ, GLB, GLTF, CSV, TSV, JSON, JSONL, NPZ, NPY, PKL, JOBLIB, PT, MOTION, BVH or Isaac Lab .py config file.",
 				);
+			if (bgQueue && token === job.current) {
+				const { remaining, done: startDone, total } = bgQueue;
+				const bgAbort = new AbortController();
+				bgController.current = bgAbort;
+				const myBg = ++bgToken.current;
+				setBgLoad({ done: startDone, total, name: remaining[0] });
+				void (async () => {
+					const pendingTakes = new Map<string, Take[]>();
+					const pendingFailed: MotionIssue[] = [];
+					const pendingObjects: Item[] = [];
+					let pendingCount = 0;
+					let totalBgFailed = 0;
+					let done = startDone;
+					let lastFlush = performance.now();
+					function flush() {
+						if (
+							!pendingTakes.size &&
+							!pendingFailed.length &&
+							!pendingObjects.length
+						)
+							return;
+						const activeBatch = pendingTakes.get(activeKeyRef.current);
+						if (activeBatch?.length) {
+							const copy = activeBatch.slice();
+							setTakes((prev) => [...prev, ...copy]);
+							pendingTakes.delete(activeKeyRef.current);
+						}
+						if (pendingTakes.size) {
+							const parked = new Map(pendingTakes);
+							setLibraries((prev) => {
+								const next = new Map(prev);
+								for (const [key, list] of parked) {
+									const entry = next.get(key);
+									if (entry)
+										next.set(key, {
+											...entry,
+											takes: [...entry.takes, ...list],
+										});
+								}
+								return next;
+							});
+							pendingTakes.clear();
+						}
+						if (pendingFailed.length) {
+							const copy = pendingFailed.splice(0);
+							setIssues((old) => [...old, ...copy]);
+						}
+						if (pendingObjects.length) {
+							const copy = pendingObjects.splice(0);
+							setExtras((old) => [...old, ...copy]);
+						}
+						pendingCount = 0;
+						lastFlush = performance.now();
+					}
+					try {
+						for (const path of remaining) {
+							if (myBg !== bgToken.current || bgAbort.signal.aborted) break;
+							await processMotionFile(path, bgAbort.signal, {
+								onTake: async (group, motion) => {
+									let item = motion;
+									if (group.skeleton)
+										item = await bvhView(
+											motion,
+											group.skeleton,
+											group.robot,
+											bgAbort.signal,
+										);
+									validateClip(item.clip, group.robot);
+									const key = libraryKey(group);
+									const list = pendingTakes.get(key) ?? [];
+									list.push(item);
+									pendingTakes.set(key, list);
+									pendingCount++;
+								},
+								onFail: (issue) => {
+									pendingFailed.push(issue);
+									totalBgFailed++;
+								},
+								onObject: (item) => pendingObjects.push(item),
+								onUnused: () => {},
+								onStatus: () => {},
+								allowPendingHuman: false,
+							});
+							done++;
+							const now = performance.now();
+							if (pendingCount >= 20 || now - lastFlush >= 300) {
+								flush();
+								if (myBg === bgToken.current && !bgAbort.signal.aborted)
+									setBgLoad({ done, total, name: path });
+							}
+							await new Promise((resolve) => setTimeout(resolve, 0));
+						}
+					} catch {
+						// Ignore abort errors during background loading.
+					} finally {
+						if (myBg === bgToken.current && !bgAbort.signal.aborted) {
+							flush();
+							bgController.current = undefined;
+							setBgLoad(undefined);
+							if (totalBgFailed > 0) {
+								message(
+									lang === "zh"
+										? `后台加载完成，另有 ${totalBgFailed} 个动作未载入，请查看动作面板。`
+										: `Background loading finished; ${totalBgFailed} motions need attention in the Motion tab.`,
+								);
+							} else {
+								message(
+									lang === "zh"
+										? `后台加载完成，共 ${total} 个动作`
+										: `Finished loading ${total} motions`,
+								);
+							}
+						} else {
+							for (const o of pendingObjects) dispose(o.body);
+						}
+					}
+				})();
+			}
 		} catch (e) {
 			errors.push(String(e));
 		} finally {
@@ -2003,6 +2216,18 @@ export function App() {
 							{diagnostic(notice, lang)}
 							<X />
 						</button>
+					)}
+					{bgLoad && (
+						<output className="bg-loading">
+							<span className="spin" aria-hidden="true" />
+							<span className="bg-loading-text" title={bgLoad.name}>
+								{lang === "zh" ? "后台加载动作" : "Loading motions"}{" "}
+								{bgLoad.done} / {bgLoad.total}
+							</span>
+							<button type="button" onClick={() => cancelBgLoad(true)}>
+								{t("Cancel")}
+							</button>
+						</output>
 					)}
 				</article>
 				{!empty && !wide && right && !(compact && studio.panel) && (
