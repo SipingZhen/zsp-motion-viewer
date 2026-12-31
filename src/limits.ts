@@ -801,3 +801,37 @@ export function validateBounds(robot: Robot, config?: RobotLimitConfig) {
 		if (!(min <= max)) throw Error(`Incompatible limits for ${j.joint}`);
 	}
 }
+
+const bumiDefaultOrder = [
+	"l_leg_pitch_joint",
+	"r_leg_pitch_joint",
+	"waist_yaw_joint",
+	"l_leg_roll_joint",
+	"r_leg_roll_joint",
+	"l_arm_pitch_joint",
+	"r_arm_pitch_joint",
+	"l_leg_yaw_joint",
+	"r_leg_yaw_joint",
+	"l_arm_roll_joint",
+	"r_arm_roll_joint",
+	"l_knee_pitch_joint",
+	"r_knee_pitch_joint",
+	"l_arm_yaw_joint",
+	"r_arm_yaw_joint",
+	"l_ankle_pitch_joint",
+	"r_ankle_pitch_joint",
+	"l_elbow_pitch_joint",
+	"r_elbow_pitch_joint",
+	"l_ankle_roll_joint",
+	"r_ankle_roll_joint",
+];
+
+// Default joint order for built-in robots without overriding URDF joint limits.
+export function builtinJointOrder(key: string): RobotLimitConfig | undefined {
+	if (key !== "bumi") return undefined;
+	return {
+		source: "bumi.py",
+		joints: new Map(),
+		jointOrder: [...bumiDefaultOrder],
+	};
+}

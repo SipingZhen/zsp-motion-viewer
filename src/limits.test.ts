@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+	builtinJointOrder,
 	effectiveJointLimits,
 	jointBounds,
 	parsePythonLimits,
@@ -222,4 +223,15 @@ it("merges identical declarations and skips ambiguous orders without discarding 
 	expect(parsed?.jointOrder).toBeUndefined();
 	expect(parsed?.orderConflict).toBe(true);
 	expect(parsed?.joints.get("b")).toMatchObject({ min: -0.5, max: 0.5 });
+});
+
+it("provides default bumi.py joint order for built-in Bumi without changing limits", () => {
+	const cfg = builtinJointOrder("bumi");
+	expect(cfg?.source).toBe("bumi.py");
+	expect(cfg?.jointOrder).toHaveLength(21);
+	expect(cfg?.jointOrder?.[0]).toBe("l_leg_pitch_joint");
+	expect(cfg?.jointOrder?.[2]).toBe("waist_yaw_joint");
+	expect(cfg?.joints.size).toBe(0);
+	expect(cfg?.softJointPosLimitFactor).toBeUndefined();
+	expect(builtinJointOrder("g1")).toBeUndefined();
 });

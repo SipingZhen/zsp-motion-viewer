@@ -16,6 +16,7 @@ import { Inspector } from "../Inspector";
 import { useLang } from "../i18n";
 import { diagnostic } from "../i18n/diagnostics";
 import {
+	builtinJointOrder,
 	jointBounds,
 	pythonConfig,
 	type RobotLimitConfig,
@@ -1838,6 +1839,8 @@ export function App() {
 		const { model, clips, commit } = await preload[key].borrow(signal, loading);
 		signal.throwIfAborted();
 		const group = bindRobot(model, undefined, folders);
+		const defaultLimits = builtinJointOrder(key);
+		if (defaultLimits) group.limits = defaultLimits;
 		for (const { clip, input } of clips) {
 			validateClip(clip, model);
 			const motion = take(clip, input);
