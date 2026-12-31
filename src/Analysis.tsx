@@ -1,4 +1,5 @@
 import {
+	AppWindow,
 	Columns2,
 	ExternalLink,
 	FileCode2,
@@ -12,6 +13,7 @@ import {
 	X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Vector3 } from "three";
 import { type Key, useLang } from "./i18n";
 import { effectiveJointLimits, type RobotLimitConfig } from "./limits";
@@ -784,6 +786,12 @@ export function Analysis({
 	const [maximized, setMaximized] = useState(false);
 	const [rect, setRect] = useState<Rect>(defaultFloatingRect);
 	const savedRect = useRef<Rect>(rect);
+	const [popup, setPopup] = useState<{ win: Window; container: HTMLElement }>();
+	const [popupSize, setPopupSize] = useState({ w: 980, h: 640 });
+	const [popupBlocked, setPopupBlocked] = useState(false);
+	const popupWinRef = useRef<Window | undefined>(undefined);
+	const detached = Boolean(popup);
+	const expanded = large || detached;
 	const [layout, setLayout] = useState<"grid" | "stack">(
 		stage.curves?.preset?.layout ?? "grid",
 	);
@@ -914,6 +922,96 @@ export function Analysis({
 			window.removeEventListener("resize", onResize);
 		};
 	}, [large]);
+
+	useEffect(() => {
+		if (!popup) return;
+		popup.win.document.title = `${t("Analysis")} · Motion Viewer`;
+	}, [popup, t]);
+
+	useEffect(() => {
+		const closeOnUnload = () => {
+			if (popupWinRef.current && !popupWinRef.current.closed)
+				popupWinRef.current.close();
+		};
+		window.addEventListener("beforeunload", closeOnUnload);
+		return () => {
+			window.removeEventListener("beforeunload", closeOnUnload);
+			closeOnUnload();
+		};
+	}, []);
+
+	function closePopout() {
+		const win = popupWinRef.current;
+		popupWinRef.current = undefined;
+		setPopup(undefined);
+		if (win && !win.closed) win.close();
+	}
+
+	function openPopout() {
+		setPopupBlocked(false);
+		if (popupWinRef.current && !popupWinRef.current.closed) {
+			popupWinRef.current.focus();
+			return;
+		}
+		const w = Math.max(640, Math.round(rect.w));
+		const h = Math.max(460, Math.round(rect.h));
+		const win = window.open(
+			"",
+			"zsp-motion-analysis",
+			`popup=yes,width=${w},height=${h},resizable=yes`,
+		);
+		if (!win) {
+			setPopupBlocked(true);
+			return;
+		}
+		const doc = win.document;
+		doc.title = `${t("Analysis")} · Motion Viewer`;
+		doc.documentElement.className = document.documentElement.className;
+		doc.documentElement.style.cssText = document.documentElement.style.cssText;
+		doc.head.innerHTML = "";
+		for (const el of document.head.querySelectorAll(
+			'link[rel="stylesheet"], style',
+		)) {
+			if (el instanceof HTMLLinkElement) {
+				const link = doc.createElement("link");
+				link.rel = "stylesheet";
+				link.href = el.href;
+				doc.head.appendChild(link);
+			} else if (el instanceof HTMLStyleElement) {
+				const style = doc.createElement("style");
+				style.textContent = el.textContent;
+				doc.head.appendChild(style);
+			}
+		}
+		doc.body.className = "analysis-popup-body";
+		doc.body.innerHTML = "";
+		const container = doc.createElement("div");
+		container.className = "analysis-popup-root";
+		doc.body.appendChild(container);
+		const syncSize = () =>
+			setPopupSize({
+				w: Math.max(360, win.innerWidth || w),
+				h: Math.max(240, win.innerHeight || h),
+			});
+		const onClosed = () => {
+			win.removeEventListener("resize", syncSize);
+			win.removeEventListener("pagehide", onClosed);
+			win.removeEventListener("beforeunload", onClosed);
+			if (popupWinRef.current === win) {
+				popupWinRef.current = undefined;
+				setPopup(undefined);
+			}
+		};
+		win.addEventListener("resize", syncSize);
+		win.addEventListener("pagehide", onClosed);
+		win.addEventListener("beforeunload", onClosed);
+		popupWinRef.current = win;
+		setPopupSize({ w: win.innerWidth || w, h: win.innerHeight || h });
+		expand(false);
+		setMaximized(false);
+		setPopup({ win, container });
+		win.focus();
+	}
 
 	function toggleFloat() {
 		if (!large) {
@@ -1130,11 +1228,13 @@ export function Analysis({
 	const hasAnyLimits = groups.axes.some(([, lines]) =>
 		lines.some((l) => l.limits.length > 0),
 	);
-	const effectiveWidth = large
-		? rect.w - (showPicker && rect.w >= 600 ? Math.min(280, rect.w * 0.27) : 0)
+	const activeW = detached ? popupSize.w : rect.w;
+	const effectiveWidth = expanded
+		? activeW -
+			(showPicker && activeW >= 600 ? Math.min(280, activeW * 0.27) : 0)
 		: 0;
 	const useGrid =
-		large &&
+		expanded &&
 		layout === "grid" &&
 		groups.axes.length > 1 &&
 		effectiveWidth >= 480;
@@ -1145,11 +1245,11 @@ export function Analysis({
 		: 1;
 	const edges: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
-	return (
+	const panel = (
 		<section
-			className={`analysis ${large ? "analysis-large" : ""} ${large && rect.w < 600 ? "narrow" : ""} ${large && !showPicker ? "picker-hidden" : ""}`}
+			className={`analysis ${expanded ? "analysis-large" : ""} ${detached ? "analysis-detached" : ""} ${expanded && activeW < 600 ? "narrow" : ""} ${expanded && !showPicker ? "picker-hidden" : ""}`}
 			style={
-				large
+				large && !detached
 					? {
 							left: rect.x,
 							top: rect.y,
@@ -1160,6 +1260,7 @@ export function Analysis({
 			}
 		>
 			{large &&
+				!detached &&
 				edges.map((edge) => (
 					<div
 						key={edge}
@@ -1168,19 +1269,19 @@ export function Analysis({
 					/>
 				))}
 			<div
-				className={`between analysis-head ${large ? "draggable" : ""}`}
-				onPointerDown={startDrag}
+				className={`between analysis-head ${large && !detached ? "draggable" : ""}`}
+				onPointerDown={detached ? undefined : startDrag}
 			>
 				<h4>
 					{t("Analysis")}
-					{large && limitConfig && (
+					{expanded && limitConfig && (
 						<small className="limit-pill" title={limitConfig.source}>
 							{limitConfig.source}
 						</small>
 					)}
 				</h4>
 				<div className="row">
-					{large && (
+					{expanded && (
 						<button
 							type="button"
 							title={showPicker ? t("Hide curve list") : t("Show curve list")}
@@ -1190,7 +1291,7 @@ export function Analysis({
 							<PanelLeft />
 						</button>
 					)}
-					{large && groups.axes.length > 1 && (
+					{expanded && groups.axes.length > 1 && (
 						<button
 							type="button"
 							title={
@@ -1259,7 +1360,7 @@ export function Analysis({
 							{t("Limits")}
 						</button>
 					)}
-					{large && loadLimits && (
+					{expanded && loadLimits && (
 						<button
 							type="button"
 							title={t("Load .py joint order and limits")}
@@ -1268,7 +1369,7 @@ export function Analysis({
 							<FileCode2 />
 						</button>
 					)}
-					{large && clearLimits && (
+					{expanded && clearLimits && (
 						<button
 							type="button"
 							title={t("Clear .py joint order and limits")}
@@ -1277,7 +1378,7 @@ export function Analysis({
 							<X />
 						</button>
 					)}
-					{large && (
+					{large && !detached && (
 						<button
 							type="button"
 							title={
@@ -1288,16 +1389,30 @@ export function Analysis({
 							<Maximize2 />
 						</button>
 					)}
+					{!detached && (
+						<button
+							type="button"
+							title={t("Pop out to separate window")}
+							onClick={openPopout}
+						>
+							<AppWindow />
+						</button>
+					)}
 					<button
 						type="button"
-						title={large ? t("Collapse analysis") : t("Expand analysis")}
-						onClick={toggleFloat}
+						title={
+							detached || large ? t("Collapse analysis") : t("Expand analysis")
+						}
+						onClick={detached ? closePopout : toggleFloat}
 					>
-						{large ? <Minimize2 /> : <ExternalLink />}
+						{detached || large ? <Minimize2 /> : <ExternalLink />}
 					</button>
 				</div>
 			</div>
-			{(!large || showPicker) && (
+			{popupBlocked && !detached && (
+				<small className="warning">{t("Popup window blocked")}</small>
+			)}
+			{(!expanded || showPicker) && (
 				<div className="curve-options">
 					{specs.map((spec, i) => {
 						const { id, color, axis, source, name, metric } = spec;
@@ -1384,7 +1499,7 @@ export function Analysis({
 										))}
 									</select>
 								)}
-								{(specs.length > 1 || large) && (
+								{(specs.length > 1 || expanded) && (
 									<select
 										className="curve-axis"
 										aria-label={`Curve ${i + 1} axis`}
@@ -1434,10 +1549,10 @@ export function Analysis({
 							hover={hover}
 							setHover={setHover}
 							seek={seek}
-							large={large}
+							large={expanded}
 							showLimits={showLimits}
 							canAdd={specs.length < colors.length}
-							onAddToAxis={large ? () => addCurve(axisId) : undefined}
+							onAddToAxis={expanded ? () => addCurve(axisId) : undefined}
 						/>
 					))}
 				</div>
@@ -1484,4 +1599,28 @@ export function Analysis({
 			</div>
 		</section>
 	);
+
+	if (popup) {
+		return (
+			<>
+				<section className="analysis analysis-placeholder">
+					<div className="between analysis-head">
+						<h4>{t("Analysis")}</h4>
+					</div>
+					<small>{t("Open in separate window")}</small>
+					<div className="row">
+						<button type="button" onClick={() => popup.win.focus()}>
+							<AppWindow /> {t("Focus window")}
+						</button>
+						<button type="button" onClick={closePopout}>
+							<Minimize2 /> {t("Collapse analysis")}
+						</button>
+					</div>
+				</section>
+				{createPortal(panel, popup.container)}
+			</>
+		);
+	}
+
+	return panel;
 }

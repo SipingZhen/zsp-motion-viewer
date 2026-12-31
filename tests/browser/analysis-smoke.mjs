@@ -47,6 +47,23 @@ try {
 	await p.locator(".plot").first().waitFor();
 	assert.equal(await p.locator(".plot").count(), 2);
 	assert.equal(await p.locator(".curve-value").count(), 3);
+	const [pop] = await Promise.all([
+		p.waitForEvent("popup"),
+		title("Pop out to separate window").click(),
+	]);
+	await pop.locator(".plot").first().waitFor();
+	assert.equal(await pop.locator(".plot").count(), 2);
+	assert.equal(await pop.locator(".curve-value").count(), 3);
+	await pop.locator(".plot").first().click();
+	assert(Math.abs(Number(await frame.inputValue()) - 180) <= 2);
+	await p.locator(".asset button", { hasText: "Squat" }).click();
+	assert.equal(await pop.locator(".plot").count(), 2);
+	assert.equal(await pop.locator(".curve-value").count(), 3);
+	await pop.close();
+	await p.locator(".plot").first().waitFor();
+	assert.equal(await p.locator(".plot").count(), 2);
+	assert.equal(await p.locator(".curve-value").count(), 3);
+	await p.locator(".asset button", { hasText: "Walk" }).click();
 	await p.screenshot({ path: "/tmp/zsp-small.png" });
 	await title("Follow viewport selection").click();
 	await frame.fill("80");
