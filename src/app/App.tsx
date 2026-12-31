@@ -45,6 +45,12 @@ import {
 	take,
 } from "../motion/library";
 import {
+	checkMemoryLimit,
+	estimateGroupsUsage,
+	estimateTakeBytes,
+	memoryLimitNotice,
+} from "../motion/memoryBudget";
+import {
 	defaultPair,
 	identifyImport,
 	modelOptions,
@@ -1124,6 +1130,7 @@ export function App() {
 				}
 			}
 			let motionCount = motions.length;
+			const usage = estimateGroupsUsage(groups);
 			let bgQueue:
 				| { remaining: string[]; done: number; total: number }
 				| undefined;
@@ -1284,10 +1291,27 @@ export function App() {
 			let foregroundLoaded = 0;
 			for (const [i, path] of motions.entries()) {
 				signal.throwIfAborted();
+				if (i > 0 || usage.motions > 0) {
+					const mem = checkMemoryLimit(usage.bytes, usage.motions);
+					if (mem.exceeded) {
+						const skipped = motions.length - i;
+						const warning = memoryLimitNotice(
+							usage.motions,
+							skipped,
+							mem,
+							lang === "zh",
+						);
+						errors.push(warning);
+						message(warning);
+						break;
+					}
+				}
 				loading(`Motion ${i + 1} / ${motions.length} · ${path}`);
 				const ok = await processMotionFile(path, signal, {
 					onTake: async (group, motion) => {
 						await append(group, motion);
+						usage.bytes += estimateTakeBytes(motion);
+						usage.motions++;
 					},
 					onFail: (issue) => failed.push(issue),
 					onObject: (item) => objects.push(item),
@@ -1438,6 +1462,7 @@ export function App() {
 					const pendingObjects: Item[] = [];
 					let pendingCount = 0;
 					let totalBgFailed = 0;
+					let bgMemoryWarning = "";
 					let done = startDone;
 					let lastFlush = performance.now();
 					function flush() {
@@ -1483,6 +1508,16 @@ export function App() {
 					try {
 						for (const path of remaining) {
 							if (myBg !== bgToken.current || bgAbort.signal.aborted) break;
+							const mem = checkMemoryLimit(usage.bytes, usage.motions);
+							if (mem.exceeded) {
+								bgMemoryWarning = memoryLimitNotice(
+									usage.motions,
+									total - done,
+									mem,
+									lang === "zh",
+								);
+								break;
+							}
 							await processMotionFile(path, bgAbort.signal, {
 								onTake: async (group, motion) => {
 									let item = motion;
@@ -1499,6 +1534,8 @@ export function App() {
 									list.push(item);
 									pendingTakes.set(key, list);
 									pendingCount++;
+									usage.bytes += estimateTakeBytes(item);
+									usage.motions++;
 								},
 								onFail: (issue) => {
 									pendingFailed.push(issue);
@@ -1525,7 +1562,11 @@ export function App() {
 							flush();
 							bgController.current = undefined;
 							setBgLoad(undefined);
-							if (totalBgFailed > 0) {
+							if (bgMemoryWarning) {
+								warn([bgMemoryWarning]);
+								show("Import report");
+								message(bgMemoryWarning);
+							} else if (totalBgFailed > 0) {
 								message(
 									lang === "zh"
 										? `后台加载完成，另有 ${totalBgFailed} 个动作未载入，请查看动作面板。`
