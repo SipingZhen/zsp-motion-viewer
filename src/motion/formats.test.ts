@@ -891,3 +891,28 @@ it("uses the named frame width and a constant duration to break AMP quaternion t
 	expect(timed.rows).toEqual(Frames);
 	expect(timed.fps).toBe(50);
 });
+
+it("strips a leading freejoint placeholder from packed qpos joint_names", () => {
+	const data = {
+		fps: 50,
+		qpos: [[0.1, 0.2, 0.5, 1, 0, 0, 0, 0.3, -0.4]],
+		joint_names: [null, "b", "a"],
+	};
+	const clip = read(data);
+	expect(clip.fps).toBe(50);
+	expect(clip.rows[0]).toEqual([0.1, 0.2, 0.5, 0, 0, 0, 1, -0.4, 0.3]);
+
+	const namedRoot = read({
+		...data,
+		joint_names: ["floating_base_joint", "a", "b"],
+	});
+	expect(namedRoot.rows[0]).toEqual([0.1, 0.2, 0.5, 0, 0, 0, 1, 0.3, -0.4]);
+
+	expect(() =>
+		read({
+			fps: 50,
+			joint_pos: [[0.3, -0.4]],
+			joint_names: [null, "a", "b"],
+		}),
+	).toThrow("joint_names and joint positions have different lengths");
+});

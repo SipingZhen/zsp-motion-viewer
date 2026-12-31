@@ -1,12 +1,12 @@
 import { translate } from "../i18n/labels";
 import { seriesKeys } from "./fields";
-import { recordedRate } from "./index";
+import { recordedRate, sourceJointNames } from "./index";
 import type { MotionInput } from "./settings";
 
 export function summary(input: MotionInput, zh: boolean) {
 	const tr = (a: string, b: string) => (zh ? a : b);
 	const { name, data, columns, applied: o, rateSource, unused } = input;
-	const source = data.joint_names ?? data.dof_names ?? data.jointNames;
+	const source = sourceJointNames(data, o.packed, columns.size);
 	const missing = [...columns].filter(([, k]) => k < 0).map(([key]) => key);
 	const aliases = [...columns].filter(
 		([key, k]) => Array.isArray(source) && k >= 0 && source[k] !== key,

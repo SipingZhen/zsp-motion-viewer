@@ -7,8 +7,8 @@ import {
 	rootHeader,
 } from "./adapters";
 import { InvalidSeries, isMotionSeries, seriesKeys } from "./fields";
-import { archive, encodeNpy } from "./numpy";
 import { ampColumns, jointOrder } from "./jointOrder";
+import { archive, encodeNpy } from "./numpy";
 import { channels } from "./swap";
 import { viewerUnits } from "./units";
 export type Track = { name: string; index: number };
@@ -339,13 +339,34 @@ export function inspect(d: Fields, robot: Robot) {
 	};
 }
 export type Options = ReturnType<typeof inspect>;
+function isRootJointName(name: unknown) {
+	if (name == null) return true;
+	if (typeof name !== "string") return false;
+	const s = name.trim().toLowerCase();
+	return (
+		!s ||
+		/^(?:floating_?base(?:_?joint)?|free_?joint|root(?:_?joint)?|pelvis_?free|base_?free)$/i.test(
+			s,
+		)
+	);
+}
+export function sourceJointNames(
+	d: Fields,
+	packed: boolean,
+	jointCols: number,
+) {
+	const raw = d.joint_names ?? d.dof_names ?? d.jointNames;
+	if (!Array.isArray(raw)) return undefined;
+	if (packed && raw.length === jointCols + 1 && isRootJointName(raw[0]))
+		return raw.slice(1);
+	return raw;
+}
 export function mapping(
 	d: Fields,
 	robot: Robot,
 	opt: Options,
 	configuredOrder?: string[],
 ) {
-	const src = d.joint_names ?? d.dof_names ?? d.jointNames;
 	const rows = matrix(d[opt.joint]);
 	const rawCols = rows[0]?.length || 0;
 	const rootW = opt.packed ? packedRootWidth(opt.order) : 0;
@@ -366,6 +387,7 @@ export function mapping(
 	const count = ampPacked
 		? (opt.ampCount ?? robot.joints.length)
 		: rawCols - (opt.packed ? rootW + extraObjCols : 0);
+	const src = sourceJointNames(d, opt.packed, count);
 	const labels = Array.from(
 		{ length: Math.min(1024, Math.max(0, count)) },
 		(_, i) => (Array.isArray(src) ? String(src[i]) : `Column ${i + 1}`),
@@ -468,7 +490,7 @@ export function convert(
 	const packedJointCols = ampPacked
 		? (o.ampCount ?? robot.joints.length)
 		: joint[0]?.length - (o.packed ? rootW + packedObjCount * 7 : 0);
-	const sourceNames = d.joint_names ?? d.dof_names ?? d.jointNames;
+	const sourceNames = sourceJointNames(d, o.packed, packedJointCols);
 	if (
 		Array.isArray(sourceNames) &&
 		joint.length &&
