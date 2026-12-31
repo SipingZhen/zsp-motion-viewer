@@ -9,8 +9,11 @@ import {
 	Minimize2,
 	PanelLeft,
 	Plus,
+	RotateCcw,
 	Rows3,
 	X,
+	ZoomIn,
+	ZoomOut,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -430,11 +433,17 @@ function buildScale(lines: Line[], showLimits: boolean): ScaleInfo {
 
 function tracePath(
 	line: Line,
-	last: number,
+	start: number,
+	end: number,
 	width: number,
 	y: (v: number) => number,
 ) {
 	const { values, indices } = line;
+	if (!values.length) return "";
+	const span = Math.max(1, end - start);
+	const first = Math.max(0, locate(indices, start) - 1);
+	const stop = Math.min(values.length - 1, locate(indices, end) + 1);
+	const visible = stop - first + 1;
 	let path = "";
 	let open = false;
 	const add = (i: number) => {
@@ -445,18 +454,18 @@ function tracePath(
 		}
 		path +=
 			(open ? "L" : "M") +
-			((indices[i] * 1000) / last).toFixed(2) +
+			(((indices[i] - start) * 1000) / span).toFixed(2) +
 			"," +
 			y(v).toFixed(2);
 		open = true;
 	};
-	const step = Math.max(1, Math.ceil(values.length / width));
-	for (let i = 0; i < values.length; i += step) {
+	const step = Math.max(1, Math.ceil(visible / width));
+	for (let i = first; i <= stop; i += step) {
 		let low = -1,
 			high = -1;
 		let hasGap = false;
-		const end = Math.min(values.length, i + step);
-		for (let k = i; k < end; k++) {
+		const chunkEnd = Math.min(stop + 1, i + step);
+		for (let k = i; k < chunkEnd; k++) {
 			const v = values[k];
 			if (!Number.isFinite(v)) {
 				hasGap = true;
@@ -470,15 +479,20 @@ function tracePath(
 			continue;
 		}
 		if (hasGap && step > 1) {
-			for (let k = i; k < end; k++) add(k);
+			for (let k = i; k < chunkEnd; k++) add(k);
 			continue;
 		}
-		if (!i && low !== 0 && high !== 0 && Number.isFinite(values[0])) add(0);
+		if (
+			i === first &&
+			low !== first &&
+			high !== first &&
+			Number.isFinite(values[first])
+		)
+			add(first);
 		add(Math.min(low, high));
 		if (low !== high) add(Math.max(low, high));
 	}
-	if (values.length && Number.isFinite(values[values.length - 1]))
-		add(values.length - 1);
+	if (Number.isFinite(values[stop])) add(stop);
 	return path;
 }
 
@@ -494,6 +508,11 @@ function Plot({
 	axisId,
 	lines,
 	last,
+	viewStart,
+	viewEnd,
+	onZoom,
+	onPan,
+	onResetZoom,
 	times,
 	frame,
 	hover,
@@ -507,6 +526,11 @@ function Plot({
 	axisId: number;
 	lines: Line[];
 	last: number;
+	viewStart: number;
+	viewEnd: number;
+	onZoom: (factor: number, pivot: number) => void;
+	onPan: (deltaFrames: number) => void;
+	onResetZoom: () => void;
 	times: number[];
 	frame: number;
 	hover?: number;
@@ -518,10 +542,47 @@ function Plot({
 	canAdd: boolean;
 }) {
 	const { t } = useLang();
+	const plotRef = useRef<HTMLButtonElement>(null);
+	const panRef = useRef<{ lastX: number } | null>(null);
+	const viewRef = useRef({ viewStart, viewEnd, last, onZoom, onPan });
+	viewRef.current = { viewStart, viewEnd, last, onZoom, onPan };
+	useEffect(() => {
+		const el = plotRef.current;
+		if (!el) return;
+		const handleWheel = (e: WheelEvent) => {
+			const {
+				viewStart: s,
+				viewEnd: en,
+				last: maxF,
+				onZoom: zoom,
+				onPan: pan,
+			} = viewRef.current;
+			if (maxF <= 1) return;
+			const rect = el.getBoundingClientRect();
+			if (!rect.width) return;
+			e.preventDefault();
+			const span = Math.max(1, en - s);
+			if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+				const delta =
+					Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+				pan((delta / rect.width) * span);
+				return;
+			}
+			const frac = Math.max(
+				0,
+				Math.min(1, (e.clientX - rect.left) / rect.width),
+			);
+			const pivot = s + frac * span;
+			zoom(e.deltaY < 0 ? 0.78 : 1 / 0.78, pivot);
+		};
+		el.addEventListener("wheel", handleWheel, { passive: false });
+		return () => el.removeEventListener("wheel", handleWheel);
+	}, []);
 	const metricLabel = (m: string) => {
 		const k = `metric:${m}` as Key;
 		return t(k);
 	};
+	const span = Math.max(1, viewEnd - viewStart);
 	const { scales, paths, allLimits } = useMemo(() => {
 		const byUnit = new Map<string, Line[]>();
 		for (const l of lines) {
@@ -535,7 +596,7 @@ function Plot({
 		const width = large ? 1400 : 400;
 		const traced = lines.map((l) => {
 			const sc = scaleByUnit.get(l.unit) ?? built[0];
-			return tracePath(l, last, width, sc.y);
+			return tracePath(l, viewStart, viewEnd, width, sc.y);
 		});
 		const combinedLimits = built.flatMap((sc, si) =>
 			sc.limits.map((lim) => ({
@@ -544,7 +605,7 @@ function Plot({
 			})),
 		);
 		return { scales: built, paths: traced, allLimits: combinedLimits };
-	}, [lines, last, large, showLimits]);
+	}, [lines, viewStart, viewEnd, large, showLimits]);
 
 	const leftScale = scales[0];
 	const rightScale = scales.length > 1 ? scales[1] : undefined;
@@ -553,11 +614,10 @@ function Plot({
 	const read = (el: HTMLElement, x: number) => {
 		const rect = el.getBoundingClientRect();
 		if (!rect.width) return 0;
-		return Math.max(
-			0,
-			Math.min(last, Math.round(((x - rect.left) * last) / rect.width)),
-		);
+		const frac = (x - rect.left) / rect.width;
+		return Math.max(0, Math.min(last, Math.round(viewStart + frac * span)));
 	};
+	const xPos = (f: number) => ((f - viewStart) * 1000) / span;
 	const unitSummary = scales.map((s) => s.unit).join(" · ");
 	const midLeft = (leftScale.min + leftScale.max) / 2;
 	const midRight = rightScale ? (rightScale.min + rightScale.max) / 2 : 0;
@@ -604,14 +664,44 @@ function Plot({
 					<span>{formatNum(leftScale.min)}</span>
 				</div>
 				<button
+					ref={plotRef}
 					type="button"
 					className="plot"
 					title={`${t("Seek to frame")} (${unitSummary})`}
-					onClick={(e) => seek(read(e.currentTarget, e.clientX))}
+					onClick={(e) => {
+						if (e.shiftKey) return;
+						seek(read(e.currentTarget, e.clientX));
+					}}
+					onDoubleClick={onResetZoom}
+					onPointerDown={(e) => {
+						if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+							e.preventDefault();
+							panRef.current = { lastX: e.clientX };
+							e.currentTarget.setPointerCapture(e.pointerId);
+						}
+					}}
 					onPointerMove={(e) => {
+						if (panRef.current) {
+							const rect = e.currentTarget.getBoundingClientRect();
+							if (rect.width) {
+								const dx = e.clientX - panRef.current.lastX;
+								panRef.current.lastX = e.clientX;
+								onPan((-dx / rect.width) * span);
+							}
+							return;
+						}
 						const idx = read(e.currentTarget, e.clientX);
 						setHover(idx);
 						if (e.buttons & 1) seek(idx);
+					}}
+					onPointerUp={(e) => {
+						if (panRef.current) {
+							panRef.current = null;
+							e.currentTarget.releasePointerCapture(e.pointerId);
+						}
+					}}
+					onPointerCancel={() => {
+						panRef.current = null;
 					}}
 					onPointerLeave={() => setHover(undefined)}
 				>
@@ -646,10 +736,12 @@ function Plot({
 								strokeWidth="1.6"
 							/>
 						))}
-						<path d={`M${(frame * 1000) / last} 0v100`} stroke="var(--text)" />
-						{hover !== undefined && (
+						{frame >= viewStart && frame <= viewEnd && (
+							<path d={`M${xPos(frame)} 0v100`} stroke="var(--text)" />
+						)}
+						{hover !== undefined && hover >= viewStart && hover <= viewEnd && (
 							<path
-								d={`M${(hover * 1000) / last} 0v100`}
+								d={`M${xPos(hover)} 0v100`}
 								stroke="var(--text)"
 								strokeDasharray="4 3"
 							/>
@@ -682,16 +774,16 @@ function Plot({
 				)}
 			</div>
 			<div className={`x-ticks ${rightScale ? "dual-y" : ""}`}>
-				<small>0</small>
+				<small>{Math.round(viewStart)}</small>
 				{large && (
 					<>
-						<small>{Math.round(last * 0.25)}</small>
-						<small>{Math.round(last * 0.5)}</small>
-						<small>{Math.round(last * 0.75)}</small>
+						<small>{Math.round(viewStart + span * 0.25)}</small>
+						<small>{Math.round(viewStart + span * 0.5)}</small>
+						<small>{Math.round(viewStart + span * 0.75)}</small>
 					</>
 				)}
 				<small>
-					{t("Frame")} {last}
+					{t("Frame")} {Math.round(viewEnd)}
 				</small>
 			</div>
 			{lines.map((l) => {
@@ -800,6 +892,7 @@ export function Analysis({
 		stage.curves?.preset?.limits ?? true,
 	);
 	const [hover, setHover] = useState<number>();
+	const [viewRange, setViewRange] = useState<[number, number] | null>(null);
 	const [custom, set] = useState<Spec[] | undefined>(() =>
 		stage.curves?.preset?.specs?.map((s) => ({ ...s, id: ++curveSequence })),
 	);
@@ -816,8 +909,130 @@ export function Analysis({
 			stage.curves?.change({ specs: custom, layout, limits: showLimits });
 	}, [custom, layout, showLimits, stage.curves]);
 	useEffect(() => {
-		if (c) setHover(undefined);
+		if (c) {
+			setHover(undefined);
+			setViewRange(null);
+		}
 	}, [c]);
+	const lastFrame = Math.max(0, c.rows.length - 1);
+	const minSpan = Math.min(lastFrame, 10);
+	const prevFrameRef = useRef(frame);
+	useEffect(() => {
+		const prevFrame = prevFrameRef.current;
+		prevFrameRef.current = frame;
+		if (frame === prevFrame || lastFrame <= minSpan) return;
+		setViewRange((old) => {
+			if (!old) return null;
+			const [s, en] = old;
+			const curSpan = Math.max(minSpan, en - s);
+			if (curSpan >= lastFrame - 0.5) return null;
+			const delta = frame - prevFrame;
+			const playingStep = delta > 0 && delta <= Math.max(5, curSpan * 0.1);
+			if (playingStep) {
+				const lead = s + curSpan * 0.6;
+				if (frame >= s && frame <= lead) return old;
+				const ns = Math.max(
+					0,
+					Math.min(lastFrame - curSpan, frame - curSpan * 0.6),
+				);
+				return Math.abs(ns - s) < 1e-6 ? old : [ns, ns + curSpan];
+			}
+			if (frame >= s && frame <= en) return old;
+			const ns =
+				frame < s && frame <= curSpan * 0.2
+					? 0
+					: Math.max(0, Math.min(lastFrame - curSpan, frame - curSpan * 0.5));
+			return [ns, ns + curSpan];
+		});
+	}, [frame, lastFrame, minSpan]);
+	const viewStart = viewRange
+		? Math.max(0, Math.min(lastFrame - minSpan, viewRange[0]))
+		: 0;
+	const viewEnd = viewRange
+		? Math.max(viewStart + minSpan, Math.min(lastFrame, viewRange[1]))
+		: lastFrame;
+	const isZoomed =
+		lastFrame > minSpan && (viewStart > 0.5 || viewEnd < lastFrame - 0.5);
+	const zoomFactor =
+		lastFrame > 0 ? lastFrame / Math.max(1, viewEnd - viewStart) : 1;
+
+	function zoomAxis(factor: number, pivot: number) {
+		if (lastFrame <= minSpan) return;
+		setViewRange((old) => {
+			const s = old ? old[0] : 0;
+			const en = old ? old[1] : lastFrame;
+			const curSpan = Math.max(minSpan, en - s);
+			const nextSpan = Math.max(minSpan, Math.min(lastFrame, curSpan * factor));
+			if (nextSpan >= lastFrame - 0.5) return null;
+			const frac = curSpan > 0 ? (pivot - s) / curSpan : 0.5;
+			const nextStart = Math.max(
+				0,
+				Math.min(lastFrame - nextSpan, pivot - frac * nextSpan),
+			);
+			return [nextStart, nextStart + nextSpan];
+		});
+	}
+
+	function panAxis(deltaFrames: number) {
+		if (lastFrame <= minSpan) return;
+		setViewRange((old) => {
+			if (!old) return null;
+			const curSpan = old[1] - old[0];
+			if (curSpan >= lastFrame - 0.5) return null;
+			const nextStart = Math.max(
+				0,
+				Math.min(lastFrame - curSpan, old[0] + deltaFrames),
+			);
+			return [nextStart, nextStart + curSpan];
+		});
+	}
+
+	function startRangeDrag(
+		mode: "move" | "left" | "right",
+		e: React.PointerEvent<HTMLDivElement>,
+	) {
+		if (lastFrame <= minSpan || e.button !== 0) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const track = e.currentTarget.closest(".x-zoom-track");
+		if (!track) return;
+		const rect = track.getBoundingClientRect();
+		if (!rect.width) return;
+		const startX = e.clientX;
+		const origStart = viewStart;
+		const origEnd = viewEnd;
+		const origSpan = origEnd - origStart;
+		const el = e.currentTarget;
+		el.setPointerCapture(e.pointerId);
+		const onMove = (ev: PointerEvent) => {
+			const df = ((ev.clientX - startX) / rect.width) * lastFrame;
+			if (mode === "move") {
+				const ns = Math.max(0, Math.min(lastFrame - origSpan, origStart + df));
+				setViewRange([ns, ns + origSpan]);
+			} else if (mode === "left") {
+				const ns = Math.max(0, Math.min(origEnd - minSpan, origStart + df));
+				setViewRange(
+					ns <= 0.5 && origEnd >= lastFrame - 0.5 ? null : [ns, origEnd],
+				);
+			} else {
+				const ne = Math.min(
+					lastFrame,
+					Math.max(origStart + minSpan, origEnd + df),
+				);
+				setViewRange(
+					origStart <= 0.5 && ne >= lastFrame - 0.5 ? null : [origStart, ne],
+				);
+			}
+		};
+		const onUp = () => {
+			el.removeEventListener("pointermove", onMove);
+			el.removeEventListener("pointerup", onUp);
+			el.removeEventListener("pointercancel", onUp);
+		};
+		el.addEventListener("pointermove", onMove);
+		el.addEventListener("pointerup", onUp);
+		el.addEventListener("pointercancel", onUp);
+	}
 	const specs = useMemo(
 		() => custom ?? [fromItem(target, c)],
 		[custom, target, c],
@@ -1360,6 +1575,36 @@ export function Analysis({
 							{t("Limits")}
 						</button>
 					)}
+					{lastFrame > minSpan && (
+						<>
+							<button
+								type="button"
+								title={t("Zoom out X axis")}
+								disabled={!isZoomed}
+								onClick={() => zoomAxis(1 / 0.65, frame)}
+							>
+								<ZoomOut />
+							</button>
+							<button
+								type="button"
+								title={t("Zoom in X axis")}
+								disabled={viewEnd - viewStart <= minSpan + 0.5}
+								onClick={() => zoomAxis(0.65, frame)}
+							>
+								<ZoomIn />
+							</button>
+							{isZoomed && (
+								<button
+									type="button"
+									className="zoom-reset"
+									title={t("Reset X axis zoom")}
+									onClick={() => setViewRange(null)}
+								>
+									<RotateCcw /> {zoomFactor.toFixed(1)}×
+								</button>
+							)}
+						</>
+					)}
 					{expanded && loadLimits && (
 						<button
 							type="button"
@@ -1544,7 +1789,12 @@ export function Analysis({
 							axisId={axisId}
 							lines={lines}
 							frame={frame}
-							last={c.rows.length - 1}
+							last={lastFrame}
+							viewStart={viewStart}
+							viewEnd={viewEnd}
+							onZoom={zoomAxis}
+							onPan={panAxis}
+							onResetZoom={() => setViewRange(null)}
 							times={c.times}
 							hover={hover}
 							setHover={setHover}
@@ -1556,6 +1806,35 @@ export function Analysis({
 						/>
 					))}
 				</div>
+				{lastFrame > minSpan && (expanded || isZoomed) && (
+					<div className="x-zoom-bar">
+						<div
+							className="x-zoom-track"
+							title={t("Drag to pan or stretch X axis")}
+						>
+							<div
+								className="x-zoom-thumb"
+								style={{
+									left: `${(viewStart / lastFrame) * 100}%`,
+									width: `${Math.max(3, ((viewEnd - viewStart) / lastFrame) * 100)}%`,
+								}}
+								onPointerDown={(e) => startRangeDrag("move", e)}
+							>
+								<div
+									className="x-zoom-handle x-zoom-left"
+									onPointerDown={(e) => startRangeDrag("left", e)}
+								/>
+								<div
+									className="x-zoom-handle x-zoom-right"
+									onPointerDown={(e) => startRangeDrag("right", e)}
+								/>
+							</div>
+						</div>
+						<small className="x-zoom-info">
+							{Math.round(viewStart)}–{Math.round(viewEnd)} / {lastFrame}
+						</small>
+					</div>
+				)}
 				<div className="analysis-notes">
 					{groups.missing.map((m) => (
 						<small className="warning" key={m.id}>

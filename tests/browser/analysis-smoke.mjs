@@ -27,6 +27,11 @@ try {
 	assert.equal(await p.locator(".curve-value").count(), 3);
 	await p.locator(".plot").first().click();
 	assert(Math.abs(Number(await frame.inputValue()) - 180) <= 1);
+	await title("Zoom in X axis").click();
+	await title("Zoom in X axis").click();
+	assert.match(await p.locator(".zoom-reset").innerText(), /×/);
+	await title("Reset X axis zoom").click();
+	assert.equal(await p.locator(".zoom-reset").count(), 0);
 	await p.screenshot({ path: "/tmp/zsp-analysis.png" });
 	await pick(3, "source", "Link");
 	await pick(3, "name", "left_ankle_roll_link");

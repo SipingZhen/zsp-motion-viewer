@@ -1579,6 +1579,61 @@ article {
 	align-items: center;
 	flex: none;
 }
+.analysis button.zoom-reset {
+	gap: 4px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+.x-zoom-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 0;
+	flex-shrink: 0;
+}
+.x-zoom-track {
+	position: relative;
+	flex: 1 1 0;
+	height: 14px;
+	border-radius: 7px;
+	background: #141517;
+	border: var(--line);
+	overflow: hidden;
+}
+.x-zoom-thumb {
+	position: absolute;
+	top: 1px;
+	bottom: 1px;
+	border-radius: 6px;
+	background: #a6cef540;
+	border: 1px solid #a6cef590;
+	cursor: grab;
+	touch-action: none;
+}
+.x-zoom-thumb:active {
+	cursor: grabbing;
+	background: #a6cef560;
+}
+.x-zoom-handle {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 7px;
+	cursor: ew-resize;
+	touch-action: none;
+}
+.x-zoom-left {
+	left: -2px;
+}
+.x-zoom-right {
+	right: -2px;
+}
+.x-zoom-info {
+	color: var(--muted);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
 .analysis-notes:empty {
 	display: none;
 }
